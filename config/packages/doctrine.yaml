@@ -1,11 +1,26 @@
 doctrine:
     dbal:
         url: '%env(resolve:DATABASE_URL)%'
-        # Restreint TOUTE introspection de schéma (migrations:diff, schema:validate,
-        # schema:update) aux 4 tables nouvelles. Les 15 tables existantes deviennent
-        # invisibles à ces outils : aucune ALTER/DROP ne peut jamais être générée
-        # à leur encontre, quel que soit l'état du mapping des entités legacy.
-        schema_filter: '~^(MouvementStock|AuditLog|Inventaire|LigneInventaire)$~'
+        # Protection LIMITÉE : schema_filter ne masque que les tables SANS mapping
+        # Doctrine aux outils d'introspection de schéma. Il ne protège PAS les tables
+        # qui ONT une entité — et les 15 tables legacy sont toutes mappées (nécessaire
+        # pour la lecture/écriture normale). Doctrine\ORM\Tools\SchemaTool réélargit
+        # délibérément ce filtre pendant la comparaison de `doctrine:schema:update` /
+        # `migrations:diff` pour inclure toute table connue de l'ORM (voir
+        # SchemaTool::createSchemaForComparison — vérifié dans le code source le
+        # 2026-07-25 : `getUpdateSchemaSql()` sur les 18 entités génère bien des
+        # ALTER/DROP INDEX/DROP FOREIGN KEY contre Commande, BonLivraison, etc.).
+        # La vraie garantie est donc le PROCESS : ne jamais exécuter
+        # `doctrine:schema:update --force` ni appliquer aveuglément la sortie de
+        # `--dump-sql`. Toute migration touchant ces tables doit être relue à la main
+        # avant application. Une restriction de privilèges au niveau de l'utilisateur
+        # MySQL (droits DDL réservés aux 4 tables nouvelles) est la garantie technique
+        # plus robuste envisagée, reportée à un module ultérieur (décision validée).
+        # `doctrine_migration_versions` est inclus pour que l'outillage
+        # doctrine:migrations:* voie sa propre table de suivi (sinon TableMetadataStorage
+        # la croit inexistante à chaque appel et tente de la recréer / rapporte un état
+        # incorrect) — ceci n'expose aucune des 15 tables legacy.
+        schema_filter: '~^(MouvementStock|AuditLog|Inventaire|LigneInventaire|doctrine_migration_versions)$~'
         profiling_collect_backtrace: '%kernel.debug%'
     orm:
         validate_xml_mapping: true
