@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain\Entity;
+
+use App\Infrastructure\Repository\BonLivraisonRepository;
+use Doctrine\ORM\Mapping as ORM;
+
+#[ORM\Entity(repositoryClass: BonLivraisonRepository::class)]
+#[ORM\Table(name: 'BonLivraison')]
+class BonLivraison
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue(strategy: 'IDENTITY')]
+    #[ORM\Column(name: 'IDBonLivraison', type: 'integer')]
+    private ?int $idBonLivraison = null;
+
+    #[ORM\Column(name: 'IDClient', type: 'integer', nullable: true)]
+    private ?int $idClient = null;
+
+    #[ORM\Column(name: 'DateLivraison', type: 'date_immutable', nullable: true)]
+    private ?\DateTimeImmutable $dateLivraison = null;
+
+    #[ORM\Column(name: 'Observations', type: 'text', nullable: true)]
+    private ?string $observations = null;
+
+    #[ORM\Column(name: 'SaisiPar', type: 'string', length: 40, nullable: true)]
+    private ?string $saisiPar = null;
+
+    #[ORM\Column(name: 'SaisiLe', type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $saisiLe = null;
+
+    #[ORM\ManyToOne(targetEntity: Commande::class)]
+    #[ORM\JoinColumn(name: 'IDCommande', referencedColumnName: 'IDCommande', nullable: false)]
+    private ?Commande $commande = null;
+
+    #[ORM\Column(name: 'NumBonLivraison', type: 'string', length: 50, unique: true, nullable: false)]
+    private ?string $numBonLivraison = null;
+
+    #[ORM\Column(name: 'NumFacture', type: 'string', length: 50, nullable: true)]
+    private ?string $numFacture = null;
+
+    #[ORM\Column(name: 'IDMagasin', type: 'integer', nullable: false, options: ['default' => 0])]
+    private ?int $idMagasin = 0;
+
+    #[ORM\Column(name: 'commun', type: 'boolean', nullable: true)]
+    private ?bool $commun = null;
+
+    #[ORM\Column(name: 'ModifiéLe', type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $modifieLe = null;
+
+    #[ORM\Column(name: 'ModifiePar', type: 'string', length: 50, nullable: true)]
+    private ?string $modifiePar = null;
+
+    public function getIdBonLivraison(): ?int
+    {
+        return $this->idBonLivraison;
+    }
+
+    public function getIdClient(): ?int
+    {
+        return $this->idClient;
+    }
+
+    public function setIdClient(?int $idClient): void
+    {
+        $this->idClient = $idClient;
+    }
+
+    public function getDateLivraison(): ?\DateTimeImmutable
+    {
+        return $this->dateLivraison;
+    }
+
+    public function setDateLivraison(?\DateTimeImmutable $dateLivraison): void
+    {
+        $this->dateLivraison = $dateLivraison;
+    }
+
+    public function getObservations(): ?string
+    {
+        return $this->observations;
+    }
+
+    public function setObservations(?string $observations): void
+    {
+        $this->observations = $observations;
+    }
+
+    public function getSaisiPar(): ?string
+    {
+        return $this->saisiPar;
+    }
+
+    public function setSaisiPar(?string $saisiPar): void
+    {
+        $this->saisiPar = $saisiPar;
+    }
+
+    public function getSaisiLe(): ?\DateTimeImmutable
+    {
+        return $this->saisiLe;
+    }
+
+    public function setSaisiLe(?\DateTimeImmutable $saisiLe): void
+    {
+        $this->saisiLe = $saisiLe;
+    }
+
+    public function getCommande(): ?Commande
+    {
+        return $this->commande;
+    }
+
+    public function setCommande(?Commande $commande): void
+    {
+        $this->commande = $commande;
+    }
+
+    public function getNumBonLivraison(): ?string
+    {
+        return $this->numBonLivraison;
+    }
+
+    public function setNumBonLivraison(?string $numBonLivraison): void
+    {
+        $this->numBonLivraison = $numBonLivraison;
+    }
+
+    public function getNumFacture(): ?string
+    {
+        return $this->numFacture;
+    }
+
+    public function setNumFacture(?string $numFacture): void
+    {
+        $this->numFacture = $numFacture;
+    }
+
+    public function getIdMagasin(): ?int
+    {
+        return $this->idMagasin;
+    }
+
+    public function setIdMagasin(?int $idMagasin): void
+    {
+        $this->idMagasin = $idMagasin;
+    }
+
+    public function isCommun(): ?bool
+    {
+        return $this->commun;
+    }
+
+    public function setCommun(?bool $commun): void
+    {
+        $this->commun = $commun;
+    }
+
+    public function getModifieLe(): ?\DateTimeImmutable
+    {
+        return $this->modifieLe;
+    }
+
+    public function setModifieLe(?\DateTimeImmutable $modifieLe): void
+    {
+        $this->modifieLe = $modifieLe;
+    }
+
+    public function getModifiePar(): ?string
+    {
+        return $this->modifiePar;
+    }
+
+    public function setModifiePar(?string $modifiePar): void
+    {
+        $this->modifiePar = $modifiePar;
+    }
+}
