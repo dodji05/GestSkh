@@ -9,30 +9,40 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: MouvementStockRepository::class)]
 #[ORM\Table(name: 'MouvementStock', options: ['charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'])]
+// Index simple sur la colonne de FK : Doctrine l'ajoute de toute façon (index
+// implicite de clé étrangère) ; le déclarer ici lui donne un nom lisible plutôt
+// qu'un hash (IDX_A1036E5C429B6720) et garde `migrations:diff` silencieux.
+#[ORM\Index(columns: ['IDProduit'], name: 'idx_mouvementstock_produit')]
 #[ORM\Index(columns: ['IDProduit', 'SaisiLe'], name: 'idx_mouvementstock_produit_saisile')]
 #[ORM\Index(columns: ['IDMagasin', 'SaisiLe'], name: 'idx_mouvementstock_magasin_saisile')]
 #[ORM\Index(columns: ['TypeDocumentSource', 'IDDocumentSource'], name: 'idx_mouvementstock_typedoc_iddoc')]
 #[ORM\Index(columns: ['TypeMouvement'], name: 'idx_mouvementstock_typemouvement')]
 #[ORM\Index(columns: ['SaisiLe'], name: 'idx_mouvementstock_saisile')]
 #[ORM\Index(columns: ['Application'], name: 'idx_mouvementstock_application')]
+// Index de la FK auto-référente : déclaré explicitement pour porter un nom lisible
+// (sinon Doctrine génère un hash opaque du type IDX_A1036E5C21AF6C08).
+#[ORM\Index(columns: ['IDMouvementCompense'], name: 'idx_mouvementstock_mouvementcompense')]
 class MouvementStock
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDMouvement', type: 'bigint')]
+    #[ORM\Column(name: 'IDMouvement', type: 'bigint', options: ['unsigned' => true])]
     private ?string $idMouvement = null;
 
     #[ORM\ManyToOne(targetEntity: Produit::class)]
     #[ORM\JoinColumn(name: 'IDProduit', referencedColumnName: 'IDProduit', nullable: false, onDelete: 'RESTRICT')]
     private Produit $produit;
 
-    #[ORM\Column(name: 'IDMagasin', type: 'integer')]
-    private int $idMagasin;
+    // Dictionnaire B.1 : BIGINT NOT NULL. Convention du projet pour les BIGINT :
+    // propriété PHP `string` (Doctrine hydrate les bigint en chaîne — cf. stockAvant).
+    #[ORM\Column(name: 'IDMagasin', type: 'bigint')]
+    private string $idMagasin;
 
     #[ORM\Column(name: 'TypeMouvement', type: 'string', length: 30)]
     private string $typeMouvement;
 
-    #[ORM\Column(name: 'Sens', type: 'string', length: 1)]
+    // Dictionnaire B.1 : CHAR(1) — `fixed` produit CHAR plutôt que VARCHAR.
+    #[ORM\Column(name: 'Sens', type: 'string', length: 1, options: ['fixed' => true])]
     private string $sens;
 
     #[ORM\Column(name: 'Quantité', type: 'bigint')]
@@ -84,12 +94,12 @@ class MouvementStock
     #[ORM\Column(name: 'SaisiPar', type: 'string', length: 180)]
     private string $saisiPar;
 
-    #[ORM\Column(name: 'SaisiLe', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'SaisiLe', type: 'datetime_immutable_ms')]
     private \DateTimeImmutable $saisiLe;
 
     public function __construct(
         Produit $produit,
-        int $idMagasin,
+        string $idMagasin,
         string $typeMouvement,
         string $sens,
         string $quantite,
@@ -141,7 +151,7 @@ class MouvementStock
         return $this->produit;
     }
 
-    public function getIdMagasin(): int
+    public function getIdMagasin(): string
     {
         return $this->idMagasin;
     }

@@ -22,6 +22,11 @@ doctrine:
         # incorrect) — ceci n'expose aucune des 15 tables legacy.
         schema_filter: '~^(MouvementStock|AuditLog|Inventaire|LigneInventaire|doctrine_migration_versions)$~'
         profiling_collect_backtrace: '%kernel.debug%'
+        types:
+            # DATETIME(3) — horodatage à la milliseconde imposé par le dictionnaire
+            # (Partie B : MouvementStock.SaisiLe, AuditLog.DateAction). Le type natif
+            # `datetime_immutable` tronquerait la fraction de seconde à l'écriture.
+            datetime_immutable_ms: App\Infrastructure\Doctrine\Type\DateTimeImmutableMillisecondType
     orm:
         validate_xml_mapping: true
         naming_strategy: doctrine.orm.naming_strategy.underscore

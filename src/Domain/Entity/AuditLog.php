@@ -18,10 +18,10 @@ class AuditLog
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDAudit', type: 'bigint')]
+    #[ORM\Column(name: 'IDAudit', type: 'bigint', options: ['unsigned' => true])]
     private ?string $idAudit = null;
 
-    #[ORM\Column(name: 'DateAction', type: 'datetime_immutable')]
+    #[ORM\Column(name: 'DateAction', type: 'datetime_immutable_ms')]
     private \DateTimeImmutable $dateAction;
 
     #[ORM\Column(name: 'Utilisateur', type: 'string', length: 180)]
@@ -48,11 +48,17 @@ class AuditLog
     #[ORM\Column(name: 'Motif', type: 'string', length: 255, nullable: true)]
     private ?string $motif = null;
 
-    #[ORM\Column(name: 'AnciennesValeurs', type: 'json', nullable: true)]
-    private ?array $anciennesValeurs = null;
+    // Dictionnaire B.4 : LONGTEXT JSON (et non JSON natif MySQL). Le stockage
+    // reste du texte libre : la sémantique JSON est garantie applicativement, pas
+    // par le SGBD. Raison : cohabitation (CLAUDE.md règle 7) — l'application
+    // WinDev écrit aussi dans AuditLog, et une colonne JSON native REJETTERAIT
+    // en dur toute écriture WinDev non strictement valide. L'encodage/décodage
+    // est donc fait à la main ci-dessous ; l'API publique reste `?array`.
+    #[ORM\Column(name: 'AnciennesValeurs', type: 'text', nullable: true)]
+    private ?string $anciennesValeurs = null;
 
-    #[ORM\Column(name: 'NouvellesValeurs', type: 'json', nullable: true)]
-    private ?array $nouvellesValeurs = null;
+    #[ORM\Column(name: 'NouvellesValeurs', type: 'text', nullable: true)]
+    private ?string $nouvellesValeurs = null;
 
     #[ORM\Column(name: 'Application', type: 'string', length: 10)]
     private string $application;
@@ -81,8 +87,8 @@ class AuditLog
         $this->numDocument = $numDocument;
         $this->idMagasin = $idMagasin;
         $this->motif = $motif;
-        $this->anciennesValeurs = $anciennesValeurs;
-        $this->nouvellesValeurs = $nouvellesValeurs;
+        $this->anciennesValeurs = self::encoderJson($anciennesValeurs);
+        $this->nouvellesValeurs = self::encoderJson($nouvellesValeurs);
     }
 
     public function getIdAudit(): ?string
@@ -135,18 +141,53 @@ class AuditLog
         return $this->motif;
     }
 
+    /**
+     * @throws \JsonException si la colonne contient du texte non-JSON (écriture
+     *                        WinDev malformée) — échec bruyant plutôt que perte
+     *                        silencieuse de la piste d'audit.
+     */
     public function getAnciennesValeurs(): ?array
     {
-        return $this->anciennesValeurs;
+        return self::decoderJson($this->anciennesValeurs);
     }
 
+    /**
+     * @throws \JsonException si la colonne contient du texte non-JSON.
+     */
     public function getNouvellesValeurs(): ?array
     {
-        return $this->nouvellesValeurs;
+        return self::decoderJson($this->nouvellesValeurs);
     }
 
     public function getApplication(): string
     {
         return $this->application;
+    }
+
+    /**
+     * @param array<array-key, mixed>|null $valeurs
+     */
+    private static function encoderJson(?array $valeurs): ?string
+    {
+        if ($valeurs === null) {
+            return null;
+        }
+
+        return json_encode($valeurs, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * @return array<array-key, mixed>|null
+     */
+    private static function decoderJson(?string $json): ?array
+    {
+        if ($json === null || $json === '') {
+            return null;
+        }
+
+        /** @var array<array-key, mixed> $decode */
+        $decode = json_decode($json, true, 512, \JSON_THROW_ON_ERROR);
+
+        return $decode;
     }
 }

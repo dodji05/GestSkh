@@ -9,14 +9,18 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: InventaireRepository::class)]
 #[ORM\Table(name: 'Inventaire', options: ['charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'])]
+#[ORM\UniqueConstraint(name: 'uniq_inventaire_numinventaire', columns: ['NumInventaire'])]
+#[ORM\Index(columns: ['IDMagasin'], name: 'idx_inventaire_magasin')]
 class Inventaire
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDInventaire', type: 'bigint')]
+    #[ORM\Column(name: 'IDInventaire', type: 'bigint', options: ['unsigned' => true])]
     private ?string $idInventaire = null;
 
-    #[ORM\Column(name: 'NumInventaire', type: 'string', length: 50, unique: true, nullable: false)]
+    // L'unicité est portée par #[ORM\UniqueConstraint] au niveau table, afin que la
+    // contrainte reçoive un nom lisible (uniq_inventaire_numinventaire) plutôt qu'un hash.
+    #[ORM\Column(name: 'NumInventaire', type: 'string', length: 50, nullable: false)]
     private ?string $numInventaire = null;
 
     #[ORM\ManyToOne(targetEntity: Magasin::class)]

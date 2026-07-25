@@ -9,11 +9,13 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: LigneInventaireRepository::class)]
 #[ORM\Table(name: 'LigneInventaire', options: ['charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'])]
+#[ORM\Index(columns: ['IDInventaire'], name: 'idx_ligneinventaire_inventaire')]
+#[ORM\Index(columns: ['IDProduit'], name: 'idx_ligneinventaire_produit')]
 class LigneInventaire
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDLigneInventaire', type: 'bigint')]
+    #[ORM\Column(name: 'IDLigneInventaire', type: 'bigint', options: ['unsigned' => true])]
     private ?string $idLigneInventaire = null;
 
     #[ORM\ManyToOne(targetEntity: Inventaire::class)]
