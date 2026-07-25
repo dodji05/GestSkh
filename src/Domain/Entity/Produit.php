@@ -13,8 +13,8 @@ class Produit
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDProduit', type: 'integer')]
-    private ?int $idProduit = null;
+    #[ORM\Column(name: 'IDProduit', type: 'bigint')]
+    private ?string $idProduit = null;
 
     #[ORM\Column(name: 'Référence', type: 'string', length: 20, unique: true, nullable: true)]
     private ?string $reference = null;
@@ -47,7 +47,7 @@ class Produit
     #[ORM\Column(name: 'prix', type: 'integer', nullable: true)]
     private ?int $prix = null;
 
-    public function getIdProduit(): ?int
+    public function getIdProduit(): ?string
     {
         return $this->idProduit;
     }

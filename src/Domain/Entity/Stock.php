@@ -13,8 +13,8 @@ class Stock
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDStock', type: 'integer')]
-    private ?int $idStock = null;
+    #[ORM\Column(name: 'IDStock', type: 'bigint')]
+    private ?string $idStock = null;
 
     #[ORM\Column(name: 'Référence', type: 'string', length: 20, unique: true, nullable: true)]
     private ?string $reference = null;
@@ -38,7 +38,7 @@ class Stock
     #[ORM\JoinColumn(name: 'IDProduit', referencedColumnName: 'IDProduit', nullable: true)]
     private ?Produit $produit = null;
 
-    public function getIdStock(): ?int
+    public function getIdStock(): ?string
     {
         return $this->idStock;
     }

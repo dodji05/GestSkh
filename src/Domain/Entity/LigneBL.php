@@ -13,8 +13,8 @@ class LigneBL
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDLigneBonLivraison', type: 'integer')]
-    private ?int $idLigneBonLivraison = null;
+    #[ORM\Column(name: 'IDLigneBonLivraison', type: 'bigint')]
+    private ?string $idLigneBonLivraison = null;
 
     #[ORM\Column(name: 'Quantité', type: 'bigint', nullable: true)]
     private ?string $quantite = null;
@@ -33,7 +33,7 @@ class LigneBL
     #[ORM\JoinColumn(name: 'IDProduit', referencedColumnName: 'IDProduit', nullable: false)]
     private ?Produit $produit = null;
 
-    public function getIdLigneBonLivraison(): ?int
+    public function getIdLigneBonLivraison(): ?string
     {
         return $this->idLigneBonLivraison;
     }

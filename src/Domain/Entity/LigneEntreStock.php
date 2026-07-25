@@ -13,8 +13,8 @@ class LigneEntreStock
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDLigneEntreStock', type: 'integer')]
-    private ?int $idLigneEntreStock = null;
+    #[ORM\Column(name: 'IDLigneEntreStock', type: 'bigint')]
+    private ?string $idLigneEntreStock = null;
 
     #[ORM\ManyToOne(targetEntity: Produit::class)]
     #[ORM\JoinColumn(name: 'IDProduit', referencedColumnName: 'IDProduit', nullable: false)]
@@ -33,7 +33,7 @@ class LigneEntreStock
     #[ORM\JoinColumn(name: 'IDEntréeStock', referencedColumnName: 'IDEntréeStock', nullable: true)]
     private ?EntreeStock $entreeStock = null;
 
-    public function getIdLigneEntreStock(): ?int
+    public function getIdLigneEntreStock(): ?string
     {
         return $this->idLigneEntreStock;
     }

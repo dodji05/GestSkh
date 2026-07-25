@@ -13,8 +13,8 @@ class BonLivraison
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDBonLivraison', type: 'integer')]
-    private ?int $idBonLivraison = null;
+    #[ORM\Column(name: 'IDBonLivraison', type: 'bigint')]
+    private ?string $idBonLivraison = null;
 
     #[ORM\Column(name: 'IDClient', type: 'integer', nullable: true)]
     private ?int $idClient = null;
@@ -53,7 +53,7 @@ class BonLivraison
     #[ORM\Column(name: 'ModifiePar', type: 'string', length: 50, nullable: true)]
     private ?string $modifiePar = null;
 
-    public function getIdBonLivraison(): ?int
+    public function getIdBonLivraison(): ?string
     {
         return $this->idBonLivraison;
     }

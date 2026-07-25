@@ -13,8 +13,8 @@ class Commande
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDCommande', type: 'integer')]
-    private ?int $idCommande = null;
+    #[ORM\Column(name: 'IDCommande', type: 'bigint')]
+    private ?string $idCommande = null;
 
     #[ORM\Column(name: 'DateCommande', type: 'date_immutable', nullable: true)]
     private ?\DateTimeImmutable $dateCommande = null;
@@ -62,7 +62,7 @@ class Commande
     #[ORM\Column(name: 'commun', type: 'boolean', nullable: true)]
     private ?bool $commun = null;
 
-    public function getIdCommande(): ?int
+    public function getIdCommande(): ?string
     {
         return $this->idCommande;
     }

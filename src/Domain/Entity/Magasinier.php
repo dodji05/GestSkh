@@ -13,8 +13,8 @@ class Magasinier
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDMagasinier', type: 'integer')]
-    private ?int $idMagasinier = null;
+    #[ORM\Column(name: 'IDMagasinier', type: 'bigint')]
+    private ?string $idMagasinier = null;
 
     #[ORM\Column(name: 'Nom', type: 'string', length: 200, nullable: true)]
     private ?string $nom = null;
@@ -33,7 +33,7 @@ class Magasinier
 
     // Colonne "bbb" volontairement non mappée (résiduelle, sans signification connue — Dictionnaire A.12).
 
-    public function getIdMagasinier(): ?int
+    public function getIdMagasinier(): ?string
     {
         return $this->idMagasinier;
     }

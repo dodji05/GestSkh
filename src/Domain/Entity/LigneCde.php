@@ -13,8 +13,8 @@ class LigneCde
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDLigneCommande', type: 'integer')]
-    private ?int $idLigneCommande = null;
+    #[ORM\Column(name: 'IDLigneCommande', type: 'bigint')]
+    private ?string $idLigneCommande = null;
 
     #[ORM\ManyToOne(targetEntity: Commande::class)]
     #[ORM\JoinColumn(name: 'IDCommande', referencedColumnName: 'IDCommande', nullable: false)]
@@ -33,7 +33,7 @@ class LigneCde
     #[ORM\JoinColumn(name: 'IDProduit', referencedColumnName: 'IDProduit', nullable: false)]
     private ?Produit $produit = null;
 
-    public function getIdLigneCommande(): ?int
+    public function getIdLigneCommande(): ?string
     {
         return $this->idLigneCommande;
     }

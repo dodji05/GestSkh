@@ -13,8 +13,8 @@ class Login
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDLogin', type: 'integer')]
-    private ?int $idLogin = null;
+    #[ORM\Column(name: 'IDLogin', type: 'bigint')]
+    private ?string $idLogin = null;
 
     // Stocké en clair en base (dette D7 — legacy). Ne jamais afficher ni logger cette valeur.
     #[ORM\Column(name: 'MotDePasse', type: 'string', length: 40, nullable: true)]
@@ -41,7 +41,7 @@ class Login
     #[ORM\Column(name: 'Role', type: 'string', length: 50, nullable: true)]
     private ?string $role = null;
 
-    public function getIdLogin(): ?int
+    public function getIdLogin(): ?string
     {
         return $this->idLogin;
     }

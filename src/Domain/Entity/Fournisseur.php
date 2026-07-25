@@ -13,8 +13,8 @@ class Fournisseur
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDFournisseur', type: 'integer')]
-    private ?int $idFournisseur = null;
+    #[ORM\Column(name: 'IDFournisseur', type: 'bigint')]
+    private ?string $idFournisseur = null;
 
     #[ORM\Column(name: 'NomFourniseur', type: 'string', length: 200, nullable: true)]
     private ?string $nomFournisseur = null;
@@ -40,7 +40,7 @@ class Fournisseur
     #[ORM\Column(name: 'NuméroIFU', type: 'string', length: 50, nullable: true, options: ['default' => '0'])]
     private ?string $numeroIfu = '0';
 
-    public function getIdFournisseur(): ?int
+    public function getIdFournisseur(): ?string
     {
         return $this->idFournisseur;
     }

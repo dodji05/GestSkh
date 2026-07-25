@@ -13,8 +13,8 @@ class Client
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]
-    #[ORM\Column(name: 'IDClient', type: 'integer')]
-    private ?int $idClient = null;
+    #[ORM\Column(name: 'IDClient', type: 'bigint')]
+    private ?string $idClient = null;
 
     #[ORM\Column(name: 'NuméroIFU', type: 'string', length: 50, nullable: true, options: ['default' => '0'])]
     private ?string $numeroIfu = '0';
@@ -43,7 +43,7 @@ class Client
     #[ORM\Column(name: 'Codeclient', type: 'string', length: 50, nullable: true)]
     private ?string $codeClient = null;
 
-    public function getIdClient(): ?int
+    public function getIdClient(): ?string
     {
         return $this->idClient;
     }
