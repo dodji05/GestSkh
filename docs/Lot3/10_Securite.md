@@ -1,0 +1,182 @@
+# SÉCURITÉ, PERMISSIONS ET INTÉGRITÉ DES DONNÉES
+**Projet SKH — Réécriture WinDev → Symfony 8** · Version 1.0 — Lot 3 · Statut : Soumis à validation
+
+---
+
+## 1. RÔLES
+
+| Rôle | Code Symfony | Correspondance actuelle | Périmètre |
+|---|---|---|---|
+| Magasinier | `ROLE_MAGASINIER` | MAGASINIER (comptes MAGASIN1, MAGASIN2) | Approvisionnements, livraisons, inventaires, stock de **son** magasin |
+| Secrétaire / Commerciale | `ROLE_SECRETAIRE` | SECRETAIRE (comptes SECRETAIRE, COMMERCIALE) | Commandes, ventes, régularisations, référentiels tiers |
+| Administrateur | `ROLE_ADMIN` | Administrateur = 1 | Tout, plus paramétrage, compensations, audit, exports |
+
+Hiérarchie : `ROLE_ADMIN` hérite de `ROLE_SECRETAIRE` et `ROLE_MAGASINIER`. Comptes **nominatifs obligatoires** (RG-SEC-01) : l'imputabilité de l'audit repose dessus. Les 4 comptes fonctionnels actuels sont convertis en comptes nominatifs à la bascule.
+
+---
+
+## 2. MATRICE DES PERMISSIONS
+
+Légende : ● autorisé · ○ lecture seule · — interdit
+
+| Fonctionnalité | Magasinier | Secrétaire | Admin |
+|---|---|---|---|
+| **Référentiels** | | | |
+| Consulter produits / clients / fournisseurs | ● | ● | ● |
+| Créer / modifier un produit | ○ | ● | ● |
+| Supprimer un produit | — | — | ● (bloqué si référencé) |
+| Créer / modifier client, fournisseur | — | ● | ● |
+| Gérer magasins, magasiniers | — | ○ | ● |
+| **Approvisionnements** | | | |
+| Saisir une entrée de stock | ● | — | ● |
+| Modifier / annuler une entrée | ● | — | ● |
+| Consulter l'historique | ● | ● | ● |
+| **Ventes** | | | |
+| Créer un bon de commande (Cas 1, SLC) | — | ● | ● |
+| Vente directe (VD, Cas 3) | ● | ● | ● |
+| Livraison sans BC (SBC, Cas 2) | ● | ● | ● |
+| Valider un bon de livraison | ● | ● | ● |
+| **Régulariser** un bon de commande | — | ● | ● |
+| **Modifier** un BL validé | ● *(ses propres BL)* | ● *(ses propres BL)* | ● (tous) |
+| **Annuler** un BL | ● *(ses propres BL)* | ● *(ses propres BL)* | ● (tous) |
+| Supprimer un bon de commande sans BL | — | ● | ● |
+| **Stock et mouvements** | | | |
+| Consulter stock et mouvements | ● | ● | ● |
+| Créer une **compensation** | — | — | ● |
+| Lancer le contrôle de cohérence | — | — | ● |
+| **Inventaires** | | | |
+| Créer, saisir un comptage | ● | — | ● |
+| **Valider** un inventaire | ● | — | ● |
+| Annuler un inventaire en cours | ● | — | ● |
+| **Audit** | | | |
+| Consulter la piste d'audit | — | — | ● |
+| Reconstituer l'historique d'un document | ○ | ○ | ● |
+| **Éditions** | | | |
+| Imprimer un document | ● | ● | ● |
+| Exporter des données | — | ○ | ● |
+| **Administration** | | | |
+| Gérer les utilisateurs | — | — | ● |
+
+> **Décision validée (comportement WinDev reconduit) :** **le créateur d'un bon de livraison peut le modifier ou l'annuler** ; l'administrateur peut agir sur tous. La traçabilité intégrale (audit + mouvements) assure la responsabilisation. Le contrôle par rôle reste implémenté mais **désactivé par défaut** (« en sourdine ») : il pourra être resserré ultérieurement sans redéveloppement.
+>
+> Restent réservés à l'administrateur : compensation, suppression de produit, export, consultation de l'audit.
+
+### Cloisonnement par magasin
+
+**Cloisonnement obligatoire (validé).** Chaque utilisateur est rattaché à un magasin et **ne voit que les produits, documents et stocks de ce magasin**. Le rattachement est porté par une table de configuration applicative (aucune colonne ne peut être ajoutée à `user` — structure figée). **L'administrateur voit les deux magasins.**
+
+**Documents `commun` (produits des deux magasins) — règles validées :**
+
+| Aspect | Règle |
+|---|---|
+| Visibilité | Les **deux** magasiniers voient le document **entier** |
+| Distinction visuelle | Les lignes correspondant aux produits **du magasin de l'utilisateur** sont marquées d'un signe distinctif |
+| Modification | Chaque magasinier ne peut modifier **que les lignes de ses propres produits** (contrôle ligne à ligne, pas document à document) |
+| Suppression | Chaque magasinier ne supprime **que sa partie** — traitée techniquement comme une **modification de lignes**, sans toucher aux lignes de l'autre magasin ni générer de mouvements neutres dans son historique |
+| Validation | **Aucune action de validation** : l'enregistrement vaut validation, de façon transparente pour l'utilisateur |
+| Administrateur | Agit sur l'ensemble du document |
+
+---
+
+## 3. AUTHENTIFICATION
+
+| Mesure | Mise en œuvre |
+|---|---|
+| Hachage | bcrypt (déjà en place dans `user`) — jamais de mot de passe en clair |
+| Première connexion | `first_connexion = 1` ⇒ changement de mot de passe imposé (RG-SEC-03) |
+| Politique de mot de passe | Longueur minimale, refus des mots de passe courants ; pas d'expiration forcée (contre-productive à cette échelle) |
+| Échecs répétés | Temporisation progressive après 5 échecs ; chaque échec audité sans révéler quel champ est faux |
+| Session | Expiration après inactivité (60 min proposé) ; identifiant de session journalisé dans l'audit |
+| Neutralisation de `Login` | Comptes désactivés, mots de passe en clair effacés ou remplacés, table conservée en lecture seule pour interpréter les `SaisiPar` historiques |
+
+---
+
+## 4. CONCURRENCE ET VERROUILLAGE
+
+| Situation | Risque | Parade |
+|---|---|---|
+| Deux sorties simultanées du même produit | Chaîne StockAvant/StockAprès faussée, stock négatif | **Verrou pessimiste** `SELECT … FOR UPDATE` sur la ligne `Stock`, dans la transaction |
+| Document multi-lignes / document `commun` | Interblocage entre deux transactions croisées | Verrous acquis dans un **ordre déterministe** (tri par IDProduit) |
+| Inventaire en cours pendant des ventes | Écart calculé sur une valeur périmée | Quantité théorique **recalculée à la validation**, sous verrou (RG-INV-06) |
+| Deux utilisateurs modifiant le même document | Écrasement silencieux | **Verrouillage optimiste** par version applicative sur les écrans d'édition ⚠ aucune colonne `version` n'existe et la structure est figée → contrôle par comparaison des valeurs lues (détection de modification concurrente) et message explicite. **À valider** |
+| Deux inventaires sur un même magasin | Ajustements contradictoires | Un seul inventaire `EN_COURS` par magasin (RG-INV-02) |
+| Panier `ProduitSelectionne` global | Collision entre sessions web | Panier en **session Symfony** ; la table n'est alimentée que si la coexistence WinDev l'exige |
+| Numéros de document | Doublons en cas de génération simultanée | Génération dans la transaction + contrainte UNIQUE en base comme filet |
+
+---
+
+## 5. INTÉGRITÉ DES DONNÉES
+
+### 5.1 Niveaux de défense
+
+| Niveau | Mécanisme |
+|---|---|
+| 1 — Interface | Contrôles de saisie, listes filtrées par magasin, quantités positives |
+| 2 — Métier | Les 80 règles de la matrice, portées par les services (jamais par les contrôleurs) |
+| 3 — Transaction | Atomicité document + mouvements + stock + audit ; rollback intégral |
+| 4 — Base | Contraintes existantes (PK, UNIQUE, FK) + contraintes des tables nouvelles (CHECK quantité > 0, FK RESTRICT) |
+| 5 — Privilèges SQL | Immuabilité de `MouvementStock` et `AuditLog` : l'utilisateur applicatif n'a que `SELECT, INSERT` |
+| 6 — Contrôle a posteriori | Rapport de cohérence du stock, sans correction automatique |
+
+### 5.2 Immuabilité — mise en œuvre
+
+```sql
+-- Compte applicatif : droits complets sur les tables métier
+GRANT SELECT, INSERT, UPDATE, DELETE ON skh_db.* TO 'skh_app'@'%';
+-- Retrait des droits d'altération sur les tables immuables
+REVOKE UPDATE, DELETE ON skh_db.MouvementStock FROM 'skh_app'@'%';
+REVOKE UPDATE, DELETE ON skh_db.AuditLog       FROM 'skh_app'@'%';
+```
+
+Une tentative d'UPDATE ou de DELETE sur ces tables échoue au niveau du SGBD, **même en cas de bug applicatif ou d'injection SQL**. C'est la garantie la plus forte du dispositif. Les opérations de maintenance (migrations de schéma) utilisent un compte distinct, non employé par l'application.
+
+Option non retenue en V1, consignée : chaînage par hachage de l'enregistrement précédent, si une exigence de conformité l'imposait un jour.
+
+### 5.3 Protection de l'historique
+
+| Menace | Parade |
+|---|---|
+| `ON DELETE CASCADE` vers Produit : suppression d'un produit = perte des lignes historiques | Suppression bloquée applicativement si le produit est référencé (RG-REF-06) ; droit administrateur ; audit systématique |
+| Suppression d'un BC entraînant ses BL | Suppression interdite dès qu'un BL validé existe (RG-VTE-12) |
+| Suppression physique d'un BL (mécanisme de modification) | Snapshot d'audit **avant** suppression, dans la même transaction ; mouvements conservant le numéro du document |
+| Perte de la piste après une compensation | Le mouvement d'origine reste ; la compensation le référence |
+
+---
+
+## 6. SÉCURITÉ APPLICATIVE GÉNÉRALE
+
+| Sujet | Mesure |
+|---|---|
+| Injection SQL | Doctrine ORM + requêtes paramétrées exclusivement ; aucune concaténation |
+| XSS | Échappement automatique Twig ; pas de `|raw` sur des données saisies |
+| CSRF | Jetons sur tous les formulaires (activés par défaut) |
+| Contrôle d'accès | Voters Symfony par cas d'usage, vérifiés **dans le service applicatif** et pas seulement dans le contrôleur |
+| Données sensibles | Mots de passe jamais journalisés ni exportés (RG-AUD-07) |
+| Traçabilité des exports | Audit `EXPORT` avec le périmètre exporté |
+| Sauvegardes | Sauvegarde quotidienne de la base, restauration testée — prérequis d'exploitation, hors développement |
+| Journaux techniques | Distincts de l'audit métier ; pas de données sensibles |
+| HTTPS | Obligatoire si l'application est exposée hors du réseau local |
+
+---
+
+## 7. DONNÉES PERSONNELLES ET RÉTENTION
+
+L'audit journalise l'activité nominative des employés. À cadrer avec la direction :
+
+| Point | Recommandation |
+|---|---|
+| Finalité | Traçabilité des opérations de gestion — **information des utilisateurs** |
+| Durée de conservation | Aucune suppression prévue (exigence d'immuabilité). Si une durée doit être fixée, procéder par **archivage exporté** puis retrait, jamais par purge sèche |
+| Accès | Administrateur uniquement |
+| Données collectées | Utilisateur, session, action, valeurs métier. **Pas d'adresse IP** (décision validée) |
+
+---
+
+## 8. POINTS À TRANCHER
+
+| # | Question | Recommandation |
+|---|---|---|
+| S1 | Permissions de modification/annulation de BL | ✔ **Résolu** — le créateur peut, contrôle en sourdine |
+| S2 | Rattachement utilisateur ↔ magasin | ✔ **Résolu** — obligatoire, par table de configuration applicative |
+| S3 | Détection des modifications concurrentes sans colonne `version` : comparaison des valeurs lues — acceptable ? | Oui, à ce niveau de concurrence |
+| S4 | Durée d'expiration de session | 60 minutes |
