@@ -16,8 +16,9 @@ class BonLivraison
     #[ORM\Column(name: 'IDBonLivraison', type: 'bigint')]
     private ?string $idBonLivraison = null;
 
-    #[ORM\Column(name: 'IDClient', type: 'integer', nullable: true)]
-    private ?int $idClient = null;
+    // Dictionnaire A.3 : BIGINT ∅ (FK logique vers Client, sans FK réelle en base).
+    #[ORM\Column(name: 'IDClient', type: 'bigint', nullable: true)]
+    private ?string $idClient = null;
 
     #[ORM\Column(name: 'DateLivraison', type: 'date_immutable', nullable: true)]
     private ?\DateTimeImmutable $dateLivraison = null;
@@ -41,8 +42,9 @@ class BonLivraison
     #[ORM\Column(name: 'NumFacture', type: 'string', length: 50, nullable: true)]
     private ?string $numFacture = null;
 
-    #[ORM\Column(name: 'IDMagasin', type: 'integer', nullable: false, options: ['default' => 0])]
-    private ?int $idMagasin = 0;
+    // Dictionnaire A.3 : BIGINT déf. 0 (FK logique vers Magasin, sans FK réelle).
+    #[ORM\Column(name: 'IDMagasin', type: 'bigint', nullable: false, options: ['default' => 0])]
+    private ?string $idMagasin = '0';
 
     #[ORM\Column(name: 'commun', type: 'boolean', nullable: true)]
     private ?bool $commun = null;
@@ -58,12 +60,12 @@ class BonLivraison
         return $this->idBonLivraison;
     }
 
-    public function getIdClient(): ?int
+    public function getIdClient(): ?string
     {
         return $this->idClient;
     }
 
-    public function setIdClient(?int $idClient): void
+    public function setIdClient(?string $idClient): void
     {
         $this->idClient = $idClient;
     }
@@ -138,12 +140,12 @@ class BonLivraison
         $this->numFacture = $numFacture;
     }
 
-    public function getIdMagasin(): ?int
+    public function getIdMagasin(): ?string
     {
         return $this->idMagasin;
     }
 
-    public function setIdMagasin(?int $idMagasin): void
+    public function setIdMagasin(?string $idMagasin): void
     {
         $this->idMagasin = $idMagasin;
     }

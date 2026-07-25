@@ -56,8 +56,9 @@ class Commande
     #[ORM\Column(name: 'DateDeRegularisation', type: 'date_immutable', nullable: true)]
     private ?\DateTimeImmutable $dateDeRegularisation = null;
 
-    #[ORM\Column(name: 'IDMagasin', type: 'integer', nullable: false, options: ['default' => 0])]
-    private ?int $idMagasin = 0;
+    // Dictionnaire A.1 : BIGINT déf. 0 (FK logique vers Magasin, sans FK réelle).
+    #[ORM\Column(name: 'IDMagasin', type: 'bigint', nullable: false, options: ['default' => 0])]
+    private ?string $idMagasin = '0';
 
     #[ORM\Column(name: 'commun', type: 'boolean', nullable: true)]
     private ?bool $commun = null;
@@ -197,12 +198,12 @@ class Commande
         $this->dateDeRegularisation = $dateDeRegularisation;
     }
 
-    public function getIdMagasin(): ?int
+    public function getIdMagasin(): ?string
     {
         return $this->idMagasin;
     }
 
-    public function setIdMagasin(?int $idMagasin): void
+    public function setIdMagasin(?string $idMagasin): void
     {
         $this->idMagasin = $idMagasin;
     }
