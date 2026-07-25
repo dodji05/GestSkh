@@ -10,12 +10,32 @@ doctrine:
         # SchemaTool::createSchemaForComparison — vérifié dans le code source le
         # 2026-07-25 : `getUpdateSchemaSql()` sur les 18 entités génère bien des
         # ALTER/DROP INDEX/DROP FOREIGN KEY contre Commande, BonLivraison, etc.).
+        # Ce que `doctrine:schema:update` détruirait — RELEVÉ RÉEL sur ce dépôt
+        # (`--dump-sql`, base skh_db, le 2026-07-25), et non hypothèse :
+        #   * `ALTER TABLE Magasinier DROP bbb;` — la colonne legacy `bbb`
+        #     (Magasinier) est purement et simplement SUPPRIMÉE, parce qu'elle
+        #     n'est volontairement pas mappée (dette D11). C'est une modification
+        #     de structure figée, irréversible, sur une table que WinDev décrit
+        #     dans son propre analyseur ;
+        #   * `ALTER TABLE LigneCde DROP FOREIGN KEY LigneCde_ibfk_1;` puis
+        #     `ADD CONSTRAINT FK_74A0F8EF... FOREIGN KEY (IDCommande) ...` SANS
+        #     `ON DELETE CASCADE`. Cinq clés étrangères legacy portent ce CASCADE
+        #     (BonLivraison_ibfk_1, LigneBL_ibfk_1/2, LigneCde_ibfk_1/2) : elles
+        #     seraient recréées sans lui. Changement de COMPORTEMENT silencieux,
+        #     invisible jusqu'à la première suppression — or le mécanisme de
+        #     modification d'un BL validé repose précisément sur cette CASCADE ;
+        #   * plus une trentaine de `DROP INDEX WDIDX_*` (les index créés par
+        #     WinDev, inconnus du mapping) et des `ALTER … CHANGE` de types.
         # La vraie garantie est donc le PROCESS : ne jamais exécuter
         # `doctrine:schema:update --force` ni appliquer aveuglément la sortie de
         # `--dump-sql`. Toute migration touchant ces tables doit être relue à la main
-        # avant application. Une restriction de privilèges au niveau de l'utilisateur
-        # MySQL (droits DDL réservés aux 4 tables nouvelles) est la garantie technique
-        # plus robuste envisagée, reportée à un module ultérieur (décision validée).
+        # avant application. Ce process est désormais DOUBLÉ d'un garde-fou technique :
+        # App\Infrastructure\Doctrine\RemoveDangerousSchemaCommandsPass retire du
+        # conteneur les services des commandes `doctrine:schema:update` et
+        # `doctrine:schema:drop` — elles n'existent plus dans cette application.
+        # Une restriction de privilèges au niveau de l'utilisateur
+        # MySQL (droits DDL réservés aux 4 tables nouvelles) reste la garantie
+        # complémentaire envisagée, reportée à un module ultérieur (décision validée).
         # `doctrine_migration_versions` est inclus pour que l'outillage
         # doctrine:migrations:* voie sa propre table de suivi (sinon TableMetadataStorage
         # la croit inexistante à chaque appel et tente de la recréer / rapporte un état
