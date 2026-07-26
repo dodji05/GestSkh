@@ -19,11 +19,22 @@ services:
     App\:
         resource: '../src/'
         exclude:
+            # Entités Doctrine : jamais des services.
             - '../src/Domain/Entity/'
+            # Événements et exceptions du domaine : objets de valeur, pas des services.
+            # (Répertoires encore vides — déclarés d'avance, par cohérence.)
+            - '../src/Domain/Event/'
+            - '../src/Domain/Exception/'
+            # Types DBAL : instanciés par le TypeRegistry de Doctrine, pas par le conteneur.
+            - '../src/Infrastructure/Doctrine/Type/'
+            # Passe de compilation : instanciée à la main dans Kernel::build().
+            - '../src/Infrastructure/Doctrine/RemoveDangerousSchemaCommandsPass.php'
             - '../src/Kernel.php'
 
-    App\Infrastructure\Repository\:
-        resource: '../src/Infrastructure/Repository/'
+    # Note : aucun bloc explicite pour App\Infrastructure\Repository\ — il serait
+    # strictement redondant avec le `App\` ci-dessus (même répertoire, mêmes
+    # _defaults autowire/autoconfigure). Les repositories restent enregistrés et
+    # autowirés ; vérifié par `debug:container`.
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
