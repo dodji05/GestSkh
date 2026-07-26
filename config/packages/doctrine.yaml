@@ -33,9 +33,23 @@ doctrine:
         # App\Infrastructure\Doctrine\RemoveDangerousSchemaCommandsPass retire du
         # conteneur les services des commandes `doctrine:schema:update` et
         # `doctrine:schema:drop` — elles n'existent plus dans cette application.
-        # Une restriction de privilèges au niveau de l'utilisateur
-        # MySQL (droits DDL réservés aux 4 tables nouvelles) reste la garantie
-        # complémentaire envisagée, reportée à un module ultérieur (décision validée).
+        # M7 (audit) a implémenté la garantie complémentaire pour MouvementStock/
+        # AuditLog spécifiquement (docs/Lot3/10_Securite.md §5.2, tests A-05/A-06) :
+        # `.env.local`/`.env.test.local` utilisent désormais l'utilisateur MySQL
+        # `skh_app`, qui n'a SELECT/INSERT (jamais UPDATE/DELETE) que sur
+        # MouvementStock et AuditLog, et DML complet sur les 17 autres tables.
+        # Note d'implémentation : la doc donne `GRANT ... ON db.*` puis
+        # `REVOKE ... ON db.table` — cette séquence échoue sur MySQL 8.0 réel
+        # (`ERROR 1147`) car `partial_revokes` ne supporte que les restrictions
+        # global→base, jamais base→table (vérifié le 2026-07-26). D'où un octroi
+        # explicite table par table (17 GRANT complets + 2 GRANT SELECT,INSERT),
+        # au lieu d'un GRANT large suivi d'un REVOKE partiel. Conséquence
+        # opérationnelle : `skh_app` n'a aucun droit DDL (CREATE/ALTER/DROP) —
+        # toute migration de schéma nécessite un override ponctuel
+        # `DATABASE_URL=mysql://root:root@127.0.0.1:8889/...` en ligne de commande.
+        # La restriction équivalente pour les 15 tables *legacy* (protection contre
+        # ALTER/DROP, sujet différent de l'immuabilité de MouvementStock/AuditLog)
+        # reste différée à un module ultérieur (décision validée en M0).
         # `doctrine_migration_versions` est inclus pour que l'outillage
         # doctrine:migrations:* voie sa propre table de suivi (sinon TableMetadataStorage
         # la croit inexistante à chaque appel et tente de la recréer / rapporte un état
