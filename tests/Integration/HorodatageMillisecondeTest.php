@@ -29,26 +29,11 @@ final class HorodatageMillisecondeTest extends KernelTestCase
     private EntityManagerInterface $entityManager;
     private Connection $connection;
 
-    /** @var list<string> */
-    private array $auditLogIdsACcnettoyer = [];
-
     protected function setUp(): void
     {
         self::bootKernel();
         $this->entityManager = self::getContainer()->get('doctrine')->getManager();
         $this->connection = $this->entityManager->getConnection();
-    }
-
-    protected function tearDown(): void
-    {
-        // AuditLog est immuable (CLAUDE.md règle 6) : aucun remove() ORM.
-        // Le nettoyage des lignes de test passe par un DELETE DBAL direct.
-        foreach ($this->auditLogIdsACcnettoyer as $id) {
-            $this->connection->executeStatement('DELETE FROM AuditLog WHERE IDAudit = ?', [$id]);
-        }
-        $this->auditLogIdsACcnettoyer = [];
-
-        parent::tearDown();
     }
 
     public function testLaColonneDateActionEstBienDeclareeEnDatetime3(): void
@@ -75,72 +60,82 @@ final class HorodatageMillisecondeTest extends KernelTestCase
 
     public function testLesMillisecondesSurviventAAllerRetourCompletSurAuditLog(): void
     {
-        // .123456 en microsecondes : la troncature volontaire à la milliseconde
-        // est le comportement attendu (DATETIME(3) ne stocke que 3 décimales).
-        $dateAction = new \DateTimeImmutable('2026-01-01 12:00:00.123456');
+        $this->connection->beginTransaction();
 
-        $audit = new AuditLog(
-            dateAction: $dateAction,
-            utilisateur: 'system',
-            action: 'CREATION',
-            application: 'SYMFONY',
-            motif: 'Test horodatage milliseconde',
-        );
+        try {
+            // .123456 en microsecondes : la troncature volontaire à la milliseconde
+            // est le comportement attendu (DATETIME(3) ne stocke que 3 décimales).
+            $dateAction = new \DateTimeImmutable('2026-01-01 12:00:00.123456');
 
-        $this->entityManager->persist($audit);
-        $this->entityManager->flush();
+            $audit = new AuditLog(
+                dateAction: $dateAction,
+                utilisateur: 'system',
+                action: 'CREATION',
+                application: 'SYMFONY',
+                motif: 'Test horodatage milliseconde',
+            );
 
-        $id = $audit->getIdAudit();
-        self::assertNotNull($id);
-        $this->auditLogIdsACcnettoyer[] = $id;
+            $this->entityManager->persist($audit);
+            $this->entityManager->flush();
 
-        // 1. Ce que MySQL a RÉELLEMENT stocké (chaîne brute, hors ORM).
-        $brut = $this->connection->fetchOne('SELECT DateAction FROM AuditLog WHERE IDAudit = ?', [$id]);
-        self::assertSame(
-            '2026-01-01 12:00:00.123',
-            $brut,
-            'MySQL doit conserver une fraction à 3 chiffres, ni « .000 » ni aucune fraction.',
-        );
+            $id = $audit->getIdAudit();
+            self::assertNotNull($id);
 
-        // 2. Ce que l'ORM relit après vidage complet du cache d'identité.
-        $this->entityManager->clear();
-        $recharge = $this->entityManager->getRepository(AuditLog::class)->find($id);
+            // 1. Ce que MySQL a RÉELLEMENT stocké (chaîne brute, hors ORM).
+            $brut = $this->connection->fetchOne('SELECT DateAction FROM AuditLog WHERE IDAudit = ?', [$id]);
+            self::assertSame(
+                '2026-01-01 12:00:00.123',
+                $brut,
+                'MySQL doit conserver une fraction à 3 chiffres, ni « .000 » ni aucune fraction.',
+            );
 
-        self::assertNotNull($recharge);
-        self::assertSame(
-            '2026-01-01 12:00:00.123',
-            $recharge->getDateAction()->format('Y-m-d H:i:s.v'),
-        );
-        self::assertSame(123000, (int) $recharge->getDateAction()->format('u'));
+            // 2. Ce que l'ORM relit après vidage complet du cache d'identité.
+            $this->entityManager->clear();
+            $recharge = $this->entityManager->getRepository(AuditLog::class)->find($id);
+
+            self::assertNotNull($recharge);
+            self::assertSame(
+                '2026-01-01 12:00:00.123',
+                $recharge->getDateAction()->format('Y-m-d H:i:s.v'),
+            );
+            self::assertSame(123000, (int) $recharge->getDateAction()->format('u'));
+        } finally {
+            $this->connection->rollBack();
+        }
     }
 
     public function testLesValeursJsonDeAuditLogFontLAllerRetourSurUneColonneLongtext(): void
     {
-        $anciennes = ['NumBonLivraison' => 'BL-2026-001', 'Quantité' => 12, 'Libellé' => 'Café « premium »'];
-        $nouvelles = ['NumBonLivraison' => 'BL-2026-001', 'Quantité' => 15, 'Libellé' => 'Café « premium »'];
+        $this->connection->beginTransaction();
 
-        $audit = new AuditLog(
-            dateAction: new \DateTimeImmutable('2026-01-01 12:00:00.500'),
-            utilisateur: 'system',
-            action: 'MODIFICATION',
-            application: 'SYMFONY',
-            anciennesValeurs: $anciennes,
-            nouvellesValeurs: $nouvelles,
-        );
+        try {
+            $anciennes = ['NumBonLivraison' => 'BL-2026-001', 'Quantité' => 12, 'Libellé' => 'Café « premium »'];
+            $nouvelles = ['NumBonLivraison' => 'BL-2026-001', 'Quantité' => 15, 'Libellé' => 'Café « premium »'];
 
-        $this->entityManager->persist($audit);
-        $this->entityManager->flush();
+            $audit = new AuditLog(
+                dateAction: new \DateTimeImmutable('2026-01-01 12:00:00.500'),
+                utilisateur: 'system',
+                action: 'MODIFICATION',
+                application: 'SYMFONY',
+                anciennesValeurs: $anciennes,
+                nouvellesValeurs: $nouvelles,
+            );
 
-        $id = $audit->getIdAudit();
-        self::assertNotNull($id);
-        $this->auditLogIdsACcnettoyer[] = $id;
+            $this->entityManager->persist($audit);
+            $this->entityManager->flush();
 
-        $this->entityManager->clear();
-        $recharge = $this->entityManager->getRepository(AuditLog::class)->find($id);
+            $id = $audit->getIdAudit();
+            self::assertNotNull($id);
 
-        self::assertNotNull($recharge);
-        self::assertSame($anciennes, $recharge->getAnciennesValeurs());
-        self::assertSame($nouvelles, $recharge->getNouvellesValeurs());
+            $this->entityManager->clear();
+            $recharge = $this->entityManager->getRepository(AuditLog::class)->find($id);
+
+            self::assertNotNull($recharge);
+            self::assertSame($anciennes, $recharge->getAnciennesValeurs());
+            self::assertSame($nouvelles, $recharge->getNouvellesValeurs());
+        } finally {
+            $this->connection->rollBack();
+        }
     }
 
     public function testLesColonnesJsonDeAuditLogSontBienDuLongtextEtNonDuJsonNatif(): void
