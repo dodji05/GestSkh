@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Audit;
+
+enum Action: string
+{
+    case CONNEXION = 'CONNEXION';
+    case DECONNEXION = 'DECONNEXION';
+    case CREATION = 'CREATION';
+    case MODIFICATION = 'MODIFICATION';
+    case VALIDATION = 'VALIDATION';
+    case ANNULATION = 'ANNULATION';
+    case SUPPRESSION = 'SUPPRESSION';
+    case REGULARISATION = 'REGULARISATION';
+    case CHANGEMENT_ETAT = 'CHANGEMENT_ETAT';
+    case IMPRESSION = 'IMPRESSION';
+    case EXPORT = 'EXPORT';
+    case MOUVEMENT_STOCK = 'MOUVEMENT_STOCK';
+    case INVENTAIRE_VALIDATION = 'INVENTAIRE_VALIDATION';
+    case AJUSTEMENT = 'AJUSTEMENT';
+}
