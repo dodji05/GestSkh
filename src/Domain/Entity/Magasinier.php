@@ -9,7 +9,7 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: MagasinierRepository::class)]
 #[ORM\Table(name: 'Magasinier')]
-class Magasinier
+class Magasinier implements Audited
 {
     #[ORM\Id]
     #[ORM\GeneratedValue(strategy: 'IDENTITY')]

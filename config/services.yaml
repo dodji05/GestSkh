@@ -36,5 +36,12 @@ services:
     # _defaults autowire/autoconfigure). Les repositories restent enregistrés et
     # autowirés ; vérifié par `debug:container`.
 
+    # Étage 2 de l'audit : filet de sécurité Doctrine. Le tag ne peut pas être
+    # posé par autoconfigure (aucune interface Doctrine n'est implémentée), il
+    # est donc déclaré explicitement.
+    App\Infrastructure\Audit\AuditableEntityListener:
+        tags:
+            - { name: doctrine.event_listener, event: onFlush }
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
