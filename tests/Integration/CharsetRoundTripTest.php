@@ -54,6 +54,7 @@ final class CharsetRoundTripTest extends KernelTestCase
             $this->entityManager->persist($audit);
             $this->entityManager->flush();
             $id = $audit->getIdAudit();
+            self::assertNotNull($id);
             $this->entityManager->clear();
 
             $reloaded = $this->entityManager->getRepository(AuditLog::class)->find($id);
