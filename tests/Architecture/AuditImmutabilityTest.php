@@ -102,6 +102,89 @@ final class AuditImmutabilityTest extends KernelTestCase
     }
 
     /**
+     * RG-AUD-07, deuxième volet : le filtre doit être insensible à la casse et
+     * RÉCURSIF.
+     *
+     * L'ancienne version comparait par égalité stricte sur une liste fermée
+     * (`password`, `motDePasse`, `MotDePasse`) et ne regardait que le premier
+     * niveau du tableau. Deux fuites en découlaient, toutes deux couvertes ici :
+     *
+     *   * un nom de champ voisin mais non listé — `plainPassword`,
+     *     `passwordHash`, `NewPassword`, `ancienMotDePasse` — passait tel quel ;
+     *   * un secret imbriqué (`['identifiants' => ['password' => '…']]`, forme
+     *     naturelle dès qu'une entité est sérialisée en profondeur) n'était
+     *     jamais examiné.
+     *
+     * Les valeurs sont uniques et recherchées dans le JSON complet de l'entrée :
+     * une fuite par un chemin non anticipé serait vue malgré tout.
+     */
+    public function testRgAud07LeFiltreEstInsensibleALaCasseEtRecursif(): void
+    {
+        $auditTrail = new AuditTrail();
+
+        $auditLog = $auditTrail->construire(
+            action: Action::MODIFICATION,
+            utilisateur: 'testeur',
+            application: 'SYMFONY',
+            nouvellesValeurs: [
+                // Variantes de nom, jamais couvertes par la liste fermée.
+                'plainPassword' => 'secret-plain-01',
+                'passwordHash' => 'secret-hash-02',
+                'NewPassword' => 'secret-new-03',
+                'PASSWORD' => 'secret-majuscules-04',
+                'ancienMotDePasse' => 'secret-ancien-05',
+                'MOTDEPASSE' => 'secret-majuscules-06',
+
+                // Imbrication : le filtre doit descendre.
+                'identifiants' => [
+                    'password' => 'secret-imbrique-07',
+                    'login' => 'jdupont',
+                    'profond' => [
+                        'motDePasse' => 'secret-profond-08',
+                        'magasin' => 'MAG1',
+                    ],
+                ],
+
+                // Doit survivre intégralement.
+                'nom' => 'Dupont',
+                'email' => 'jdupont@example.com',
+            ],
+        );
+
+        $nouvellesValeurs = $auditLog->getNouvellesValeurs();
+
+        foreach (['plainPassword', 'passwordHash', 'NewPassword', 'PASSWORD', 'ancienMotDePasse', 'MOTDEPASSE'] as $clé) {
+            self::assertArrayNotHasKey(
+                $clé,
+                $nouvellesValeurs,
+                \sprintf('RG-AUD-07 : la clé "%s" contient un fragment sensible et ne doit pas survivre, quelle que soit sa casse.', $clé),
+            );
+        }
+
+        // Imbrication : la branche est conservée, seuls les secrets en sont retirés.
+        self::assertArrayHasKey('identifiants', $nouvellesValeurs, 'RG-AUD-07 : le filtre ne doit pas supprimer la branche entière, seulement les clés sensibles qu\'elle contient.');
+        self::assertArrayNotHasKey('password', $nouvellesValeurs['identifiants'], 'RG-AUD-07 : un mot de passe imbriqué doit être retiré — l\'ancien filtre ne descendait pas.');
+        self::assertSame('jdupont', $nouvellesValeurs['identifiants']['login'], 'RG-AUD-07 : les champs anodins imbriqués doivent survivre.');
+        self::assertArrayNotHasKey('motDePasse', $nouvellesValeurs['identifiants']['profond'], 'RG-AUD-07 : la récursion doit atteindre tous les niveaux, pas seulement le deuxième.');
+        self::assertSame('MAG1', $nouvellesValeurs['identifiants']['profond']['magasin'], 'RG-AUD-07 : les champs anodins profonds doivent survivre.');
+
+        // Non-régression : le filtre reste sélectif.
+        self::assertSame('Dupont', $nouvellesValeurs['nom']);
+        self::assertSame('jdupont@example.com', $nouvellesValeurs['email']);
+
+        // Balayage final : aucune des valeurs secrètes ne doit subsister, où que ce soit.
+        $contenuIntegral = json_encode($nouvellesValeurs, \JSON_THROW_ON_ERROR);
+
+        for ($i = 1; $i <= 8; ++$i) {
+            self::assertStringNotContainsString(
+                \sprintf('-0%d', $i),
+                $contenuIntegral,
+                \sprintf('RG-AUD-07 : la valeur secrète n°%d subsiste dans la piste d\'audit par un chemin non anticipé.', $i),
+            );
+        }
+    }
+
+    /**
      * Les deux tables immuables ne doivent JAMAIS entrer dans le filet de
      * sécurité de l'étage 2 (AuditableEntityListener::onFlush).
      *

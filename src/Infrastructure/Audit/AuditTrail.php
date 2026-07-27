@@ -14,8 +14,20 @@ use App\Domain\Entity\AuditLog;
  */
 final class AuditTrail
 {
-    /** Champs jamais journalisés, quelle que soit l'entité (RG-AUD-07). */
-    private const CHAMPS_SENSIBLES = ['password', 'motDePasse', 'MotDePasse'];
+    /**
+     * Fragments de nom de champ jamais journalisés (RG-AUD-07).
+     *
+     * On compare par SOUS-CHAÎNE et sans tenir compte de la casse, plutôt que
+     * par égalité stricte sur une liste fermée. La liste fermée
+     * (`password`, `motDePasse`, `MotDePasse`) laissait passer tout ce qu'un
+     * appelant peut raisonnablement écrire un jour : `plainPassword`,
+     * `passwordHash`, `newPassword`, `PASSWORD`, `ancienMotDePasse`…
+     *
+     * Un filtre de sécurité doit échouer du côté sûr : mieux vaut retirer un
+     * champ anodin dont le nom contient « password » que d'en journaliser un
+     * qui contient un secret.
+     */
+    private const FRAGMENTS_SENSIBLES = ['password', 'motdepasse'];
 
     public function construire(
         Action $action,
@@ -56,10 +68,49 @@ final class AuditTrail
             return null;
         }
 
-        foreach (self::CHAMPS_SENSIBLES as $champ) {
-            unset($valeurs[$champ]);
+        return $this->rédigerRécursivement($valeurs);
+    }
+
+    /**
+     * Retire, à TOUS les niveaux d'imbrication, les clés dont le nom trahit un
+     * mot de passe.
+     *
+     * La récursion n'est pas théorique : un appelant qui passe
+     * `['identifiants' => ['password' => '…']]` — forme naturelle dès qu'une
+     * entité est sérialisée en profondeur — aurait vu le secret journalisé par
+     * l'ancien filtre, qui ne regardait que le premier niveau.
+     *
+     * Les clés entières sont laissées telles quelles : seule une clé chaîne
+     * peut nommer un champ. L'ordre et les clés survivantes sont préservés.
+     *
+     * @param array<array-key, mixed> $valeurs
+     * @return array<array-key, mixed>
+     */
+    private function rédigerRécursivement(array $valeurs): array
+    {
+        $rédigées = [];
+
+        foreach ($valeurs as $clé => $valeur) {
+            if (\is_string($clé) && $this->cléEstSensible($clé)) {
+                continue;
+            }
+
+            $rédigées[$clé] = \is_array($valeur)
+                ? $this->rédigerRécursivement($valeur)
+                : $valeur;
         }
 
-        return $valeurs;
+        return $rédigées;
+    }
+
+    private function cléEstSensible(string $clé): bool
+    {
+        foreach (self::FRAGMENTS_SENSIBLES as $fragment) {
+            if (stripos($clé, $fragment) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
