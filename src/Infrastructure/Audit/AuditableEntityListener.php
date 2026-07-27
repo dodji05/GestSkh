@@ -8,8 +8,8 @@ use App\Domain\Entity\Audited;
 use App\Domain\Entity\AuditLog;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\OnFlushEventArgs;
+use Doctrine\ORM\Mapping\ClassMetadata;
 use Doctrine\ORM\UnitOfWork;
-use Doctrine\Persistence\Mapping\ClassMetadata;
 
 /**
  * Étage 2 de l'audit — le FILET DE SÉCURITÉ (architecture métier §5).
@@ -129,6 +129,11 @@ final class AuditableEntityListener
     ): void {
         $entityManager->persist($auditLog);
 
+        // ClassMetadata de Doctrine\ORM\Mapping, et non celui de
+        // Doctrine\Persistence\Mapping : c'est le type exigé par
+        // UnitOfWork::computeChangeSet() et rendu par getClassMetadata().
+        // Le second est son parent — le code tournait, mais l'annotation
+        // désignait un type trop large pour une analyse statique.
         /** @var ClassMetadata<AuditLog> $metadonnees */
         $metadonnees = $entityManager->getClassMetadata(AuditLog::class);
         $unitOfWork->computeChangeSet($metadonnees, $auditLog);
