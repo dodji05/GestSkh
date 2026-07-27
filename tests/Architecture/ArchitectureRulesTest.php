@@ -64,13 +64,24 @@ final class ArchitectureRulesTest extends TestCase
      * PORTÉE LIMITÉE — à lire avant de conclure quoi que ce soit d'un AR-05 vert.
      *
      * Vérifie uniquement l'absence de remove() sur les repositories. Ne détecte
-     * PAS un appel direct à $entityManager->remove() ailleurs dans le code —
-     * cette protection complète nécessite un listener Doctrine preRemove/preUpdate,
-     * prévu en M7 (architecture à deux étages de l'audit : Domain Events en
-     * principal, listener Doctrine onFlush en filet de sécurité).
+     * PAS un appel direct à $entityManager->remove() ailleurs dans le code.
+     * AR-05 vert ne signifie donc pas « l'immuabilité est garantie », seulement
+     * « les repositories n'offrent aucune porte d'entrée ».
      *
-     * Autrement dit : AR-05 vert ne signifie pas « l'immuabilité est garantie »,
-     * seulement « les repositories n'offrent aucune porte d'entrée ».
+     * CE QUI GARANTIT RÉELLEMENT L'IMMUABILITÉ (livré par M7) : les privilèges
+     * MySQL eux-mêmes. L'application se connecte sous `skh_app`, qui ne détient
+     * que SELECT et INSERT sur MouvementStock et AuditLog — jamais UPDATE ni
+     * DELETE (bin/provision-skh-app-user.sh, docs/Lot3/10_Securite.md §5.2).
+     * Un $entityManager->remove() échappant à ce test se heurterait donc au
+     * SGBD, erreur 1142 « command denied », y compris en cas d'injection SQL.
+     * C'est vérifié pour de bon par les tests A-05/A-06 de
+     * tests/Architecture/AuditImmutabilityTest.php, qui tentent réellement
+     * l'UPDATE et le DELETE via la connexion applicative.
+     *
+     * Cette garantie a été préférée au listener Doctrine preRemove/preUpdate
+     * un temps envisagé : un listener se contourne (SQL natif, DQL, autre
+     * client de la base — WinDev tourne en parallèle sur la même base), un
+     * privilège SGBD non.
      */
     public function testAr05ImmutableRepositoriesHaveNoRemoveMethod(): void
     {
