@@ -38,15 +38,21 @@ doctrine:
         # `.env.local`/`.env.test.local` utilisent désormais l'utilisateur MySQL
         # `skh_app`, qui n'a SELECT/INSERT (jamais UPDATE/DELETE) que sur
         # MouvementStock et AuditLog, et DML complet sur les 17 autres tables.
-        # Note d'implémentation : la doc donne `GRANT ... ON db.*` puis
-        # `REVOKE ... ON db.table` — cette séquence échoue sur MySQL 8.0 réel
-        # (`ERROR 1147`) car `partial_revokes` ne supporte que les restrictions
-        # global→base, jamais base→table (vérifié le 2026-07-26). D'où un octroi
-        # explicite table par table (17 GRANT complets + 2 GRANT SELECT,INSERT),
-        # au lieu d'un GRANT large suivi d'un REVOKE partiel. Conséquence
-        # opérationnelle : `skh_app` n'a aucun droit DDL (CREATE/ALTER/DROP) —
-        # toute migration de schéma nécessite un override ponctuel
-        # `DATABASE_URL=mysql://root:root@127.0.0.1:8889/...` en ligne de commande.
+        #
+        # SOURCE DE VÉRITÉ de cet utilisateur : `bin/provision-skh-app-user.sh`.
+        # Le script est idempotent, rejouable, et documente en tête pourquoi
+        # l'octroi se fait explicitement table par table plutôt que par un
+        # `GRANT ON db.*` suivi d'un `REVOKE ON db.table` (séquence qui échoue en
+        # ERROR 1147 sur un compte vierge, et — pire — qui « réussit » sans rien
+        # protéger dès qu'un privilège de niveau table existe déjà : le privilège
+        # de niveau base survit et rend l'UPDATE possible en silence).
+        # Ne pas recréer ces droits à la main : lancer le script.
+        # Il octroie aussi `doctrine_migration_versions` (DML complet), sans quoi
+        # `doctrine:migrations:status` rapporte un état FAUX sous `skh_app`
+        # (« Executed: 0, New: 1 » alors que la migration est bien appliquée).
+        # Conséquence opérationnelle : `skh_app` n'a aucun droit DDL
+        # (CREATE/ALTER/DROP) — toute migration de schéma nécessite un override
+        # ponctuel `DATABASE_URL=mysql://root:root@127.0.0.1:8889/...`.
         # La restriction équivalente pour les 15 tables *legacy* (protection contre
         # ALTER/DROP, sujet différent de l'immuabilité de MouvementStock/AuditLog)
         # reste différée à un module ultérieur (décision validée en M0).

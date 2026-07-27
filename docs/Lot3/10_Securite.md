@@ -120,15 +120,40 @@ Légende : ● autorisé · ○ lecture seule · — interdit
 
 ### 5.2 Immuabilité — mise en œuvre
 
+L'octroi se fait **explicitement table par table** : DML complet sur les 17 tables métier, `SELECT, INSERT` seulement sur les deux tables immuables. Aucun privilège n'est jamais octroyé au niveau base (`ON skh_db.*`), et aucun `REVOKE` n'est utilisé.
+
 ```sql
--- Compte applicatif : droits complets sur les tables métier
-GRANT SELECT, INSERT, UPDATE, DELETE ON skh_db.* TO 'skh_app'@'%';
--- Retrait des droits d'altération sur les tables immuables
-REVOKE UPDATE, DELETE ON skh_db.MouvementStock FROM 'skh_app'@'%';
-REVOKE UPDATE, DELETE ON skh_db.AuditLog       FROM 'skh_app'@'%';
+-- Tables métier : DML complet, une ligne par table (17 au total)
+GRANT SELECT, INSERT, UPDATE, DELETE ON `skh_db`.`Commande`     TO 'skh_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `skh_db`.`LigneCde`     TO 'skh_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `skh_db`.`BonLivraison` TO 'skh_app'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `skh_db`.`EntréeStock`  TO 'skh_app'@'%';
+-- … idem Produit, Stock, Client, Fournisseur, Magasin, Magasinier,
+--    ProduitSelectionne, Login, user, Inventaire, LigneInventaire,
+--    LigneBL, LigneEntreStock
+
+-- Table de suivi de doctrine/migrations (outillage, aucune donnée métier)
+GRANT SELECT, INSERT, UPDATE, DELETE ON `skh_db`.`doctrine_migration_versions` TO 'skh_app'@'%';
+
+-- Tables IMMUABLES : jamais UPDATE, jamais DELETE
+GRANT SELECT, INSERT ON `skh_db`.`MouvementStock` TO 'skh_app'@'%';
+GRANT SELECT, INSERT ON `skh_db`.`AuditLog`       TO 'skh_app'@'%';
 ```
 
-Une tentative d'UPDATE ou de DELETE sur ces tables échoue au niveau du SGBD, **même en cas de bug applicatif ou d'injection SQL**. C'est la garantie la plus forte du dispositif. Les opérations de maintenance (migrations de schéma) utilisent un compte distinct, non employé par l'application.
+Le script **`bin/provision-skh-app-user.sh`** est la source de vérité : idempotent, rejouable, paramétrable (hôte, port, compte root, bases cibles), il génère exactement cet ensemble de droits et sait être relancé sans écraser le mot de passe d'un compte existant. Ne pas recréer ces droits à la main.
+
+> **Pourquoi pas un `GRANT` large suivi d'un `REVOKE` ciblé** *(correction établie empiriquement en M7, MySQL 8.0.44)*
+>
+> La recette intuitive — `GRANT SELECT, INSERT, UPDATE, DELETE ON skh_db.*` puis `REVOKE UPDATE, DELETE ON skh_db.MouvementStock` — **ne fonctionne pas**, et échoue de deux façons distinctes :
+>
+> 1. **Sur un compte vierge**, le `REVOKE` s'arrête sur `ERROR 1147 (42000): There is no such grant defined for user … on table 'mouvementstock'`. La fonctionnalité `partial_revokes` de MySQL 8.0 ne sait restreindre que du niveau **global → base** (`REVOKE ON db.*` après un `GRANT ON *.*`), jamais du niveau **base → table**. Un privilège octroyé sur `db.*` n'est pas décomposable en privilèges par table : il n'y a rien à retirer. Constaté avec `partial_revokes` à `ON` comme à `OFF`.
+> 2. **Sur un compte qui possède déjà un privilège de niveau table** sur la table visée, le même `REVOKE` ne lève plus d'erreur : il retourne succès — mais **ne protège rien**. Il ne retire rien (la ligne de privilège table ne portait ni `UPDATE` ni `DELETE`) et laisse intact le privilège de **niveau base**, qui, lui, confère bien `UPDATE`/`DELETE`. Vérifié : l'`UPDATE` sur `AuditLog` passe alors sans erreur, pendant que `SHOW GRANTS` affiche toujours le rassurant `GRANT SELECT, INSERT ON skh_db.AuditLog`. C'est le cas le plus dangereux — l'immuabilité est perdue en silence.
+>
+> D'où la règle : **n'octroyer jamais au niveau base, octroyer table par table.** C'est la seule construction qui tienne.
+
+Une tentative d'UPDATE ou de DELETE sur ces tables échoue au niveau du SGBD, **même en cas de bug applicatif ou d'injection SQL**. C'est la garantie la plus forte du dispositif. Elle est vérifiée automatiquement par les tests A-05 et A-06 (`tests/Architecture/AuditImmutabilityTest.php`), qui tentent réellement l'UPDATE/DELETE via la connexion applicative et exigent un refus de privilège MySQL (erreur 1142 « command denied »).
+
+`skh_app` ne dispose d'aucun droit DDL (CREATE/ALTER/DROP) : les opérations de maintenance (migrations de schéma) utilisent un compte distinct, non employé par l'application.
 
 Option non retenue en V1, consignée : chaînage par hachage de l'enregistrement précédent, si une exigence de conformité l'imposait un jour.
 
