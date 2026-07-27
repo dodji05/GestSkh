@@ -9,6 +9,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 use Symfony\Component\Security\Core\User\InMemoryUser;
@@ -155,6 +157,139 @@ final class SecurityAuditSubscriberTest extends KernelTestCase
                 $contenuIntegral,
                 'RG-AUD-07 : aucun mot de passe ne doit apparaître dans la piste d\'audit, même quand le passeport en transporte un en clair.',
             );
+        } finally {
+            $this->connection->rollBack();
+        }
+    }
+
+    /**
+     * SessionId — docs/Lot3/11_Matrice_Tracabilite.md en fait la réponse à
+     * « depuis quelle machine ? » pour ces trois événements, l'adresse IP étant
+     * délibérément non journalisée (docs/Lot3/10_Securite.md §7).
+     *
+     * Le test dispatche les trois VRAIS événements sur une requête portant une
+     * session démarrée, et exige que les trois lignes produites portent
+     * exactement l'identifiant de cette session — pas seulement « une valeur
+     * non nulle ». Une poignée qui oublierait de renseigner sessionId, ou qui
+     * le prendrait ailleurs que dans la requête, échouerait ici.
+     */
+    public function testLesTroisEvenementsRenseignentLIdentifiantDeSession(): void
+    {
+        $identifiant = 'magasinier.'.uniqid('sid-', true);
+
+        $session = new Session(new MockArraySessionStorage());
+        $session->start();
+        $identifiantDeSession = $session->getId();
+
+        self::assertNotSame('', $identifiantDeSession, 'Pré-requis du test : la session doit porter un identifiant une fois démarrée.');
+
+        $requete = new Request();
+        $requete->setSession($session);
+
+        $utilisateur = new InMemoryUser($identifiant, 'peu-importe', ['ROLE_USER']);
+        $passeport = new Passport(
+            new UserBadge($identifiant, static fn (): UserInterface => $utilisateur),
+            new PasswordCredentials('peu-importe'),
+        );
+        $jeton = new UsernamePasswordToken($utilisateur, 'main', $utilisateur->getRoles());
+        $authentificateur = self::createStub(AuthenticatorInterface::class);
+
+        $this->connection->beginTransaction();
+
+        try {
+            $this->eventDispatcher->dispatch(
+                new LoginSuccessEvent($authentificateur, $passeport, $jeton, $requete, null, 'main'),
+            );
+            $this->eventDispatcher->dispatch(
+                new LoginFailureEvent(
+                    new BadCredentialsException('Identifiants invalides.'),
+                    $authentificateur,
+                    $requete,
+                    null,
+                    'main',
+                    $passeport,
+                ),
+            );
+            $this->eventDispatcher->dispatch(new LogoutEvent($requete, $jeton));
+
+            $lignes = $this->connection->fetchAllAssociative(
+                'SELECT Action, Motif, SessionId FROM AuditLog WHERE Utilisateur = ? ORDER BY IDAudit ASC',
+                [$identifiant],
+            );
+
+            self::assertCount(3, $lignes, 'Les trois événements doivent toujours produire trois entrées.');
+
+            foreach ($lignes as $rang => $ligne) {
+                self::assertSame(
+                    $identifiantDeSession,
+                    $ligne['SessionId'],
+                    \sprintf(
+                        'L\'entrée #%d (%s) doit porter l\'identifiant de la session de la requête — c\'est la seule trace de provenance conservée.',
+                        $rang + 1,
+                        $ligne['Action'],
+                    ),
+                );
+            }
+        } finally {
+            $this->connection->rollBack();
+        }
+    }
+
+    /**
+     * Le pendant du test précédent : sans session attachée (pare-feu
+     * `stateless: true`, ou appel hors contexte HTTP), les trois poignées
+     * doivent journaliser un SessionId nul — et surtout ne pas lever
+     * d'exception. `Request::getSession()` jetterait une
+     * SessionNotFoundException si la garde `hasSession()` disparaissait : cette
+     * régression-là serait vue ici, et pas par le test précédent.
+     */
+    public function testAucuneSessionNEmpecheLaJournalisation(): void
+    {
+        $identifiant = 'magasinier.'.uniqid('nosid-', true);
+
+        $utilisateur = new InMemoryUser($identifiant, 'peu-importe', ['ROLE_USER']);
+        $passeport = new Passport(
+            new UserBadge($identifiant, static fn (): UserInterface => $utilisateur),
+            new PasswordCredentials('peu-importe'),
+        );
+        $jeton = new UsernamePasswordToken($utilisateur, 'main', $utilisateur->getRoles());
+        $authentificateur = self::createStub(AuthenticatorInterface::class);
+
+        // Requête nue : aucune session attachée.
+        $requete = new Request();
+        self::assertFalse($requete->hasSession(), 'Pré-requis du test : la requête ne doit porter aucune session.');
+
+        $this->connection->beginTransaction();
+
+        try {
+            $this->eventDispatcher->dispatch(
+                new LoginSuccessEvent($authentificateur, $passeport, $jeton, $requete, null, 'main'),
+            );
+            $this->eventDispatcher->dispatch(
+                new LoginFailureEvent(
+                    new BadCredentialsException('Identifiants invalides.'),
+                    $authentificateur,
+                    $requete,
+                    null,
+                    'main',
+                    $passeport,
+                ),
+            );
+            $this->eventDispatcher->dispatch(new LogoutEvent($requete, $jeton));
+
+            $lignes = $this->connection->fetchAllAssociative(
+                'SELECT Action, SessionId FROM AuditLog WHERE Utilisateur = ? ORDER BY IDAudit ASC',
+                [$identifiant],
+            );
+
+            self::assertCount(3, $lignes, 'L\'absence de session ne doit pas empêcher la journalisation — les trois entrées restent attendues.');
+
+            foreach ($lignes as $rang => $ligne) {
+                self::assertNull(
+                    $ligne['SessionId'],
+                    \sprintf('L\'entrée #%d (%s) doit porter un SessionId nul en l\'absence de session.', $rang + 1, $ligne['Action']),
+                );
+            }
         } finally {
             $this->connection->rollBack();
         }
