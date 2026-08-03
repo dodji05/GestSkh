@@ -185,7 +185,18 @@ final class GestionnaireStock
         // l'ordre d'arrivée des lignes — condition nécessaire et suffisante
         // pour qu'aucun interblocage ne soit possible entre deux transactions
         // concurrentes portant sur les mêmes produits.
-        ksort($produitsParId, SORT_STRING);
+        //
+        // SORT_NUMERIC, et surtout pas SORT_STRING : IDProduit est un BIGINT.
+        // Un tri lexicographique donnerait 10, 100, 2, 9 — un ordre total
+        // déterministe, donc suffisant entre deux transactions Symfony, mais
+        // DIFFÉRENT de celui de WinDev. Or le contrat d'interopérabilité
+        // (14_Contrat_Interoperabilite_WinDev §3, étape 3) impose aux DEUX
+        // applications « l'ordre croissant de IDProduit » : c'est un ordre
+        // numérique, et il n'est anti-interblocage que s'il est le même des
+        // deux côtés. Les deux applications écrivant sur la même base
+        // (CLAUDE.md règle #7), deux ordres qui se croisent rouvriraient
+        // exactement l'interblocage que cette étape existe pour supprimer.
+        ksort($produitsParId, SORT_NUMERIC);
 
         $stocks = [];
         foreach ($produitsParId as $idProduit => $produit) {
