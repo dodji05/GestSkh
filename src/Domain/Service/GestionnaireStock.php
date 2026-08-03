@@ -47,12 +47,19 @@ final class GestionnaireStock
             return [];
         }
 
+        // Contrôles de FORME, faits avant le moindre aller-retour en base : ils
+        // ne dépendent d'aucun état concurrent (contrairement au contrôle de
+        // stock suffisant, qui n'a de sens que sous verrou). Une demande mal
+        // formée est rejetée sans avoir posé un seul verrou.
+        foreach ($demandes as $demande) {
+            $this->validerSens($demande->sens);
+            $this->validerQuantite($demande->quantite);
+        }
+
         $stocksParIdProduit = $this->verrouillerStocksTriesParProduit($demandes);
 
         $mouvements = [];
         foreach ($demandes as $demande) {
-            $this->validerQuantite($demande->quantite);
-
             $idProduit = $demande->produit->getIdProduit();
             $stock = $stocksParIdProduit[$idProduit];
             $stockAvant = $stock->getQuantiteEnStock() ?? '0';
@@ -96,7 +103,7 @@ final class GestionnaireStock
         $this->entityManager->flush();
 
         foreach ($mouvements as $mouvement) {
-            $this->journaliser($mouvement);
+            $this->journaliser($mouvement, Action::MOUVEMENT_STOCK);
         }
 
         return $mouvements;
@@ -165,7 +172,11 @@ final class GestionnaireStock
         $stock->setQuantiteEnStock($stockApres);
         $this->entityManager->flush();
 
-        $this->journaliser($compensation);
+        // AJUSTEMENT, et non MOUVEMENT_STOCK : une compensation est une
+        // correction, elle se retrouve à ce titre dans la piste d'audit
+        // (04_Specification §3.1 « AJUSTEMENT / COMPENSATION » ;
+        // 11_Matrice_Tracabilite §"Compensation" ; SFD UC-M5-03).
+        $this->journaliser($compensation, Action::AJUSTEMENT);
 
         return $compensation;
     }
@@ -220,6 +231,25 @@ final class GestionnaireStock
         }
     }
 
+    /**
+     * Volet « Sens ∈ {E, S} » de RG-STK-06. Doublait jusqu'ici la seule
+     * contrainte SQL chk_mouvementstock_sens : le contrôle existait, mais ne se
+     * déclenchait qu'au flush, sous la forme d'une erreur SQL illisible.
+     *
+     * Pas de QuantiteInvalideException ici (son message parle de quantité), ni
+     * de nouveau message dans la matrice des règles : `Sens` n'est jamais saisi
+     * par un utilisateur, il est déduit de l'action métier par le service
+     * appelant. Un sens invalide est donc un défaut de programmation, pas une
+     * faute de saisie — d'où l'InvalidArgumentException, qui s'adresse au
+     * développeur appelant et non à l'opérateur.
+     */
+    private function validerSens(string $sens): void
+    {
+        if ($sens !== 'E' && $sens !== 'S') {
+            throw new \InvalidArgumentException('Le sens doit être "E" ou "S".');
+        }
+    }
+
     private function idMagasinDuProduit(Produit $produit): string
     {
         $magasin = $produit->getMagasin();
@@ -236,10 +266,10 @@ final class GestionnaireStock
         return $magasin->getIdMagasin();
     }
 
-    private function journaliser(MouvementStock $mouvement): void
+    private function journaliser(MouvementStock $mouvement, Action $action): void
     {
         $entree = $this->auditTrail->construire(
-            action: Action::MOUVEMENT_STOCK,
+            action: $action,
             utilisateur: $mouvement->getSaisiPar(),
             application: $mouvement->getApplication(),
             entite: 'MouvementStock',
