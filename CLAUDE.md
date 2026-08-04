@@ -7,7 +7,8 @@ Réécriture **iso-fonctionnelle** d'une application WinDev en production, qui f
 ## Règles absolues (non négociables)
 
 1. **La structure des 15 tables existantes est FIGÉE.** Aucune colonne ajoutée, modifiée ou supprimée. Aucun changement de type, de contrainte ou de charset. Si une table semble mal conçue, c'est documenté en dette (dictionnaire, annexe D) — on ne la corrige pas.
-2. **Seules 4 tables nouvelles existent** : `MouvementStock`, `AuditLog`, `Inventaire`, `LigneInventaire`.
+   **Exception validée (M1, décision explicite du porteur de projet) :** `user` (Dictionnaire A.15, table cible Symfony — pas une table WinDev legacy) reçoit une colonne `IDMagasin` (FK → `Magasin`, nullable) pour porter le rattachement utilisateur↔magasin (cloisonnement, `docs/Lot3/10_Securite.md` §2, `docs/00_AVENANT_Revision_v2.md` §3). Cette exception vaut uniquement pour `user` ; les 14 autres tables listées au dictionnaire restent figées sans exception.
+2. **Seules 4 tables nouvelles existent** : `MouvementStock`, `AuditLog`, `Inventaire`, `LigneInventaire`. (`user` existe déjà — voir l'exception à la règle 1 — ce n'est pas une 5e table nouvelle créée par M1.)
 3. **Aucune logique métier dans les contrôleurs.** Contrôleur → service applicatif (transaction) → service métier (règles) → entités.
 4. **`GestionnaireStock` est le seul composant autorisé** à écrire dans `Stock` et `MouvementStock`. Aucune exception, y compris pour les commandes console.
 5. **Toute opération métier = une transaction Doctrine unique** englobant document + mouvements + stock + audit. Tout ou rien.
