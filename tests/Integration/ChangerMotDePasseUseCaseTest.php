@@ -16,29 +16,27 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * UC-M1-03 (docs/Lot2/05_SFD_Specifications_Fonctionnelles.md) — changement de
- * mot de passe, contre le vrai hasher du conteneur et la vraie table
- * `AuditLog`.
+ * mot de passe, contre la vraie base, le vrai hasher du conteneur et la
+ * vraie table `AuditLog`.
  *
  * ISOLATION — chaque test s'exécute dans une transaction DBAL ouverte par
  * setUp() et annulée par tearDown() (même patron que GestionnaireStockTest) :
  * AuditLog étant immuable (CLAUDE.md règle 6), le rollback est le seul
  * nettoyage possible d'une ligne d'audit écrite par erreur.
  *
- * L'entité `User` manipulée ici N'EST PAS persistée (voir
- * creerUtilisateurJetable()) : `skh_db_test` a un retard de migration sur la
- * table `user`, constaté en écrivant ce test et hors de portée de la Tâche 3
- * — détaillé dans task-3-report.md. Cela ne réduit pas la portée du test sur
- * ce que couvre UC-M1-03 : la vérification de l'ancien mot de passe, le
- * calcul du nouveau hash et la levée de first_connexion se font tous en
- * mémoire sur l'objet User (aucun SELECT/INSERT `user` requis) ; seule
- * l'écriture d'AuditLog, qui EST vérifiée contre la vraie base, dépend d'une
- * table non affectée par ce retard.
+ * L'entité `User` de chaque test EST persistée (creerUtilisateurJetable(),
+ * patron `GestionnaireStockTest::creerProduitJetable()`), et relue depuis la
+ * base après l'appel au use case (`entityManager->refresh()`) avant toute
+ * assertion sur `first_connexion`/le hash — pas seulement l'objet PHP déjà
+ * en mémoire après mutation directe par les setters. C'est ce qui prouve que
+ * le `flush()` interne au use case écrit réellement l'entité, et pas
+ * seulement l'entrée d'audit : un `flush()` qui deviendrait un no-op sur
+ * `User`, ou une régression qui détacherait l'entité avant le flush, ferait
+ * échouer ces tests plutôt que de passer silencieusement.
  */
 final class ChangerMotDePasseUseCaseTest extends KernelTestCase
 {
     private const ANCIEN_MOT_DE_PASSE = 'Provisoire-2026-Xk!';
-
-    private static int $prochainId = 900000;
 
     private EntityManagerInterface $entityManager;
 
@@ -75,6 +73,10 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
      * Cas nominal : ancien mot de passe correct, nouveau conforme et
      * différent — mot de passe changé, first_connexion levé, exactement une
      * entrée d'audit MODIFICATION sans aucune valeur de mot de passe.
+     *
+     * Les assertions sur l'utilisateur portent sur l'état RELU EN BASE
+     * (`refresh()`), pas sur l'objet déjà mis à jour en mémoire par les
+     * setters du use case.
      */
     public function testUnChangementValideMetAJourLeMotDePasseEtLeveFirstConnexion(): void
     {
@@ -90,13 +92,14 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
         self::assertCount(0, $this->validator->validate($commande), 'Précondition : la commande doit être valide.');
 
         $this->useCase->execute($utilisateur, $commande);
+        $this->entityManager->refresh($utilisateur);
 
-        self::assertNotSame($hashAvant, $utilisateur->getPassword(), 'Le hash doit avoir changé.');
+        self::assertNotSame($hashAvant, $utilisateur->getPassword(), 'Le hash relu en base doit avoir changé.');
         self::assertTrue(
             $this->passwordHasher->isPasswordValid($utilisateur, 'Nouveau-MdP-2026!'),
-            'Le nouveau mot de passe doit être vérifiable par le hasher.',
+            'Le nouveau mot de passe relu en base doit être vérifiable par le hasher.',
         );
-        self::assertFalse($utilisateur->isFirstConnexion(), 'RG-SEC-03 : first_connexion doit être levé après le changement.');
+        self::assertFalse($utilisateur->isFirstConnexion(), 'RG-SEC-03 : first_connexion doit être levé EN BASE après le changement.');
 
         $lignes = $this->connection->fetchAllAssociative(
             'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
@@ -135,8 +138,19 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
         try {
             $this->useCase->execute($utilisateur, $commande);
         } finally {
-            self::assertSame($hashAvant, $utilisateur->getPassword(), 'Le mot de passe ne doit pas avoir changé.');
-            self::assertTrue($utilisateur->isFirstConnexion(), 'first_connexion ne doit pas avoir été levé.');
+            // NB : wrapInTransaction() ferme l'EntityManager dès qu'une
+            // exception le traverse (comportement standard de Doctrine ORM) —
+            // entityManager->refresh() n'est donc plus utilisable ici. On relit
+            // en SQL brut par la Connection DBAL (toujours valide), qui est
+            // aussi le patron déjà établi dans GestionnaireStockTest pour ces
+            // mêmes chemins d'échec.
+            $ligneUtilisateur = $this->connection->fetchAssociative(
+                'SELECT password, first_connexion FROM user WHERE id = ?',
+                [$utilisateur->getId()],
+            );
+
+            self::assertSame($hashAvant, $ligneUtilisateur['password'], 'Le mot de passe relu en base ne doit pas avoir changé.');
+            self::assertSame(1, (int) $ligneUtilisateur['first_connexion'], 'first_connexion relu en base ne doit pas avoir été levé.');
 
             $lignes = $this->connection->fetchAllAssociative(
                 'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ?',
@@ -149,6 +163,7 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
     public function testUnNouveauMotDePasseIdentiqueALAncienEstRefuse(): void
     {
         $utilisateur = $this->creerUtilisateurJetable(firstConnexion: true);
+        $hashAvant = $utilisateur->getPassword();
 
         $commande = new ChangerMotDePasseCommande(
             ancienMotDePasse: self::ANCIEN_MOT_DE_PASSE,
@@ -156,9 +171,22 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
             confirmationNouveauMotDePasse: self::ANCIEN_MOT_DE_PASSE,
         );
 
-        $this->expectException(MotDePasseInvalideException::class);
+        try {
+            $this->useCase->execute($utilisateur, $commande);
+            self::fail('MotDePasseInvalideException attendue.');
+        } catch (MotDePasseInvalideException) {
+            // Voir le commentaire de testUnAncienMotDePasseIncorrectEstRefuse :
+            // l'EntityManager est fermé par wrapInTransaction() dès qu'une
+            // exception le traverse, d'où la lecture en SQL brut plutôt qu'un
+            // refresh() de l'entité.
+            $ligneUtilisateur = $this->connection->fetchAssociative(
+                'SELECT password, first_connexion FROM user WHERE id = ?',
+                [$utilisateur->getId()],
+            );
 
-        $this->useCase->execute($utilisateur, $commande);
+            self::assertSame($hashAvant, $ligneUtilisateur['password'], 'Le mot de passe relu en base ne doit pas avoir changé.');
+            self::assertSame(1, (int) $ligneUtilisateur['first_connexion'], 'first_connexion relu en base ne doit pas avoir été levé.');
+        }
     }
 
     /**
@@ -209,25 +237,10 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
     }
 
     /**
-     * Construit un User SANS le persister (pas de persist()/flush() sur cet
-     * objet).
-     *
-     * Pourquoi : `skh_db_test` accuse un retard de migration constaté en
-     * écrivant ce test — `user.IDMagasin` (migrations/Version20260804141426,
-     * Tâche 2, déjà mergée) n'existe que sur `skh_db`, pas sur son réplica de
-     * test (`doctrine:migrations:status` sous APP_ENV=test le confirme : 1
-     * migration exécutée sur 2 disponibles). Toute lecture ou écriture de
-     * `user` via l'ORM échoue donc ici avec « Unknown column 'IDMagasin' »,
-     * quelles que soient les valeurs manipulées — Doctrine construit son SQL
-     * depuis le mapping statique de l'entité, pas depuis le schéma réel.
-     * `doctrine:migrations:migrate` contre `skh_db_test` exige des droits DDL
-     * (`skh_app` ne les a pas, RG documentée dans config/packages/
-     * doctrine.yaml) — hors de portée de cette tâche, signalé dans le rapport
-     * plutôt que contourné.
-     *
-     * L'identifiant est néanmoins renseigné par réflexion, pour que les
-     * assertions sur `AuditLog.IDEntite` (colonne bien réelle, elle) portent
-     * une valeur représentative plutôt qu'une chaîne vide.
+     * Construit un User et le persiste réellement (patron
+     * `GestionnaireStockTest::creerProduitJetable()`) : email unique par
+     * exécution, précondition vérifiée sur l'ID généré par la base — même
+     * garde que `self::assertNotNull($produit->getIdProduit(), ...)` là-bas.
      */
     private function creerUtilisateurJetable(bool $firstConnexion): User
     {
@@ -237,8 +250,10 @@ final class ChangerMotDePasseUseCaseTest extends KernelTestCase
         $utilisateur->setPassword($this->passwordHasher->hashPassword($utilisateur, self::ANCIEN_MOT_DE_PASSE));
         $utilisateur->setFirstConnexion($firstConnexion);
 
-        $proprieteId = new \ReflectionProperty(User::class, 'id');
-        $proprieteId->setValue($utilisateur, ++self::$prochainId);
+        $this->entityManager->persist($utilisateur);
+        $this->entityManager->flush();
+
+        self::assertNotNull($utilisateur->getId(), 'Précondition : l\'utilisateur jetable doit avoir été réellement persisté.');
 
         return $utilisateur;
     }
