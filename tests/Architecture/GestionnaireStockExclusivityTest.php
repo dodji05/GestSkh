@@ -71,11 +71,22 @@ final class GestionnaireStockExclusivityTest extends TestCase
 
     /**
      * DML brut visant Stock ou MouvementStock, backticks tolérés
-     * (`UPDATE `Stock``), casse SQL conventionnelle. Un lint, pas un analyseur :
-     * il attrape la forme qu'un développeur écrit réellement, et c'est
-     * suffisant pour qu'aucune écriture brute ne passe par inadvertance.
+     * (`UPDATE `Stock``), casse et saut de ligne entre le verbe et la table
+     * tolérés (`/i`, `\s+`). Un lint, pas un analyseur : il attrape la forme
+     * qu'un développeur écrit réellement, et c'est suffisant pour qu'aucune
+     * écriture brute ne passe par inadvertance.
      */
-    private const MOTIF_DML = '/\b(?:UPDATE|INSERT\h+INTO|DELETE\h+FROM)\h+`?(?:MouvementStock|Stock)`?\b/';
+    private const MOTIF_DML = '/\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+`?(?:MouvementStock|Stock)`?\b/i';
+
+    /**
+     * DQL/QueryBuilder ->update(Entity::class) : un UPDATE de masse qui ne
+     * passe JAMAIS par ->setQuantiteEnStock() ni par `new MouvementStock(` —
+     * invisible aux deux premiers volets, et tout aussi invisible au motif SQL
+     * ci-dessus puisqu'aucune chaîne « UPDATE Stock » n'apparaît dans le code
+     * source : Doctrine compile le SQL au moment de l'exécution.
+     */
+    private const MOTIF_UPDATE_QUERYBUILDER = '/->update\s*\(\s*(?:\\\\?App\\\\Domain\\\\Entity\\\\)?'
+        .'(?:MouvementStock|Stock)::class/';
 
     public function testAr03SeulGestionnaireStockEtSonDelegueEcriventQuantiteEnStock(): void
     {
@@ -131,16 +142,17 @@ final class GestionnaireStockExclusivityTest extends TestCase
 
         $violations = $this->fichiersContenant(
             $fichiersAutorises,
-            static fn (string $code): bool => preg_match(self::MOTIF_DML, $code) === 1,
+            static fn (string $code): bool => preg_match(self::MOTIF_DML, $code) === 1
+                || preg_match(self::MOTIF_UPDATE_QUERYBUILDER, $code) === 1,
         );
 
         self::assertSame(
             [],
             $violations,
-            'AR-03 (CLAUDE.md règle 4) : écriture SQL brute sur Stock ou MouvementStock détectée dans : '
-            .implode(', ', $violations).'. Le stock ne s\'écrit que par GestionnaireStock — un UPDATE direct '
-            .'contourne le verrou pessimiste, la chaîne StockAvant/StockAprès et la piste d\'audit. '
-            .'Rappel : `skh_app` détient bien le droit UPDATE sur Stock, la base ne s\'y opposera pas.',
+            'AR-03 (CLAUDE.md règle 4) : écriture SQL brute (ou DQL de masse) sur Stock ou MouvementStock '
+            .'détectée dans : '.implode(', ', $violations).'. Le stock ne s\'écrit que par GestionnaireStock — '
+            .'un UPDATE direct contourne le verrou pessimiste, la chaîne StockAvant/StockAprès et la piste '
+            .'d\'audit. Rappel : `skh_app` détient bien le droit UPDATE sur Stock, la base ne s\'y opposera pas.',
         );
     }
 
