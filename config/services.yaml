@@ -30,6 +30,13 @@ services:
             # Passe de compilation : instanciée à la main dans Kernel::build().
             - '../src/Infrastructure/Doctrine/RemoveDangerousSchemaCommandsPass.php'
             - '../src/Kernel.php'
+            # Commande de support des tests de concurrence (C-01 à C-03) : elle
+            # écrit du stock arbitraire depuis la console, sans utilisateur ni
+            # contrôle métier. Enregistrée par le bloc `when@test` ci-dessous,
+            # et par lui seul — enregistrée automatiquement ici, elle serait
+            # appelable en PRODUCTION (CLAUDE.md règle 4 : aucune exception, y
+            # compris pour les commandes console).
+            - '../src/Command/TestSupportEnregistrerMouvementCommand.php'
 
     # Note : aucun bloc explicite pour App\Infrastructure\Repository\ — il serait
     # strictement redondant avec le `App\` ci-dessus (même répertoire, mêmes
@@ -45,3 +52,12 @@ services:
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
+
+# Environnement de test UNIQUEMENT. Les sous-processus de
+# GestionnaireStockConcurrenceTest sont lancés avec APP_ENV=test : c'est cet
+# environnement-là, et aucun autre, qui doit connaître la commande.
+when@test:
+    services:
+        App\Command\TestSupportEnregistrerMouvementCommand:
+            autowire: true
+            autoconfigure: true
