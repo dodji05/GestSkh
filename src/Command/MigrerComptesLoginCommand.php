@@ -38,7 +38,12 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * traitement des comptes suivants.
  *
  * Transaction : UNE par compte migré, jamais une transaction globale — si
- * le N-ième compte échoue, les comptes précédents doivent rester migrés.
+ * le N-ième compte échoue, les comptes précédents doivent rester migrés,
+ * ET le traitement continue avec les comptes suivants (une exception
+ * imprévue sur un compte est contenue au niveau du lot, dans execute() ;
+ * seule la violation de contrainte UNIQUE sur l'email est traitée ici, au
+ * niveau du compte, car elle a une signification métier propre —
+ * idempotence, pas une erreur).
  *
  * Contrainte technique associée à ce choix : EntityManager::wrapInTransaction()
  * FERME l'EntityManager sur toute exception non rattrapée en son sein
@@ -63,6 +68,23 @@ final class MigrerComptesLoginCommand extends Command
     private const string DOMAINE_EMAIL = '@skh.local';
 
     private const string OPTION_AUCUN_MAGASIN = 'Aucun (administrateur)';
+
+    /**
+     * Dictionnaire B.4 : « system » pour les actions automatiques, sans
+     * acteur authentifié — exactement la situation ici (M1 n'existe pas
+     * encore au moment d'une migration : le compte migré ne peut pas avoir
+     * agi sur lui-même, et l'opérateur qui lance la commande n'est pas non
+     * plus le sujet de l'action). Même valeur que
+     * AuditableEntityListener::UTILISATEUR, qui documente le même principe
+     * pour l'étage 2 de l'audit.
+     */
+    private const string UTILISATEUR_MIGRATION = 'system';
+
+    private const string RESULTAT_MIGRE = 'migre';
+
+    private const string RESULTAT_DEJA_MIGRE = 'deja_migre';
+
+    private const string RESULTAT_IGNORE = 'ignore';
 
     private const int LONGUEUR_MOT_DE_PASSE = 20;
 
@@ -130,16 +152,51 @@ final class MigrerComptesLoginCommand extends Command
             );
         }
 
-        $enErreur = 0;
+        $migres = 0;
+        $dejaMigres = 0;
+        $ignores = 0;
 
         foreach ($idsActifs as $idLogin) {
-            if (!$this->migrerUnCompte($io, $input, $output, $idLogin, $magasinsParId)) {
-                ++$enErreur;
+            try {
+                $resultat = $this->migrerUnCompte($io, $input, $output, $idLogin, $magasinsParId);
+            } catch (\Throwable $exception) {
+                // Un compte en échec ne doit JAMAIS interrompre le traitement
+                // des comptes suivants (brief Tâche 6) — seule
+                // UniqueConstraintViolationException était rattrapée plus
+                // bas ; toute autre exception (panne DB transitoire,
+                // épuisement du générateur de mot de passe...) est
+                // maintenant elle aussi contenue ici, au niveau du lot.
+                $io->error(sprintf(
+                    'Erreur inattendue sur le compte IDLogin %s : %s — compte ignoré, les comptes suivants sont traités normalement.',
+                    $idLogin,
+                    $exception->getMessage(),
+                ));
+
+                // wrapInTransaction() ferme l'EntityManager sur toute
+                // exception (cf. docblock de classe) : un manager frais est
+                // nécessaire avant le compte suivant.
+                $this->doctrine->resetManager();
+                ++$ignores;
+
+                continue;
             }
+
+            match ($resultat) {
+                self::RESULTAT_MIGRE => ++$migres,
+                self::RESULTAT_DEJA_MIGRE => ++$dejaMigres,
+                self::RESULTAT_IGNORE => ++$ignores,
+            };
         }
 
-        if ($enErreur > 0) {
-            $io->error(sprintf('%d compte(s) non migré(s) — voir le détail ci-dessus.', $enErreur));
+        $io->writeln(sprintf(
+            '%d compte(s) migré(s), %d déjà migré(s) (idempotence), %d ignoré(s).',
+            $migres,
+            $dejaMigres,
+            $ignores,
+        ));
+
+        if ($ignores > 0) {
+            $io->error('Au moins un compte n\'a pas pu être migré — voir le détail ci-dessus.');
 
             return Command::FAILURE;
         }
@@ -151,6 +208,8 @@ final class MigrerComptesLoginCommand extends Command
 
     /**
      * @param array<string, string> $magasinsParId IDMagasin => libellé lisible
+     *
+     * @return string self::RESULTAT_MIGRE|self::RESULTAT_DEJA_MIGRE|self::RESULTAT_IGNORE
      */
     private function migrerUnCompte(
         SymfonyStyle $io,
@@ -158,7 +217,7 @@ final class MigrerComptesLoginCommand extends Command
         OutputInterface $output,
         string $idLogin,
         array $magasinsParId,
-    ): bool {
+    ): string {
         $manager = $this->entityManager();
         $login = $manager->getRepository(Login::class)->find($idLogin);
 
@@ -168,7 +227,7 @@ final class MigrerComptesLoginCommand extends Command
             // exception qui interromprait le traitement des autres comptes.
             $io->warning(sprintf('Compte IDLogin %s introuvable — non migré.', $idLogin));
 
-            return false;
+            return self::RESULTAT_IGNORE;
         }
 
         $io->section(sprintf('Compte « %s » (IDLogin %s)', $login->getUtilisateur() ?? '(sans nom)', $idLogin));
@@ -187,7 +246,7 @@ final class MigrerComptesLoginCommand extends Command
                 $login->isAdministrateur() === true ? '1' : '0',
             ));
 
-            return false;
+            return self::RESULTAT_IGNORE;
         }
 
         $emailParDefaut = $this->slugifierEmail($login->getUtilisateur() ?? ('login-'.$idLogin));
@@ -239,14 +298,21 @@ final class MigrerComptesLoginCommand extends Command
                     // le SEUL setter de Login touché par cette commande.
                     $login->setMotDePasse(null);
 
-                    // utilisateur = l'email du compte migré lui-même, comme
-                    // les autres audits CREATION du projet identifient
-                    // l'entité créée par son propre identifiant (cf.
-                    // GestionnaireStock::journaliser()) plutôt que
-                    // l'opérateur exécutant la commande.
+                    // utilisateur = 'system' (Dictionnaire B.4), pas l'email
+                    // du compte créé : GestionnaireStock::journaliser() ne
+                    // fait PAS ce que la version précédente de ce commentaire
+                    // affirmait — il audite l'ACTEUR (SaisiPar du mouvement),
+                    // pas le sujet créé, qui est déjà porté séparément par
+                    // entite/idEntite ci-dessous. Ici, ni le compte migré
+                    // (qui n'existe pas encore au moment de sa propre
+                    // création) ni l'opérateur console (dont l'identité
+                    // n'est pas capturée par cette commande) ne sont
+                    // l'acteur au sens de l'audit — 'system' est le sentinel
+                    // déjà établi pour cette situation (cf.
+                    // AuditableEntityListener::UTILISATEUR).
                     $entree = $this->auditTrail->construire(
                         action: Action::CREATION,
-                        utilisateur: $user->getUserIdentifier(),
+                        utilisateur: self::UTILISATEUR_MIGRATION,
                         application: self::APPLICATION,
                         entite: 'User',
                         idEntite: (string) $user->getId(),
@@ -262,8 +328,8 @@ final class MigrerComptesLoginCommand extends Command
                 },
             );
         } catch (UniqueConstraintViolationException) {
-            $io->warning(sprintf(
-                'Email « %s » déjà attribué à un compte user existant — compte non migré (idempotence : probablement déjà migré).',
+            $io->note(sprintf(
+                'Email « %s » déjà attribué à un compte user existant — déjà migré, aucune action (idempotence, pas une erreur).',
                 $email,
             ));
 
@@ -272,7 +338,7 @@ final class MigrerComptesLoginCommand extends Command
             // suivant, qui redemandera un manager frais via entityManager().
             $this->doctrine->resetManager();
 
-            return false;
+            return self::RESULTAT_DEJA_MIGRE;
         }
 
         // Le mot de passe provisoire n'est écrit NULLE PART ailleurs
@@ -280,7 +346,7 @@ final class MigrerComptesLoginCommand extends Command
         $io->note(sprintf('Mot de passe provisoire (affiché une seule fois) : %s', $motDePasseProvisoire));
         $io->success(sprintf('Compte migré → user #%s (%s)', $idUserCree, $email));
 
-        return true;
+        return self::RESULTAT_MIGRE;
     }
 
     /**
