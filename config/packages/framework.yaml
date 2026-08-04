@@ -3,7 +3,9 @@ framework:
     secret: '%env(APP_SECRET)%'
 
     # Note that the session will be started ONLY if you read or write from it.
-    session: true
+    # gc_maxlifetime : approximation de l'expiration de session à 60 min (décision de conception #6).
+    session:
+        gc_maxlifetime: 3600
 
     #esi: true
     #fragments: true
