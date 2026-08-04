@@ -512,6 +512,10 @@ final class GestionnaireStockTest extends KernelTestCase
         $produit = $this->creerProduitJetable('2');
         $this->amorcerStock($produit, '40');
 
+        // Référence documentaire COMPLÈTE et non nulle, délibérément : c'est ce
+        // qui rend non vide l'assertion de report sur la compensation, plus bas.
+        // Avec des champs laissés à null, un service qui les oublierait tous
+        // passerait le test sans rien démontrer.
         $errone = $this->gestionnaireStock->enregistrerMouvement(new DemandeMouvement(
             produit: $produit,
             sens: 'E',
@@ -520,7 +524,10 @@ final class GestionnaireStockTest extends KernelTestCase
             origine: 'SAISIE',
             application: self::APPLICATION,
             typeDocumentSource: 'BON_ENTREE',
+            idDocumentSource: '4242',
+            idLigneDocumentSource: '77',
             numDocumentSource: 'BE-IS07',
+            nomTiers: 'Fournisseur IS-07',
             saisiPar: 'is07.saisie',
         ));
 
@@ -531,9 +538,11 @@ final class GestionnaireStockTest extends KernelTestCase
         // Instantané SQL intégral du mouvement d'origine, pris avant compensation.
         $avant = $this->ligneMouvementComplete($idErrone);
 
+        $commentaire = 'Erreur de saisie sur le bon d\'entrée BE-IS07.';
+
         $compensation = $this->gestionnaireStock->creerCompensation(
             $errone,
-            'Erreur de saisie sur le bon d\'entrée BE-IS07.',
+            $commentaire,
             'is07.correcteur',
             self::APPLICATION,
         );
@@ -560,6 +569,39 @@ final class GestionnaireStockTest extends KernelTestCase
             'IS-07 : le lien doit aussi être lisible côté objet (getMouvementCompense()).',
         );
         self::assertSame('40', $this->quantiteEnStock($produit), 'IS-07 : le stock revient à 40.');
+
+        // ---- La référence documentaire, reportée sur la compensation.
+        // 14_Contrat §4 range NumDocumentSource et NomTiers parmi les « champs
+        // à ne jamais omettre ». Une contre-passation qui annoncerait le TYPE du
+        // document sans son NUMÉRO serait illisible dans une reconstitution
+        // d'historique — d'autant que NumDocumentSource est justement le champ
+        // conçu pour survivre à la suppression du document.
+        self::assertSame(
+            'BON_ENTREE',
+            $ligneCompensation['TypeDocumentSource'],
+            'IS-07 : la compensation reprend le type de document du mouvement corrigé.',
+        );
+        self::assertSame(
+            'BE-IS07',
+            $ligneCompensation['NumDocumentSource'],
+            'IS-07 / 14_Contrat §4 : NumDocumentSource ne doit jamais être omis — le numéro lisible du '
+            .'document survit à la suppression de celui-ci, c\'est toute sa raison d\'être.',
+        );
+        self::assertSame(
+            'Fournisseur IS-07',
+            $ligneCompensation['NomTiers'],
+            'IS-07 / 14_Contrat §4 : NomTiers ne doit jamais être omis — c\'est le nom figé au moment du mouvement.',
+        );
+        self::assertSame(
+            '4242',
+            (string) $ligneCompensation['IDDocumentSource'],
+            'IS-07 : la compensation pointe le même document que le mouvement corrigé.',
+        );
+        self::assertSame(
+            '77',
+            (string) $ligneCompensation['IDLigneDocumentSource'],
+            'IS-07 : la compensation pointe la même ligne de document que le mouvement corrigé.',
+        );
 
         // ---- Le mouvement d'origine, intact, octet pour octet.
         self::assertSame(
@@ -599,6 +641,143 @@ final class GestionnaireStockTest extends KernelTestCase
             'IS-07 : une compensation est une CORRECTION — elle se journalise en AJUSTEMENT '
             .'(04_Specification §3.1, 11_Matrice_Tracabilite §"Compensation"), pas en MOUVEMENT_STOCK.',
         );
+
+        // Le POURQUOI, dans l'audit et pas seulement dans le mouvement. La piste
+        // d'audit doit répondre à « Pourquoi (Motif) » (04_Specification §3.1) ;
+        // une interrogation de traçabilité porte sur AuditLog, où le commentaire
+        // obligatoire de RG-STK-11 doit donc se retrouver — l'enfouir dans le
+        // seul MouvementStock.Commentaire reviendrait à le rendre invisible là
+        // où on le cherche.
+        self::assertSame(
+            [$commentaire],
+            $this->motifsAuditPourMouvement($idCompensation),
+            'IS-07 / RG-STK-11 : le commentaire obligatoire de la compensation doit être repris en Motif '
+            .'dans l\'entrée d\'audit AJUSTEMENT.',
+        );
+        self::assertSame(
+            [null],
+            $this->motifsAuditPourMouvement($idErrone),
+            'IS-07 : un mouvement ordinaire n\'a pas de motif propre — il est la conséquence d\'une opération '
+            .'métier journalisée par ailleurs. Le Motif reste vide, il ne se remplit pas de paraphrases.',
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // CLAUDE.md règle 5 — GestionnaireStock exige une transaction déjà ouverte
+    // -----------------------------------------------------------------------
+
+    /**
+     * RÈGLE 5 — appelé hors de toute transaction, GestionnaireStock refuse
+     * d'écrire, sur les DEUX points d'entrée qui écrivent (enregistrerMouvements
+     * et creerCompensation).
+     *
+     * Pourquoi ce test ne ressemble à aucun autre du fichier : il est le seul à
+     * devoir s'exécuter SANS la transaction de setUp(). Celle-ci est donc
+     * annulée en cours de route, une fois la préparation faite — c'est
+     * exactement le filet qu'on retire pour éprouver ce que fait le service
+     * quand il n'est plus là.
+     *
+     * Ce que le garde-fou empêche : DBAL est en autocommit par défaut. Sans lui,
+     * un appelant à venir qui oublierait son wrapInTransaction() verrait le
+     * SELECT … FOR UPDATE relâcher son verrou à la fin de sa propre instruction,
+     * donc AVANT l'écriture qu'il protège, et le mouvement, la mise à jour du
+     * stock et l'entrée d'audit atterrir dans trois transactions distinctes.
+     * Rien n'échouerait ; les garanties de concurrence de tout le module
+     * disparaîtraient en silence. Aucun test existant ne pouvait le voir : ils
+     * ouvrent tous leur transaction.
+     *
+     * tearDown() reste valable : le refus intervient avant la moindre écriture,
+     * les compteurs doivent donc être rigoureusement inchangés.
+     */
+    public function testRegle5UnAppelHorsDeTouteTransactionEstRefuseSansRienEcrire(): void
+    {
+        // Préparation, elle, faite DANS la transaction de setUp().
+        $produit = $this->creerProduitJetable('2');
+        $this->amorcerStock($produit, '5');
+
+        $errone = $this->gestionnaireStock->enregistrerMouvement(new DemandeMouvement(
+            produit: $produit,
+            sens: 'E',
+            quantite: '3',
+            typeMouvement: 'APPROVISIONNEMENT',
+            origine: 'MANUEL',
+            application: self::APPLICATION,
+            typeDocumentSource: self::TYPE_DOCUMENT,
+            saisiPar: 'regle5',
+        ));
+
+        $demande = new DemandeMouvement(
+            produit: $produit,
+            sens: 'E',
+            quantite: '1',
+            typeMouvement: 'APPROVISIONNEMENT',
+            origine: 'MANUEL',
+            application: self::APPLICATION,
+            typeDocumentSource: self::TYPE_DOCUMENT,
+            saisiPar: 'regle5',
+        );
+
+        // On retire le filet.
+        $this->connection->rollBack();
+        self::assertFalse(
+            $this->connection->isTransactionActive(),
+            'Précondition : ce test n\'a de sens que si plus aucune transaction n\'est ouverte.',
+        );
+
+        $totalMouvementsAvant = $this->compterTous('MouvementStock');
+        $totalStocksAvant = $this->compterTous('Stock');
+        $totalAuditAvant = $this->compterTous('AuditLog');
+
+        $message = 'GestionnaireStock doit être appelé depuis une transaction déjà ouverte (CLAUDE.md règle 5).';
+
+        $surMouvement = null;
+
+        try {
+            $this->gestionnaireStock->enregistrerMouvement($demande);
+        } catch (\LogicException $exception) {
+            $surMouvement = $exception;
+        }
+
+        self::assertInstanceOf(
+            \LogicException::class,
+            $surMouvement,
+            'RÈGLE 5 : enregistrerMouvements() doit refuser d\'écrire hors de toute transaction.',
+        );
+        // La classe EXACTE, et non une sous-classe : les exceptions du domaine
+        // (StockInsuffisantException, CommentaireObligatoireException) héritent
+        // de \DomainException, donc de \LogicException. Sans cette précision, un
+        // refus métier survenu pour une tout autre raison passerait ici.
+        self::assertSame(\LogicException::class, $surMouvement::class);
+        self::assertSame($message, $surMouvement->getMessage());
+
+        $surCompensation = null;
+
+        try {
+            $this->gestionnaireStock->creerCompensation($errone, 'Correction.', 'regle5', self::APPLICATION);
+        } catch (\LogicException $exception) {
+            $surCompensation = $exception;
+        }
+
+        self::assertInstanceOf(
+            \LogicException::class,
+            $surCompensation,
+            'RÈGLE 5 : creerCompensation() doit refuser d\'écrire hors de toute transaction.',
+        );
+        self::assertSame(\LogicException::class, $surCompensation::class);
+        self::assertSame($message, $surCompensation->getMessage());
+
+        // Le lot VIDE, lui, reste licite : il n'écrit rien, il n'a donc besoin
+        // d'aucune transaction. C'est la raison pour laquelle le garde-fou est
+        // placé APRÈS la sortie à vide, et non avant.
+        self::assertSame(
+            [],
+            $this->gestionnaireStock->enregistrerMouvements([]),
+            'RÈGLE 5 : un lot vide n\'écrit rien et ne doit exiger aucune transaction.',
+        );
+
+        self::assertSame($totalMouvementsAvant, $this->compterTous('MouvementStock'), 'RÈGLE 5 : aucun mouvement écrit.');
+        self::assertSame($totalStocksAvant, $this->compterTous('Stock'), 'RÈGLE 5 : aucune ligne Stock créée ni modifiée.');
+        self::assertSame($totalAuditAvant, $this->compterTous('AuditLog'), 'RÈGLE 5 : aucune entrée d\'audit écrite.');
     }
 
     // -----------------------------------------------------------------------
@@ -1207,6 +1386,24 @@ final class GestionnaireStockTest extends KernelTestCase
             static fn (array $ligne): string => (string) $ligne['Action'],
             $this->connection->fetchAllAssociative(
                 'SELECT Action FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
+                ['MouvementStock', $idMouvement],
+            ),
+        );
+    }
+
+    /**
+     * Motifs des entrées d'audit associées à un mouvement, dans l'ordre
+     * d'écriture. Les NULL sont conservés tels quels : « pas de motif » est une
+     * information, pas un vide à masquer.
+     *
+     * @return list<string|null>
+     */
+    private function motifsAuditPourMouvement(string $idMouvement): array
+    {
+        return array_map(
+            static fn (array $ligne): ?string => $ligne['Motif'],
+            $this->connection->fetchAllAssociative(
+                'SELECT Motif FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
                 ['MouvementStock', $idMouvement],
             ),
         );

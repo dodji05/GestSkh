@@ -47,6 +47,10 @@ final class GestionnaireStock
             return [];
         }
 
+        // Après la sortie à vide : un lot vide n'écrit rien et n'a donc besoin
+        // d'aucune transaction.
+        $this->exigerUneTransactionOuverte();
+
         // Contrôles de FORME, faits avant le moindre aller-retour en base : ils
         // ne dépendent d'aucun état concurrent (contrairement au contrôle de
         // stock suffisant, qui n'a de sens que sous verrou). Une demande mal
@@ -124,6 +128,8 @@ final class GestionnaireStock
         string $saisiPar,
         string $application,
     ): MouvementStock {
+        $this->exigerUneTransactionOuverte();
+
         if (trim($commentaire) === '') {
             throw CommentaireObligatoireException::pourCompensation();
         }
@@ -140,6 +146,10 @@ final class GestionnaireStock
                 origine: 'MANUEL',
                 application: $application,
                 typeDocumentSource: $mouvementErrone->getTypeDocumentSource(),
+                idDocumentSource: $mouvementErrone->getIdDocumentSource(),
+                idLigneDocumentSource: $mouvementErrone->getIdLigneDocumentSource(),
+                numDocumentSource: $mouvementErrone->getNumDocumentSource(),
+                nomTiers: $mouvementErrone->getNomTiers(),
             ),
         ]);
 
@@ -164,6 +174,18 @@ final class GestionnaireStock
             stockApres: $stockApres,
             saisiPar: $saisiPar,
             saisiLe: new \DateTimeImmutable(),
+            // La compensation reprend la RÉFÉRENCE DOCUMENTAIRE du mouvement
+            // corrigé, et pas seulement son type. 14_Contrat §4 range
+            // NumDocumentSource et NomTiers parmi les « champs à ne jamais
+            // omettre » : NumDocumentSource est précisément ce qui survit à la
+            // suppression du document (CLAUDE.md, modification d'un BL validé).
+            // Une contre-passation qui annoncerait un type de document sans
+            // numéro lisible serait illisible dans une reconstitution
+            // d'historique (11_Matrice_Tracabilite).
+            idDocumentSource: $mouvementErrone->getIdDocumentSource(),
+            idLigneDocumentSource: $mouvementErrone->getIdLigneDocumentSource(),
+            numDocumentSource: $mouvementErrone->getNumDocumentSource(),
+            nomTiers: $mouvementErrone->getNomTiers(),
             mouvementCompense: $mouvementErrone,
             commentaire: $commentaire,
         );
@@ -176,7 +198,13 @@ final class GestionnaireStock
         // correction, elle se retrouve à ce titre dans la piste d'audit
         // (04_Specification §3.1 « AJUSTEMENT / COMPENSATION » ;
         // 11_Matrice_Tracabilite §"Compensation" ; SFD UC-M5-03).
-        $this->journaliser($compensation, Action::AJUSTEMENT);
+        //
+        // Le commentaire obligatoire de RG-STK-11 est repris en Motif : le
+        // POURQUOI est l'une des réponses que la piste d'audit doit garantir
+        // (04_Specification §3.1), et une interrogation de traçabilité porte
+        // sur AuditLog — le laisser dans le seul MouvementStock.Commentaire
+        // reviendrait à le rendre invisible là où on le cherche.
+        $this->journaliser($compensation, Action::AJUSTEMENT, $commentaire);
 
         return $compensation;
     }
@@ -215,6 +243,32 @@ final class GestionnaireStock
         }
 
         return $stocks;
+    }
+
+    /**
+     * Garde-fou de CLAUDE.md règle 5. Le docblock de cette classe dit depuis
+     * toujours qu'elle est appelée depuis une transaction déjà ouverte ; rien
+     * ne le vérifiait.
+     *
+     * L'oubli d'un wrapInTransaction() par un appelant à venir (M3, M4, M6) est
+     * silencieux et dévastateur : DBAL est en autocommit par défaut, chaque
+     * instruction serait donc validée séparément. Le SELECT … FOR UPDATE
+     * relâcherait son verrou à la fin de sa propre instruction — c'est-à-dire
+     * AVANT l'écriture qu'il protège — et le mouvement, la mise à jour du stock
+     * et l'entrée d'audit se retrouveraient dans trois transactions distinctes,
+     * dont deux peuvent survivre à l'échec de la troisième. Aucun test existant
+     * ne l'aurait vu : ils ouvrent tous leur transaction.
+     *
+     * Ce garde-fou CONSTATE la transaction, il ne l'ouvre pas : la gestion
+     * transactionnelle appartient au service applicatif appelant (Architecture
+     * §6), et une transaction ouverte ici ne pourrait pas englober le document
+     * dont ces mouvements sont la conséquence.
+     */
+    private function exigerUneTransactionOuverte(): void
+    {
+        if (!$this->entityManager->getConnection()->isTransactionActive()) {
+            throw new \LogicException('GestionnaireStock doit être appelé depuis une transaction déjà ouverte (CLAUDE.md règle 5).');
+        }
     }
 
     private function calculerStockApres(string $stockAvant, string $sens, string $quantite): string
@@ -266,7 +320,14 @@ final class GestionnaireStock
         return $magasin->getIdMagasin();
     }
 
-    private function journaliser(MouvementStock $mouvement, Action $action): void
+    /**
+     * $motif reste null pour un mouvement ordinaire : celui-ci n'a pas de
+     * « pourquoi » propre, il est la conséquence d'une opération métier déjà
+     * journalisée par ailleurs. Seule une CORRECTION porte une justification
+     * (RG-STK-11) — inventer un motif pour les autres remplirait la colonne de
+     * paraphrases sans valeur de traçabilité.
+     */
+    private function journaliser(MouvementStock $mouvement, Action $action, ?string $motif = null): void
     {
         $entree = $this->auditTrail->construire(
             action: $action,
@@ -276,6 +337,7 @@ final class GestionnaireStock
             idEntite: $mouvement->getIdMouvement(),
             numDocument: $mouvement->getNumDocumentSource(),
             idMagasin: $mouvement->getIdMagasin(),
+            motif: $motif,
             nouvellesValeurs: [
                 'typeMouvement' => $mouvement->getTypeMouvement(),
                 'sens' => $mouvement->getSens(),
