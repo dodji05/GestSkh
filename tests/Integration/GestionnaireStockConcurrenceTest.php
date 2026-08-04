@@ -51,6 +51,25 @@ use Symfony\Component\Process\Process;
  * passage) et ramenés à leur stock de départ par un vrai mouvement avant chaque
  * scénario : Produit et Stock ne grossissent pas, seuls MouvementStock et
  * AuditLog s'allongent.
+ *
+ * CONSÉQUENCE EN CASCADE, À CONNAÎTRE AVANT DE DÉBOGUER AILLEURS. Les quatre
+ * produits de ce fichier sont RÉELS, PERMANENTS et PARTAGÉS entre exécutions :
+ * ils portent les références TEST-CONC-C01, TEST-CONC-C02, TEST-CONC-C03A et
+ * TEST-CONC-C03B. Tant que le code de production est correct, ils laissent une
+ * chaîne de mouvements cohérente. Mais si une régression fait échouer C-01, C-02
+ * ou C-03 — ou si une exécution est interrompue en cours de route — la chaîne de
+ * ces produits peut rester DÉFINITIVEMENT rompue (MouvementStock est immuable :
+ * rien ne peut la réparer après coup).
+ *
+ * Or ControleurCoherenceStock::verifier() balaie TOUS les produits de la base.
+ * Un tel résidu fait donc échouer, EN PLUS, le test IS-10 de
+ * ControleurCoherenceStockTest — qui exige que verifier() ne signale rien.
+ * Cet échec-là n'est pas un défaut du contrôleur de cohérence : c'est le
+ * symptôme, à distance, de l'échec constaté ici. Le premier à corriger est
+ * celui de ce fichier ; IS-10 redeviendra vert une fois les lignes des quatre
+ * produits TEST-CONC-* supprimées (MouvementStock, AuditLog, Stock, Produit,
+ * via une connexion root — `skh_app` n'a ni UPDATE ni DELETE sur
+ * MouvementStock) et une exécution saine rejouée.
  */
 final class GestionnaireStockConcurrenceTest extends KernelTestCase
 {

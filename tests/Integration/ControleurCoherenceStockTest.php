@@ -134,10 +134,22 @@ final class ControleurCoherenceStockTest extends KernelTestCase
      * signaler AUCUNE anomalie.
      *
      * `ControleurCoherenceStock::verifier()` parcourt TOUS les produits
-     * (`ProduitRepository::findAll()`), pas seulement celui de ce test : la
-     * précondition vérifiée en base au moment d'écrire ce test (MouvementStock
-     * ne compte aucune ligne committée dans la base de test) garantit qu'aucun
-     * autre produit ne peut faire échouer cette assertion.
+     * (`ProduitRepository::findAll()`), pas seulement celui de ce test : cette
+     * assertion porte donc sur l'état ENTIER de la base de test.
+     *
+     * SI CE TEST ÉCHOUE EN DÉSIGNANT UN PRODUIT « TEST-CONC-* » — ne cherchez
+     * rien dans ControleurCoherenceStock, il fait exactement son travail. Ces
+     * produits appartiennent à GestionnaireStockConcurrenceTest, seul test du
+     * projet dont les écritures sont RÉELLEMENT validées (ses sous-processus
+     * ont leurs propres transactions, hors de portée du test). Une exécution en
+     * échec ou interrompue de ce fichier peut y laisser une chaîne rompue
+     * DÉFINITIVE, que verifier() signale ici à juste titre. Lire le bloc
+     * « CONSÉQUENCE EN CASCADE » de la docstring de
+     * tests/Integration/GestionnaireStockConcurrenceTest.php : le correctif est
+     * de traiter l'échec de ce fichier-là, puis de supprimer les lignes des
+     * produits TEST-CONC-* (MouvementStock, AuditLog, Stock, Produit) via une
+     * connexion root — comme le fait déjà IS-11 plus bas, `skh_app` n'ayant ni
+     * UPDATE ni DELETE sur MouvementStock.
      */
     public function testIs10SurUneBaseSaineVerifierNeSignaleAucuneAnomalie(): void
     {
