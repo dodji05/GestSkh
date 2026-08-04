@@ -17,12 +17,20 @@ use Symfony\Component\Security\Core\Role\RoleHierarchyInterface;
  * §2 — matrice des permissions). Une seule permission par vérification, jamais
  * de rôle vérifié directement en dehors de ce voter.
  *
- * `supports()` accepte l'attribut sous forme de chaîne : Symfony caste toujours
- * `$attribute` en `string` avant d'appeler `voteOnAttribute()` (cf.
- * `Voter::vote()` dans vendor/symfony/security-core), y compris lorsque
- * `isGranted()` est appelé avec l'enum `Permission` directement (enum backed
- * `string`, casté automatiquement). `Permission::tryFrom()` fait donc à la fois
- * office de filtre et de re-résolution typée.
+ * `supports()`/`voteOnAttribute()` élargissent le type du parent (`string
+ * $attribute`) en `mixed $attribute` — élargissement contravariant valide en
+ * PHP. Nécessaire : Symfony NE caste PAS un cas d'enum backed en `string` avant
+ * d'appeler `supports()` (un cas d'enum reste un objet). Avec `string
+ * $attribute`, `isGranted(Permission::CREER_COMMANDE, ...)` — l'appel naturel
+ * avec l'enum, précisément ce pour quoi on choisit un enum backed plutôt que
+ * des constantes `string` — lève un `TypeError` **dans** `supports()`, que
+ * `Voter::vote()` avale silencieusement (il matche le message d'erreur et fait
+ * `continue`, traitant le voter comme "ne supporte pas cet attribut") :
+ * l'accès est alors refusé sans aucune exception ni log, y compris pour un
+ * administrateur. Élargir en `mixed` et résoudre nous-mêmes
+ * (`$attribute instanceof Permission ? $attribute : Permission::tryFrom($attribute)`)
+ * couvre à la fois `isGranted(Permission::X, ...)` et
+ * `isGranted('X', ...)` (valeur `string` brute).
  */
 final class PermissionVoter extends Voter
 {
@@ -34,13 +42,19 @@ final class PermissionVoter extends Voter
      * @var array<string, list<string>>
      */
     private const ROLES_PAR_PERMISSION = [
-        // Réservé à l'administrateur.
+        // Réservé à l'administrateur. GERER_MAGASINS y figure : la matrice
+        // (docs/Lot3/10_Securite.md §2, ligne « Gérer magasins, magasiniers »)
+        // note Secrétaire en ○ (lecture seule) — décision #8 du plan M1 :
+        // une ligne « ○ » signifie que l'action d'ÉCRITURE correspondante est
+        // refusée à ce rôle. Corrigé suite revue (le brief l'avait groupée par
+        // erreur avec les permissions Secrétaire ● comme CREER_COMMANDE).
         Permission::SUPPRIMER_PRODUIT->value => ['ROLE_ADMIN'],
         Permission::CREER_COMPENSATION->value => ['ROLE_ADMIN'],
         Permission::LANCER_CONTROLE_COHERENCE->value => ['ROLE_ADMIN'],
         Permission::CONSULTER_AUDIT->value => ['ROLE_ADMIN'],
         Permission::EXPORTER_DONNEES->value => ['ROLE_ADMIN'],
         Permission::GERER_UTILISATEURS->value => ['ROLE_ADMIN'],
+        Permission::GERER_MAGASINS->value => ['ROLE_ADMIN'],
 
         // Tout rôle authentifié (magasinier, secrétaire ou admin).
         Permission::VENTE_DIRECTE->value => ['ROLE_MAGASINIER', 'ROLE_SECRETAIRE', 'ROLE_ADMIN'],
@@ -54,7 +68,6 @@ final class PermissionVoter extends Voter
         Permission::GERER_TIERS->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::SUPPRIMER_COMMANDE_SANS_BL->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::CREER_MODIFIER_PRODUIT->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
-        Permission::GERER_MAGASINS->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
 
         // Magasinier ou administrateur.
         Permission::SAISIR_ENTREE_STOCK->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
@@ -71,14 +84,21 @@ final class PermissionVoter extends Voter
     ) {
     }
 
-    protected function supports(string $attribute, mixed $subject): bool
+    protected function supports(mixed $attribute, mixed $subject): bool
     {
-        return null !== Permission::tryFrom($attribute);
+        return null !== $this->resoudrePermission($attribute);
     }
 
-    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
+    protected function voteOnAttribute(mixed $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
     {
-        $permission = Permission::from($attribute);
+        $permission = $this->resoudrePermission($attribute);
+
+        if (null === $permission) {
+            // Ne devrait pas arriver : Voter::vote() n'appelle voteOnAttribute()
+            // qu'après un supports() positif. Garde défensive, refus par défaut.
+            return false;
+        }
+
         $utilisateur = $token->getUser();
 
         if (!$utilisateur instanceof User) {
@@ -115,6 +135,23 @@ final class PermissionVoter extends Voter
         }
 
         return $subject->getSaisiPar() === $utilisateur->getUserIdentifier();
+    }
+
+    /**
+     * Résout `$attribute` en `Permission`, que Symfony l'ait transmis comme
+     * l'instance d'enum passée à `isGranted()` ou comme sa valeur `string`.
+     */
+    private function resoudrePermission(mixed $attribute): ?Permission
+    {
+        if ($attribute instanceof Permission) {
+            return $attribute;
+        }
+
+        if (!is_string($attribute)) {
+            return null;
+        }
+
+        return Permission::tryFrom($attribute);
     }
 
     /**
