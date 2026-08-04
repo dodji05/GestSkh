@@ -36,6 +36,10 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(name: 'first_connexion', type: 'boolean', nullable: true)]
     private ?bool $firstConnexion = null;
 
+    #[ORM\ManyToOne(targetEntity: Magasin::class)]
+    #[ORM\JoinColumn(name: 'IDMagasin', referencedColumnName: 'IDMagasin', nullable: true)]
+    private ?Magasin $magasin = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -111,5 +115,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setFirstConnexion(?bool $firstConnexion): void
     {
         $this->firstConnexion = $firstConnexion;
+    }
+
+    public function getMagasin(): ?Magasin
+    {
+        return $this->magasin;
+    }
+
+    public function setMagasin(?Magasin $magasin): void
+    {
+        $this->magasin = $magasin;
     }
 }
