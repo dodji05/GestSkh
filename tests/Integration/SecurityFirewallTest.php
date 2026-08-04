@@ -45,6 +45,20 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  * `SecurityAuditSubscriber` ou le contrôleur de connexion ne la voient. Le test
  * vérifie l'observable (texte affiché strictement identique), pas
  * l'implémentation.
+ *
+ * RISQUE RÉSIDUEL — throttling inter-exécutions : aucun
+ * `config/packages/rate_limiter.yaml` n'existe dans ce projet (Tâche 2,
+ * décision assumée) ; `login_throttling` utilise donc la politique Symfony
+ * par défaut, dont le compteur global par IP (25 tentatives/minute) est
+ * stocké sur le cache fichier — un stockage qui SURVIT au rollback de
+ * tearDown() (ce n'est pas une écriture en base). Des exécutions répétées
+ * et rapprochées de cette classe (boucle d'édition locale, retry CI dans la
+ * même minute) peuvent donc, en théorie, faire échouer
+ * testLeSixiemeEchecConsecutifEstBloqueParLeThrottling() pour une raison
+ * étrangère au code testé. Le compteur PAR COMPTE (email unique par
+ * scénario, cf. ci-dessus) reste, lui, correctement isolé — seul le
+ * compteur global par IP est concerné, et seulement en cas d'exécutions
+ * très rapprochées.
  */
 final class SecurityFirewallTest extends WebTestCase
 {
