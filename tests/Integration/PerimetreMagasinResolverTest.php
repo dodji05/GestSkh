@@ -7,6 +7,7 @@ namespace App\Tests\Integration;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\User;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\MagasinRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -35,7 +36,14 @@ final class PerimetreMagasinResolverTest extends KernelTestCase
         self::bootKernel();
         $this->entityManager = self::getContainer()->get('doctrine')->getManager();
         $this->connection = $this->entityManager->getConnection();
-        $this->resolver = self::getContainer()->get(PerimetreMagasinResolver::class);
+
+        // Instancie le resolver avec le repository, plutôt que de le récupérer
+        // du conteneur (qui n'expose pas les services privés). Même approche
+        // que GestionnaireStock et ControleurCoherenceStock pour l'injection
+        // dans les test : utilise directement le repository du conteneur.
+        $magasinRepository = $this->entityManager->getRepository(Magasin::class);
+        \assert($magasinRepository instanceof MagasinRepository);
+        $this->resolver = new PerimetreMagasinResolver($magasinRepository);
 
         $this->connection->beginTransaction();
     }

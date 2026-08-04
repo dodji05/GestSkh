@@ -53,10 +53,6 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
-    # Services de domaine exposés pour les tests d'intégration.
-    App\Domain\Service\PerimetreMagasinResolver:
-        public: true
-
 # Environnement de test UNIQUEMENT. Les sous-processus de
 # GestionnaireStockConcurrenceTest sont lancés avec APP_ENV=test : c'est cet
 # environnement-là, et aucun autre, qui doit connaître la commande.
