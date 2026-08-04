@@ -28,10 +28,18 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * ControleurCoherenceStock::verifier() (RG-STK-15) éprouvé contre la vraie base.
  *
  * IS-10 démontre que sur une base saine, verifier() ne signale rien. IS-11
- * démontre l'inverse pour CHACUN des deux types d'anomalie indépendants du
- * service (CHAINE_ROMPUE, SOLDE_DIVERGENT), et prouve — par comparaison d'un
- * instantané SQL avant/après — que l'appel à verifier() lui-même n'écrit
+ * démontre l'inverse en injectant trois corruptions distinctes — un StockAprès,
+ * une Quantité, un QtéEnStock — qui couvrent à elles trois les QUATRE types
+ * d'anomalie du service (CHAINE_ROMPUE, ARITHMETIQUE_INVALIDE,
+ * SOMME_DIVERGENTE, SOLDE_DIVERGENT), et prouve, par comparaison d'un
+ * instantané SQL avant/après, que l'appel à verifier() lui-même n'écrit
  * strictement rien (RG-STK-15 : signaler, ne jamais corriger).
+ *
+ * Une même corruption peut violer PLUSIEURS invariants à la fois : altérer le
+ * StockAprès d'un mouvement rompt son arithmétique (I2 / RG-STK-07) ET la
+ * continuité avec son successeur (I3). Les scénarios ci-dessous sélectionnent
+ * donc les anomalies PAR TYPE plutôt que par rang — le rang dépend de l'ordre
+ * interne des contrôles, pas de la règle métier.
  *
  * PROBLÈME PARTICULIER À CE FICHIER — deux connexions, une seule transaction
  * "logique" par test :
@@ -212,6 +220,12 @@ final class ControleurCoherenceStockTest extends KernelTestCase
      * exactement ce que `skh_app` ne peut pas faire, d'où root. La chaîne est
      * rompue entre les deux mouvements : verifier() doit le détecter, désigner
      * le bon produit, et le type CHAINE_ROMPUE — sans rien écrire lui-même.
+     *
+     * La même corruption rend AUSSI le premier mouvement arithmétiquement faux
+     * (StockAvant=0, E/10, mais StockAprès=11) : ARITHMETIQUE_INVALIDE doit
+     * donc être signalé en plus, et sur ce mouvement-là. Les deux volets sont
+     * vérifiés — un contrôleur qui ne verrait que la rupture de chaîne
+     * laisserait passer un mouvement isolé dont l'arithmétique est fausse.
      */
     public function testIs11UneChaineRompueEstDetecteeSansAucuneEcriture(): void
     {
@@ -303,20 +317,152 @@ final class ControleurCoherenceStockTest extends KernelTestCase
                 $anomaliesDuProduit,
                 'IS-11 : la rupture de chaîne doit produire au moins une anomalie pour ce produit.',
             );
-            self::assertSame(
-                'CHAINE_ROMPUE',
-                $anomaliesDuProduit[0]->type,
-                'IS-11 : le type de l\'anomalie doit être CHAINE_ROMPUE.',
-            );
-            self::assertSame(
-                $idProduit,
-                $anomaliesDuProduit[0]->produit->getIdProduit(),
-                'IS-11 : l\'anomalie doit désigner le bon produit.',
-            );
+            foreach ($anomaliesDuProduit as $anomalie) {
+                self::assertSame(
+                    $idProduit,
+                    $anomalie->produit->getIdProduit(),
+                    'IS-11 : toute anomalie remontée ici doit désigner le bon produit.',
+                );
+            }
+
+            $rupture = $this->anomalieDeType($anomaliesDuProduit, 'CHAINE_ROMPUE');
             self::assertStringContainsString(
                 $idM1,
-                $anomaliesDuProduit[0]->detail,
+                $rupture->detail,
                 'IS-11 : le détail doit citer le mouvement dont le StockAprès a été corrompu.',
+            );
+
+            // Second volet de la MÊME corruption : le mouvement corrompu ne
+            // respecte plus StockAprès = StockAvant + Quantité (RG-STK-07).
+            $arithmetique = $this->anomalieDeType($anomaliesDuProduit, 'ARITHMETIQUE_INVALIDE');
+            self::assertStringContainsString(
+                $idM1,
+                $arithmetique->detail,
+                'IS-11 : l\'anomalie arithmétique doit désigner le mouvement corrompu lui-même, pas son successeur.',
+            );
+
+            self::assertSame(
+                ['ARITHMETIQUE_INVALIDE', 'CHAINE_ROMPUE'],
+                $this->typesTries($anomaliesDuProduit),
+                'IS-11 : la corruption d\'un StockAprès intermédiaire viole EXACTEMENT deux invariants — '
+                .'ni le solde final (la chaîne se termine sur la bonne valeur) ni Σ(E) − Σ(S) ne bougent.',
+            );
+        } finally {
+            $this->fermerContexteRoot($contexte);
+        }
+    }
+
+    /**
+     * IS-11 (volets ARITHMETIQUE_INVALIDE et SOMME_DIVERGENTE) — LE cas que la
+     * seule continuité de chaîne ne peut pas voir.
+     *
+     * Deux mouvements légitimes (E 10 puis E 5), puis la Quantité du SECOND est
+     * gonflée de 100 par un UPDATE brut. Les colonnes de stock, elles, ne
+     * bougent pas : la chaîne reste parfaitement continue (10 → 10) et le solde
+     * vivant reste égal au dernier StockAprès (15). Les deux contrôles
+     * historiques du service passeraient donc sans rien dire, sur un mouvement
+     * qui affirme pourtant avoir fait entrer 105 unités en n'en ajoutant que 5.
+     *
+     * Deux invariants tombent, et deux seulement : l'arithmétique du mouvement
+     * corrompu (I2 / RG-STK-07) et le recoupement Σ(E) − Σ(S) face à la
+     * variation de la chaîne (14_Contrat §8, point 2 ; UC-M5-04).
+     */
+    public function testIs11UneQuantiteCorrompueEstDetecteeParLArithmetiqueEtParLaSomme(): void
+    {
+        $contexte = $this->ouvrirContexteRoot();
+
+        try {
+            $connexionRoot = $contexte['connexion'];
+            $entityManagerRoot = $contexte['entityManager'];
+            $gestionnaireStockRoot = $contexte['gestionnaireStock'];
+            $controleurRoot = $contexte['controleur'];
+
+            $produit = $this->creerProduitJetable($entityManagerRoot, '2');
+            $idProduit = $produit->getIdProduit();
+            self::assertNotNull($idProduit);
+
+            $gestionnaireStockRoot->enregistrerMouvement(new DemandeMouvement(
+                produit: $produit,
+                sens: 'E',
+                quantite: '10',
+                typeMouvement: 'INITIALISATION',
+                origine: 'MANUEL',
+                application: self::APPLICATION,
+                typeDocumentSource: self::TYPE_DOCUMENT,
+                saisiPar: 'is11.somme',
+            ));
+            $m2 = $gestionnaireStockRoot->enregistrerMouvement(new DemandeMouvement(
+                produit: $produit,
+                sens: 'E',
+                quantite: '5',
+                typeMouvement: 'APPROVISIONNEMENT',
+                origine: 'MANUEL',
+                application: self::APPLICATION,
+                typeDocumentSource: self::TYPE_DOCUMENT,
+                saisiPar: 'is11.somme',
+            ));
+
+            self::assertSame(
+                [],
+                $this->anomaliesDuProduit($controleurRoot->verifier(), $idProduit),
+                'Précondition : avant toute corruption, verifier() ne doit rien signaler pour ce produit.',
+            );
+
+            $idM2 = $m2->getIdMouvement();
+            self::assertNotNull($idM2);
+
+            // La Quantité SEULE est corrompue : ni StockAvant ni StockAprès ne
+            // bougent, c'est ce qui laisse la chaîne et le solde irréprochables.
+            $connexionRoot->executeStatement(
+                'UPDATE MouvementStock SET `Quantité` = `Quantité` + 100 WHERE IDMouvement = ?',
+                [$idM2],
+            );
+
+            $entityManagerRoot->clear();
+
+            $avantMouvements = $this->instantaneMouvements($connexionRoot, $idProduit);
+            $avantStock = $this->instantaneStock($connexionRoot, $idProduit);
+
+            $anomalies = $controleurRoot->verifier();
+
+            self::assertSame(
+                $avantMouvements,
+                $this->instantaneMouvements($connexionRoot, $idProduit),
+                'IS-11 / RG-STK-15 : verifier() ne doit écrire AUCUNE ligne de MouvementStock.',
+            );
+            self::assertSame(
+                $avantStock,
+                $this->instantaneStock($connexionRoot, $idProduit),
+                'IS-11 / RG-STK-15 : verifier() ne doit écrire AUCUNE ligne de Stock.',
+            );
+
+            $anomaliesDuProduit = $this->anomaliesDuProduit($anomalies, $idProduit);
+
+            self::assertSame(
+                ['ARITHMETIQUE_INVALIDE', 'SOMME_DIVERGENTE'],
+                $this->typesTries($anomaliesDuProduit),
+                'IS-11 : une Quantité corrompue viole l\'arithmétique du mouvement et le recoupement Σ(E) − Σ(S), '
+                .'et RIEN D\'AUTRE — la chaîne reste continue et le solde vivant reste juste. Sans ces deux '
+                .'contrôles, la corruption passerait entièrement inaperçue.',
+            );
+
+            $arithmetique = $this->anomalieDeType($anomaliesDuProduit, 'ARITHMETIQUE_INVALIDE');
+            self::assertStringContainsString(
+                $idM2,
+                $arithmetique->detail,
+                'IS-11 : l\'anomalie arithmétique doit désigner le mouvement dont la Quantité a été corrompue.',
+            );
+
+            $somme = $this->anomalieDeType($anomaliesDuProduit, 'SOMME_DIVERGENTE');
+            self::assertStringContainsString(
+                '115',
+                $somme->detail,
+                'IS-11 : le détail doit donner le Σ(E) − Σ(S) recalculé (10 + 105 = 115).',
+            );
+            self::assertStringContainsString(
+                '15',
+                $somme->detail,
+                'IS-11 : le détail doit donner la variation réelle de la chaîne (0 → 15).',
             );
         } finally {
             $this->fermerContexteRoot($contexte);
@@ -414,8 +560,9 @@ final class ControleurCoherenceStockTest extends KernelTestCase
             self::assertCount(
                 1,
                 $anomaliesDuProduit,
-                'IS-11 : un seul mouvement, donc aucune CHAINE_ROMPUE possible — exactement une anomalie '
-                .'(SOLDE_DIVERGENT) attendue pour ce produit.',
+                'IS-11 : la corruption ne porte que sur la ligne Stock — le mouvement, lui, reste juste. '
+                .'Un seul mouvement rend CHAINE_ROMPUE impossible ; son arithmétique et Σ(E) − Σ(S) sont '
+                .'intactes. Exactement une anomalie (SOLDE_DIVERGENT) est donc attendue pour ce produit.',
             );
         } finally {
             $this->fermerContexteRoot($contexte);
@@ -526,6 +673,7 @@ final class ControleurCoherenceStockTest extends KernelTestCase
         );
 
         $controleurRoot = new ControleurCoherenceStock(
+            $entityManagerRoot,
             new MouvementStockRepository($registre),
             $stockRepositoryRoot,
             new ProduitRepository($registre),
@@ -586,6 +734,45 @@ final class ControleurCoherenceStockTest extends KernelTestCase
             $anomalies,
             static fn (AnomalieCoherence $anomalie): bool => $anomalie->produit->getIdProduit() === $idProduit,
         ));
+    }
+
+    /**
+     * L'unique anomalie du type demandé — sélection PAR TYPE et non par rang :
+     * le rang dépend de l'ordre interne des contrôles, qui n'est pas une règle
+     * métier. L'unicité est exigée : deux anomalies du même type sur une seule
+     * corruption signaleraient un double signalement.
+     *
+     * @param list<AnomalieCoherence> $anomalies
+     */
+    private function anomalieDeType(array $anomalies, string $type): AnomalieCoherence
+    {
+        $retenues = array_values(array_filter(
+            $anomalies,
+            static fn (AnomalieCoherence $anomalie): bool => $anomalie->type === $type,
+        ));
+
+        self::assertCount(
+            1,
+            $retenues,
+            sprintf('IS-11 : exactement une anomalie de type %s était attendue pour ce produit.', $type),
+        );
+
+        return $retenues[0];
+    }
+
+    /**
+     * Types des anomalies, triés : la comparaison porte sur l'ENSEMBLE des
+     * invariants violés, jamais sur l'ordre dans lequel ils sont contrôlés.
+     *
+     * @param list<AnomalieCoherence> $anomalies
+     * @return list<string>
+     */
+    private function typesTries(array $anomalies): array
+    {
+        $types = array_map(static fn (AnomalieCoherence $anomalie): string => $anomalie->type, $anomalies);
+        sort($types);
+
+        return $types;
     }
 
     // -----------------------------------------------------------------------

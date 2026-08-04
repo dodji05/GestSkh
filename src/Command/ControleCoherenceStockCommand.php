@@ -26,6 +26,20 @@ final class ControleCoherenceStockCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
+
+        // Le périmètre réel du contrôle, annoncé AVANT son résultat : la chaîne
+        // d'un produit démarre à son premier mouvement (04_Specification §1.4,
+        // S7), les produits qui n'en portent aucun sont donc hors périmètre.
+        // Ils sont aujourd'hui la grande majorité du référentiel : un « aucun
+        // écart détecté » sans ce cadrage laisserait croire à une couverture
+        // qui n'existe pas.
+        $bilan = $this->controleurCoherenceStock->bilanDesProduits();
+        $io->comment(sprintf(
+            '%d produit(s) examiné(s) — %d produit(s) sans aucun mouvement, hors périmètre du contrôle.',
+            $bilan['examines'],
+            $bilan['sansMouvement'],
+        ));
+
         $anomalies = $this->controleurCoherenceStock->verifier();
 
         if ($anomalies === []) {
