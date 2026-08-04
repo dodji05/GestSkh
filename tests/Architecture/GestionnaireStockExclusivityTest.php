@@ -17,6 +17,23 @@ use PHPUnit\Framework\TestCase;
  * ne doit construire directement un MouvementStock en dehors de
  * GestionnaireStock.
  *
+ * TROISIÈME VOLET — L'ORM N'EST PAS LE SEUL CHEMIN. Les deux premiers contrôles
+ * ne voient que les écritures passant par les entités. Un `executeStatement()`,
+ * un QueryBuilder `->update(Stock::class)` ou un INSERT brut contourneraient
+ * l'un comme l'autre, et avec eux le verrou pessimiste, la chaîne
+ * StockAvant/StockAprès et la piste d'audit. Le risque n'est pas théorique pour
+ * `Stock` : contrairement à MouvementStock et AuditLog, dont l'immuabilité est
+ * garantie au niveau MySQL (GRANTs de `skh_app`, cf. bin/provision-skh-app-user.sh
+ * et config/packages/doctrine.yaml), `skh_app` DÉTIENT le droit UPDATE sur
+ * Stock. Pour cette table, ce test est la seule barrière qui existe.
+ *
+ * PÉRIMÈTRE — src/ ET tests/. « Aucune exception » vaut aussi pour le code de
+ * test : un fixture qui amorcerait un stock par un UPDATE direct produirait des
+ * chaînes de mouvements incohérentes en base (MouvementStock est immuable :
+ * définitivement). Les rares fichiers de test qui ont un besoin LÉGITIME de SQL
+ * brut sur ces tables sont autorisés un par un, chemin par chemin, avec le
+ * motif — jamais par une exclusion en bloc de tests/.
+ *
  * Même technique que RG-AUD-02 (tests/Architecture/AuditImmutabilityTest.php) :
  * balayage des sources hors commentaires/docblocks via token_get_all(), pour
  * qu'une mention légitime de ces motifs dans une explication en prose (par
@@ -28,30 +45,50 @@ final class GestionnaireStockExclusivityTest extends TestCase
     private const GESTIONNAIRE_STOCK = __DIR__.'/../../src/Domain/Service/GestionnaireStock.php';
     private const STOCK_REPOSITORY = __DIR__.'/../../src/Infrastructure/Repository/StockRepository.php';
 
+    /**
+     * Ce fichier ÉNONCE les motifs interdits : il les contient donc tous, en
+     * clair, par construction. Il ne peut pas être son propre contre-exemple —
+     * et il n'ouvre aucune connexion à la base.
+     */
+    private const CE_FICHIER = __FILE__;
+
+    /**
+     * IS-11 injecte une incohérence (StockAprès ou Quantité d'un mouvement,
+     * QtéEnStock d'une ligne Stock) pour vérifier que ControleurCoherenceStock
+     * la détecte — corruption « côté WinDev » simulée. Cette
+     * corruption ne peut pas être produite par le chemin applicatif — c'est tout
+     * son intérêt — et passe donc par une connexion root, dans une transaction
+     * systématiquement annulée.
+     */
+    private const TEST_COHERENCE = __DIR__.'/../Integration/ControleurCoherenceStockTest.php';
+
+    /**
+     * A-05 vérifie que les GRANTs MySQL REFUSENT l'UPDATE/DELETE sur
+     * MouvementStock et AuditLog : les instructions qu'il contient sont là pour
+     * échouer, et le test échoue si elles réussissent.
+     */
+    private const TEST_IMMUTABILITE = __DIR__.'/../Architecture/AuditImmutabilityTest.php';
+
+    /**
+     * DML brut visant Stock ou MouvementStock, backticks tolérés
+     * (`UPDATE `Stock``), casse SQL conventionnelle. Un lint, pas un analyseur :
+     * il attrape la forme qu'un développeur écrit réellement, et c'est
+     * suffisant pour qu'aucune écriture brute ne passe par inadvertance.
+     */
+    private const MOTIF_DML = '/\b(?:UPDATE|INSERT\h+INTO|DELETE\h+FROM)\h+`?(?:MouvementStock|Stock)`?\b/';
+
     public function testAr03SeulGestionnaireStockEtSonDelegueEcriventQuantiteEnStock(): void
     {
-        $gestionnaireStock = realpath(self::GESTIONNAIRE_STOCK);
-        $stockRepository = realpath(self::STOCK_REPOSITORY);
+        $fichiersAutorises = $this->cheminsReels(
+            self::GESTIONNAIRE_STOCK,
+            self::STOCK_REPOSITORY,
+            self::CE_FICHIER,
+        );
 
-        self::assertNotFalse($gestionnaireStock, 'Pré-requis : GestionnaireStock.php doit exister.');
-        self::assertNotFalse($stockRepository, 'Pré-requis : StockRepository.php doit exister.');
-
-        $fichiersAutorises = [$gestionnaireStock, $stockRepository];
-
-        $fichiers = $this->phpFilesIn(__DIR__.'/../../src');
-        self::assertNotEmpty($fichiers, 'Aucun fichier scanné dans src/ — le test ne prouve rien.');
-
-        $violations = [];
-
-        foreach ($fichiers as $fichier) {
-            if (\in_array(realpath($fichier), $fichiersAutorises, true)) {
-                continue;
-            }
-
-            if (str_contains($this->codeSansCommentaires($fichier), '->setQuantiteEnStock(')) {
-                $violations[] = $fichier;
-            }
-        }
+        $violations = $this->fichiersContenant(
+            $fichiersAutorises,
+            static fn (string $code): bool => str_contains($code, '->setQuantiteEnStock('),
+        );
 
         self::assertSame(
             [],
@@ -63,23 +100,12 @@ final class GestionnaireStockExclusivityTest extends TestCase
 
     public function testAr03SeulGestionnaireStockConstruitDesMouvementStock(): void
     {
-        $gestionnaireStock = realpath(self::GESTIONNAIRE_STOCK);
-        self::assertNotFalse($gestionnaireStock, 'Pré-requis : GestionnaireStock.php doit exister.');
+        $fichiersAutorises = $this->cheminsReels(self::GESTIONNAIRE_STOCK, self::CE_FICHIER);
 
-        $fichiers = $this->phpFilesIn(__DIR__.'/../../src');
-        self::assertNotEmpty($fichiers, 'Aucun fichier scanné dans src/ — le test ne prouve rien.');
-
-        $violations = [];
-
-        foreach ($fichiers as $fichier) {
-            if (realpath($fichier) === $gestionnaireStock) {
-                continue;
-            }
-
-            if (str_contains($this->codeSansCommentaires($fichier), 'new MouvementStock(')) {
-                $violations[] = $fichier;
-            }
-        }
+        $violations = $this->fichiersContenant(
+            $fichiersAutorises,
+            static fn (string $code): bool => str_contains($code, 'new MouvementStock('),
+        );
 
         self::assertSame(
             [],
@@ -87,6 +113,88 @@ final class GestionnaireStockExclusivityTest extends TestCase
             'AR-03 (CLAUDE.md règle 4) : seul GestionnaireStock peut construire un MouvementStock. '
             .'Construction directe détectée dans : '.implode(', ', $violations),
         );
+    }
+
+    /**
+     * Le volet « en dessous de l'ORM » : aucune écriture SQL brute sur Stock ni
+     * sur MouvementStock, où que ce soit, hors des fichiers autorisés nommément.
+     */
+    public function testAr03AucuneEcritureBruteEnDehorsDesFichiersAutorises(): void
+    {
+        $fichiersAutorises = $this->cheminsReels(
+            self::GESTIONNAIRE_STOCK,
+            self::STOCK_REPOSITORY,
+            self::CE_FICHIER,
+            self::TEST_COHERENCE,
+            self::TEST_IMMUTABILITE,
+        );
+
+        $violations = $this->fichiersContenant(
+            $fichiersAutorises,
+            static fn (string $code): bool => preg_match(self::MOTIF_DML, $code) === 1,
+        );
+
+        self::assertSame(
+            [],
+            $violations,
+            'AR-03 (CLAUDE.md règle 4) : écriture SQL brute sur Stock ou MouvementStock détectée dans : '
+            .implode(', ', $violations).'. Le stock ne s\'écrit que par GestionnaireStock — un UPDATE direct '
+            .'contourne le verrou pessimiste, la chaîne StockAvant/StockAprès et la piste d\'audit. '
+            .'Rappel : `skh_app` détient bien le droit UPDATE sur Stock, la base ne s\'y opposera pas.',
+        );
+    }
+
+    /**
+     * Balaie src/ et tests/, et rend les fichiers — hors autorisés — dont le
+     * code (commentaires retirés) satisfait le prédicat.
+     *
+     * @param list<string> $fichiersAutorises chemins réels
+     * @param callable(string): bool $estUneViolation
+     *
+     * @return list<string>
+     */
+    private function fichiersContenant(array $fichiersAutorises, callable $estUneViolation): array
+    {
+        $fichiers = [
+            ...$this->phpFilesIn(__DIR__.'/../../src'),
+            ...$this->phpFilesIn(__DIR__.'/../../tests'),
+        ];
+
+        self::assertNotEmpty($fichiers, 'Aucun fichier scanné dans src/ ni tests/ — le test ne prouve rien.');
+
+        $violations = [];
+
+        foreach ($fichiers as $fichier) {
+            if (\in_array(realpath($fichier), $fichiersAutorises, true)) {
+                continue;
+            }
+
+            if ($estUneViolation($this->codeSansCommentaires($fichier))) {
+                $violations[] = $fichier;
+            }
+        }
+
+        return $violations;
+    }
+
+    /**
+     * Chemins réels des fichiers autorisés. L'existence de chacun est vérifiée :
+     * un fichier renommé sans mise à jour de cette liste transformerait
+     * silencieusement une autorisation en balayage — ou, pire, l'inverse.
+     *
+     * @return list<string>
+     */
+    private function cheminsReels(string ...$chemins): array
+    {
+        $reels = [];
+
+        foreach ($chemins as $chemin) {
+            $reel = realpath($chemin);
+            self::assertNotFalse($reel, sprintf('Pré-requis : %s doit exister.', $chemin));
+            $reels[] = $reel;
+        }
+
+        return $reels;
     }
 
     /**
