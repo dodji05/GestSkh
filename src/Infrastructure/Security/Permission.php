@@ -33,4 +33,12 @@ enum Permission: string
     case CONSULTER_AUDIT = 'CONSULTER_AUDIT';
     case EXPORTER_DONNEES = 'EXPORTER_DONNEES';
     case GERER_UTILISATEURS = 'GERER_UTILISATEURS';
+
+    /**
+     * UC-M2-05 : transfert d'un ou plusieurs produits entre magasins —
+     * réservé à l'administrateur seul (décision #1 du plan M2 / question
+     * ouverte n°1 de docs/00_REVISION_v2.1_Transfert_CodesBarres.md §4,
+     * tranchée par le porteur de projet).
+     */
+    case TRANSFERER_PRODUIT = 'TRANSFERER_PRODUIT';
 }

@@ -1,0 +1,40 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Historique des transferts{% endblock %}
+
+{% block body %}
+    <h1>Historique des transferts de produits</h1>
+
+    <p><a href="{{ path('produit_transfert_selection') }}">Nouveau transfert</a></p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Utilisateur</th>
+                <th>Produit (IDProduit)</th>
+                <th>Ancien magasin</th>
+                <th>Nouveau magasin</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for entree in entrees %}
+                {% set anciennes = entree.anciennesValeurs %}
+                {% set nouvelles = entree.nouvellesValeurs %}
+                {% set ancienId = anciennes is defined and anciennes and 'idMagasin' in anciennes|keys ? anciennes.idMagasin : null %}
+                {% set nouvelId = nouvelles is defined and nouvelles and 'idMagasin' in nouvelles|keys ? nouvelles.idMagasin : null %}
+                <tr>
+                    <td>{{ entree.dateAction ? entree.dateAction|date('d/m/Y H:i:s') : '—' }}</td>
+                    <td>{{ entree.utilisateur }}</td>
+                    <td>{{ entree.idEntite }}</td>
+                    <td>{{ ancienId and magasinsParId[ancienId] is defined ? magasinsParId[ancienId].nomMagasin : (ancienId ?? '—') }}</td>
+                    <td>{{ nouvelId and magasinsParId[nouvelId] is defined ? magasinsParId[nouvelId].nomMagasin : (nouvelId ?? '—') }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucun transfert enregistré.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

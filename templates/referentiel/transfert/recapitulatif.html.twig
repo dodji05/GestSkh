@@ -1,0 +1,47 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Récapitulatif du transfert{% endblock %}
+
+{% block body %}
+    <h1>Récapitulatif du transfert</h1>
+
+    <p>Destination : <strong>{{ magasinDestination.nomMagasin }}</strong></p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Magasin actuel</th>
+                <th>Stock qui part avec le produit</th>
+                <th>Alerte</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignes %}
+                <tr>
+                    <td>{{ ligne.produit.reference }}</td>
+                    <td>{{ ligne.produit.libelle }}</td>
+                    <td>{{ ligne.produit.magasin ? ligne.produit.magasin.nomMagasin : '—' }}</td>
+                    <td>{{ ligne.stock ? ligne.stock.quantiteEnStock : '—' }}</td>
+                    <td>
+                        {% if ligne.alerteSimilarite %}
+                            <span class="text-warning">⚠️ Un produit au libellé similaire existe déjà dans ce magasin : {{ ligne.alerteSimilarite }}.</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <form method="post" action="{{ path('produit_transfert_confirmer') }}">
+        {% for idProduit in idsProduits %}
+            <input type="hidden" name="ids_produits[{{ idProduit }}]" value="1">
+        {% endfor %}
+        <input type="hidden" name="id_magasin_destination" value="{{ magasinDestination.idMagasin }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('produit-transfert-confirmer') }}">
+
+        <button class="btn btn-primary" type="submit">Confirmer le transfert</button>
+        <a class="btn btn-link" href="{{ path('produit_transfert_selection') }}">Modifier la sélection</a>
+    </form>
+{% endblock %}

@@ -279,6 +279,11 @@ final class PermissionVoterTest extends TestCase
         yield 'GERER_UTILISATEURS × Magasinier (—)' => [Permission::GERER_UTILISATEURS, ['ROLE_MAGASINIER'], false];
         yield 'GERER_UTILISATEURS × Secrétaire (—)' => [Permission::GERER_UTILISATEURS, ['ROLE_SECRETAIRE'], false];
         yield 'GERER_UTILISATEURS × Admin (●)' => [Permission::GERER_UTILISATEURS, ['ROLE_ADMIN'], true];
+
+        // Référentiels — transfert de produit (UC-M2-05, décision #1 : admin seul).
+        yield 'TRANSFERER_PRODUIT × Magasinier (—)' => [Permission::TRANSFERER_PRODUIT, ['ROLE_MAGASINIER'], false];
+        yield 'TRANSFERER_PRODUIT × Secrétaire (—)' => [Permission::TRANSFERER_PRODUIT, ['ROLE_SECRETAIRE'], false];
+        yield 'TRANSFERER_PRODUIT × Admin (●)' => [Permission::TRANSFERER_PRODUIT, ['ROLE_ADMIN'], true];
     }
 
     /**

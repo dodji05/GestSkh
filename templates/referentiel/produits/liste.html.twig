@@ -13,6 +13,14 @@
 
     <p><a class="btn btn-primary" href="{{ path('produit_nouveau') }}">Nouveau produit</a></p>
 
+    {% if is_granted('TRANSFERER_PRODUIT') %}
+        <p>
+            <a href="{{ path('produit_transfert_selection') }}">Transférer des produits</a>
+            &middot;
+            <a href="{{ path('produit_transfert_historique') }}">Historique des transferts</a>
+        </p>
+    {% endif %}
+
     <table class="table">
         <thead>
             <tr>

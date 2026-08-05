@@ -55,6 +55,7 @@ final class PermissionVoter extends Voter
         Permission::EXPORTER_DONNEES->value => ['ROLE_ADMIN'],
         Permission::GERER_UTILISATEURS->value => ['ROLE_ADMIN'],
         Permission::GERER_MAGASINS->value => ['ROLE_ADMIN'],
+        Permission::TRANSFERER_PRODUIT->value => ['ROLE_ADMIN'],
 
         // Tout rôle authentifié (magasinier, secrétaire ou admin).
         Permission::VENTE_DIRECTE->value => ['ROLE_MAGASINIER', 'ROLE_SECRETAIRE', 'ROLE_ADMIN'],

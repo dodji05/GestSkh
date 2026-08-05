@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -13,6 +14,53 @@ class ProduitRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Produit::class);
+    }
+
+    /**
+     * UC-M2-05 : résout la sélection multiple de produits soumise par le
+     * formulaire de transfert. Triés par IDProduit (ordre stable, même
+     * convention que le verrouillage Stock M5) — l'appelant compare
+     * `count($ids)` au nombre de résultats pour détecter un identifiant
+     * inconnu (produit supprimé entre l'affichage du formulaire et la
+     * soumission, par exemple).
+     *
+     * @param list<string> $ids
+     *
+     * @return list<Produit>
+     */
+    public function trouverParIdentifiants(array $ids): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.idProduit IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->orderBy('p.idProduit', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * UC-M2-05 (alerte non bloquante, même patron que RG-REF-07) : libellés
+     * des produits déjà présents dans le magasin de destination — base de
+     * comparaison de `DetecteurSimilarite::estSimilaire()`.
+     *
+     * @return list<string>
+     */
+    public function trouverLibellesParMagasin(Magasin $magasin): array
+    {
+        return array_map(
+            static fn (array $ligne): string => (string) $ligne['libelle'],
+            $this->createQueryBuilder('p')
+                ->select('p.libelle')
+                ->andWhere('p.magasin = :magasin')
+                ->andWhere('p.libelle IS NOT NULL')
+                ->setParameter('magasin', $magasin)
+                ->getQuery()
+                ->getArrayResult(),
+        );
     }
 
     /**
