@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controller\Referentiel;
+
+use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\ListerMagasinsUseCase;
+use App\Domain\Entity\User;
+use App\Domain\Exception\MagasinObligatoireException;
+use App\Domain\Exception\ReferenceInvalideException;
+use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Security\Permission;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Validator\ConstraintViolationListInterface;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
+
+/**
+ * UC-M2-01 — création et modification d'un produit. Premier contrôleur du
+ * module M2, premier consommateur réel de
+ * `Permission::CREER_MODIFIER_PRODUIT` (M1, jusqu'ici testée exhaustivement
+ * mais jamais appelée en dehors des tests de `PermissionVoter`).
+ *
+ * Aucune logique métier ici (CLAUDE.md règle 3) : validation de forme
+ * (`Assert`), chargement de la fiche à modifier (simple accès en lecture par
+ * identifiant, pas une règle — patron `ChangerMotDePasseController`/`User`)
+ * et rendu sont tout ce que ce contrôleur fait. Les règles RG-REF (unicité
+ * de la référence, magasin obligatoire, troncature du libellé, génération du
+ * code-barre, initialisation du stock, audit) sont toutes portées par
+ * `CreerModifierProduitUseCase`.
+ *
+ * `IsGranted` (attribut) n'est PAS utilisé : son paramètre `$attribute` est
+ * typé `string|Expression|\Closure` (vendor/symfony/security-http/Attribute/IsGranted.php)
+ * — lui passer directement `Permission::CREER_MODIFIER_PRODUIT` (un cas
+ * d'enum backed) provoquerait un `TypeError` à l'instanciation de l'attribut.
+ * `denyAccessUnlessGranted()` avec l'INSTANCE de l'enum est l'usage réel pour
+ * lequel `PermissionVoter` a été conçu et testé (cf. son docblock, bug
+ * corrigé en M1 Tâche 5).
+ */
+final class ProduitController extends AbstractController
+{
+    #[Route('/produits', name: 'produit_liste', methods: ['GET'])]
+    public function liste(ProduitRepository $produitRepository): Response
+    {
+        // Décision du plan M2 (Tâche 2) : AUCUN filtrage par magasin ici —
+        // le cloisonnement (PerimetreMagasinResolver, M1) est câblé par une
+        // tâche dédiée (Tâche 8), pour éviter de le construire deux fois.
+        // Tous les produits sont visibles, quel que soit le rôle.
+        $produits = $produitRepository->createQueryBuilder('p')
+            ->orderBy('p.reference', 'ASC')
+            ->getQuery()
+            ->getResult();
+
+        return $this->render('referentiel/produits/liste.html.twig', [
+            'produits' => $produits,
+        ]);
+    }
+
+    #[Route('/produits/nouveau', name: 'produit_nouveau', methods: ['GET', 'POST'])]
+    #[Route('/produits/{id}/modifier', name: 'produit_modifier', methods: ['GET', 'POST'])]
+    public function formulaire(
+        Request $request,
+        ValidatorInterface $validator,
+        CreerModifierProduitUseCase $useCase,
+        ListerMagasinsUseCase $listerMagasins,
+        ProduitRepository $produitRepository,
+        ?string $id = null,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CREER_MODIFIER_PRODUIT);
+
+        $produitExistant = null;
+        if (null !== $id) {
+            $produitExistant = $produitRepository->find($id);
+
+            if (null === $produitExistant) {
+                throw $this->createNotFoundException(sprintf('Produit %s introuvable.', $id));
+            }
+        }
+
+        $erreurs = [];
+        $commande = null;
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('submit', (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            $commande = new CreerModifierProduitCommande(
+                idProduit: $produitExistant?->getIdProduit(),
+                reference: (string) $request->request->get('reference'),
+                libelle: (string) $request->request->get('libelle'),
+                description: $this->valeurOuNull($request, 'description'),
+                idMagasin: null === $produitExistant ? $this->valeurOuNull($request, 'id_magasin') : null,
+            );
+
+            $erreurs = $this->extraireMessages($validator->validate($commande));
+
+            if ([] === $erreurs) {
+                try {
+                    /** @var User $utilisateur */
+                    $utilisateur = $this->getUser();
+
+                    $resultat = $useCase->execute($produitExistant, $commande, $utilisateur->getUserIdentifier());
+
+                    if ($resultat->libelleTronque) {
+                        // RG-REF-02, message exact de la matrice des règles.
+                        $this->addFlash('warning', 'Le libellé sera tronqué à 40 caractères.');
+                    }
+
+                    $this->addFlash('success', null === $produitExistant ? 'Produit créé.' : 'Produit modifié.');
+
+                    return $this->redirectToRoute('produit_liste');
+                } catch (ReferenceInvalideException|MagasinObligatoireException $exception) {
+                    $erreurs = [$exception->getMessage()];
+                }
+            }
+        }
+
+        return $this->render('referentiel/produits/formulaire.html.twig', [
+            'produit' => $produitExistant,
+            'commande' => $commande,
+            'magasins' => $listerMagasins->execute(),
+            'erreurs' => $erreurs,
+        ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function extraireMessages(ConstraintViolationListInterface $violations): array
+    {
+        $messages = [];
+        foreach ($violations as $violation) {
+            $messages[] = (string) $violation->getMessage();
+        }
+
+        return $messages;
+    }
+
+    private function valeurOuNull(Request $request, string $champ): ?string
+    {
+        $valeur = $request->request->get($champ);
+
+        return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+}

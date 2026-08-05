@@ -1,0 +1,42 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Produits{% endblock %}
+
+{% block body %}
+    <h1>Produits</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <p><a class="btn btn-primary" href="{{ path('produit_nouveau') }}">Nouveau produit</a></p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Magasin</th>
+                <th>Code-barre</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for produit in produits %}
+                <tr>
+                    <td>{{ produit.reference }}</td>
+                    <td>{{ produit.libelle }}</td>
+                    <td>{{ produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
+                    <td>{{ produit.codeBarreProduit ?? '—' }}</td>
+                    <td><a href="{{ path('produit_modifier', { id: produit.idProduit }) }}">Modifier</a></td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucun produit.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
