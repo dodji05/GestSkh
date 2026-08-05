@@ -14,6 +14,7 @@ use App\Domain\Service\GenerateurCodeBarreEan13;
 use App\Domain\Service\GestionnaireStock;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
+use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use App\Infrastructure\Repository\MagasinRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use Doctrine\ORM\EntityManagerInterface;
@@ -34,6 +35,15 @@ final class CreerModifierProduitUseCase
 
     /** RG-REF-02 : structure figée de la colonne Libellé (VARCHAR(40)). */
     private const LIBELLE_LONGUEUR_MAX = 40;
+
+    /**
+     * Structure figée : `Produit.SaisiPar`/`ModifiéPar` sont VARCHAR(40)
+     * (docs/Lot1/02_Dictionnaire_Donnees.md), bien plus court que
+     * `User::getUserIdentifier()` (email, jusqu'à 180 caractères) — voir
+     * `IdentifiantLegacyTronque` pour la convention complète, applicable à
+     * tout le projet, pas seulement `Produit`.
+     */
+    private const IDENTIFIANT_LEGACY_LONGUEUR_MAX = 40;
 
     /**
      * Même patron que `MigrerComptesLoginCommand::genererMotDePasseProvisoire()`
@@ -80,16 +90,21 @@ final class CreerModifierProduitUseCase
 
                 $this->verifierReferenceUnique($commande->reference, $produit);
 
+                $identifiantLegacy = IdentifiantLegacyTronque::pour(
+                    $utilisateur,
+                    self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
+                );
+
                 if ($estCreation) {
                     $produit->setMagasin($this->resoudreMagasinObligatoire($commande->idMagasin));
-                    $produit->setSaisiPar($utilisateur);
+                    $produit->setSaisiPar($identifiantLegacy);
                     $produit->setSaisiLe(new \DateTimeImmutable());
                 } else {
                     // Décision #2 : le formulaire de modification n'expose
                     // jamais le magasin — le champ n'est donc jamais touché
                     // ici, quelle que soit la valeur (ignorée) de
                     // $commande->idMagasin.
-                    $produit->setModifiePar($utilisateur);
+                    $produit->setModifiePar($identifiantLegacy);
                     $produit->setModifieLe(new \DateTimeImmutable());
                 }
 

@@ -291,6 +291,55 @@ final class CreerModifierProduitUseCaseTest extends KernelTestCase
         self::assertMatchesRegularExpression('/^2\d{12}$/', (string) $second->getCodeBarreProduit());
     }
 
+    /**
+     * Revue de tâche 2 (finding Important) : `Produit.SaisiPar` est
+     * VARCHAR(40) (structure figée), bien plus court que
+     * `User::getUserIdentifier()` (email, jusqu'à 180 caractères) — sans
+     * troncature, un email un peu long provoquait une vraie erreur SQL non
+     * interceptée (SQLSTATE 22001 / 1406). Décision du porteur de projet :
+     * tronquer l'identifiant sur ces colonnes legacy (`IdentifiantLegacyTronque`),
+     * tout en gardant `AuditLog.Utilisateur` (VARCHAR(180), M7) COMPLET et
+     * JAMAIS tronqué — c'est lui la référence de traçabilité, pas SaisiPar.
+     */
+    public function testUnIdentifiantUtilisateurLongEstTronqueSurProduitMaisPasSurLAudit(): void
+    {
+        $emailLong = 'un.utilisateur.avec.un.email.professionnel.assez.long@societe-commerciale-exemple.test';
+        self::assertGreaterThan(40, mb_strlen($emailLong), 'Précondition : l\'email doit dépasser VARCHAR(40).');
+
+        $commande = new CreerModifierProduitCommande(
+            idProduit: null,
+            reference: $this->referenceJetable(),
+            libelle: 'Produit test troncature identifiant',
+            description: null,
+            idMagasin: $this->magasin1->getIdMagasin(),
+        );
+
+        $resultat = $this->useCase->execute(null, $commande, $emailLong);
+
+        $ligneProduit = $this->connection->fetchAssociative(
+            'SELECT SaisiPar FROM Produit WHERE IDProduit = ?',
+            [$resultat->produit->getIdProduit()],
+        );
+        self::assertNotFalse($ligneProduit);
+        self::assertSame(
+            mb_substr($emailLong, 0, 40),
+            $ligneProduit['SaisiPar'],
+            'Produit.SaisiPar (VARCHAR(40)) doit contenir l\'identifiant TRONQUÉ, sans erreur SQL.',
+        );
+        self::assertSame(40, mb_strlen((string) $ligneProduit['SaisiPar']));
+
+        $ligneAudit = $this->connection->fetchAssociative(
+            'SELECT Utilisateur FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC LIMIT 1',
+            ['Produit', $resultat->produit->getIdProduit()],
+        );
+        self::assertNotFalse($ligneAudit);
+        self::assertSame(
+            $emailLong,
+            $ligneAudit['Utilisateur'],
+            'AuditLog.Utilisateur (VARCHAR(180)) doit rester COMPLET, jamais tronqué — c\'est la référence de traçabilité.',
+        );
+    }
+
     private function referenceJetable(): string
     {
         return sprintf('T2%s%02d', substr(uniqid(), -12), $this->compteurReferences++);
