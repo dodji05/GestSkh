@@ -1,0 +1,95 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rattrapage des codes-barres{% endblock %}
+
+{% block body %}
+    <h1>Rattrapage des codes-barres manquants ou en doublon</h1>
+
+    <p><a href="{{ path('produit_liste') }}">Retour à la liste des produits</a></p>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : 'info' }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <form method="post" action="{{ path('produit_codes_barres') }}">
+        <h2>Produits sans code-barre ({{ candidats.sansCodeBarre|length }})</h2>
+
+        {% if candidats.sansCodeBarre is empty %}
+            <p>Aucun produit sans code-barre.</p>
+        {% else %}
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th></th>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Magasin</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for produit in candidats.sansCodeBarre %}
+                        <tr>
+                            <td>
+                                <input type="checkbox" name="ids_produits[{{ produit.idProduit }}]" value="1" checked>
+                            </td>
+                            <td>{{ produit.reference }}</td>
+                            <td>{{ produit.libelle }}</td>
+                            <td>{{ produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+
+        <h2>Produits en doublon ({{ candidats.groupesEnDoublon|length }} groupe(s))</h2>
+
+        {% if candidats.groupesEnDoublon is empty %}
+            <p>Aucun code-barre en doublon.</p>
+        {% else %}
+            {% for groupe in candidats.groupesEnDoublon %}
+                <table class="table">
+                    <caption>Code-barre partagé : {{ groupe.codeBarre }}</caption>
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>Référence</th>
+                            <th>Libellé</th>
+                            <th>Magasin</th>
+                            <th>Saisi le</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% set eligible = groupe.produitEligible %}
+                        {% for produit in groupe.produits %}
+                            <tr>
+                                <td>
+                                    {% if produit is same as(eligible) %}
+                                        <input type="checkbox" name="ids_produits[{{ produit.idProduit }}]" value="1" checked>
+                                    {% endif %}
+                                </td>
+                                <td>{{ produit.reference }}</td>
+                                <td>{{ produit.libelle }}</td>
+                                <td>{{ produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
+                                <td>{{ produit.saisiLe ? produit.saisiLe|date('Y-m-d H:i') : '—' }}</td>
+                                <td>
+                                    {% if produit is same as(eligible) %}
+                                        <span class="text-warning">Le plus récent — recevra un nouveau code</span>
+                                    {% else %}
+                                        <span>Conservé tel quel</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% endfor %}
+        {% endif %}
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('produit-codes-barres-generer') }}">
+
+        <button class="btn btn-primary" type="submit">Générer les codes-barres sélectionnés</button>
+    </form>
+{% endblock %}

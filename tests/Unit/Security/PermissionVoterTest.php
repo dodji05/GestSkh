@@ -284,6 +284,12 @@ final class PermissionVoterTest extends TestCase
         yield 'TRANSFERER_PRODUIT × Magasinier (—)' => [Permission::TRANSFERER_PRODUIT, ['ROLE_MAGASINIER'], false];
         yield 'TRANSFERER_PRODUIT × Secrétaire (—)' => [Permission::TRANSFERER_PRODUIT, ['ROLE_SECRETAIRE'], false];
         yield 'TRANSFERER_PRODUIT × Admin (●)' => [Permission::TRANSFERER_PRODUIT, ['ROLE_ADMIN'], true];
+
+        // Référentiels — rattrapage des codes-barres (UC-M2-06, SFD : « Acteur :
+        // administrateur »).
+        yield 'GENERER_CODES_BARRES × Magasinier (—)' => [Permission::GENERER_CODES_BARRES, ['ROLE_MAGASINIER'], false];
+        yield 'GENERER_CODES_BARRES × Secrétaire (—)' => [Permission::GENERER_CODES_BARRES, ['ROLE_SECRETAIRE'], false];
+        yield 'GENERER_CODES_BARRES × Admin (●)' => [Permission::GENERER_CODES_BARRES, ['ROLE_ADMIN'], true];
     }
 
     /**

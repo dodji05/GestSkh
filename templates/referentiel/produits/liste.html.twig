@@ -21,6 +21,12 @@
         </p>
     {% endif %}
 
+    {% if is_granted('GENERER_CODES_BARRES') %}
+        <p>
+            <a href="{{ path('produit_codes_barres') }}">Rattrapage des codes-barres manquants ou en doublon</a>
+        </p>
+    {% endif %}
+
     <table class="table">
         <thead>
             <tr>

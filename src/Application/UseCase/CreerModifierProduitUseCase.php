@@ -10,7 +10,7 @@ use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
-use App\Domain\Service\GenerateurCodeBarreEan13;
+use App\Domain\Service\AttributeurCodeBarreUnique;
 use App\Domain\Service\GestionnaireStock;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
@@ -22,7 +22,9 @@ use Doctrine\ORM\EntityManagerInterface;
 /**
  * UC-M2-01 — création et modification d'un produit. Premier consommateur
  * réel de `GestionnaireStock::initialiserStock()` (Tâche 1, RG-REF-05) hors
- * tests, et de `GenerateurCodeBarreEan13` (RG-REF-12/13/14).
+ * tests, et de `AttributeurCodeBarreUnique` (RG-REF-12/13/14 — service
+ * factorisé à la Tâche 5, partagé avec `GenererCodesBarresManquantsUseCase`,
+ * UC-M2-06).
  *
  * Contrôle de permission (`Permission::CREER_MODIFIER_PRODUIT`) fait par le
  * contrôleur, jamais ici (CLAUDE.md règle 3 : ce use case ignore tout de la
@@ -45,19 +47,11 @@ final class CreerModifierProduitUseCase
      */
     private const IDENTIFIANT_LEGACY_LONGUEUR_MAX = 40;
 
-    /**
-     * Même patron que `MigrerComptesLoginCommand::genererMotDePasseProvisoire()`
-     * (M1) : une boucle courte suffit, un échec répété est le signe d'un
-     * bug (ou d'une table Produit dans un état incohérent), pas un cas
-     * normal — RG-REF-13 prévoit la collision comme un cas limite improbable.
-     */
-    private const TENTATIVES_MAX_CODE_BARRE = 5;
-
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ProduitRepository $produitRepository,
         private readonly MagasinRepository $magasinRepository,
-        private readonly GenerateurCodeBarreEan13 $generateurCodeBarre,
+        private readonly AttributeurCodeBarreUnique $attributeurCodeBarre,
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly AuditTrail $auditTrail,
     ) {
@@ -178,64 +172,11 @@ final class CreerModifierProduitUseCase
      */
     private function attribuerCodeBarreSiNecessaire(Produit $produit): void
     {
-        if ($this->codeBarreEstValide($produit->getCodeBarreProduit())) {
+        if ($this->attributeurCodeBarre->estValide($produit->getCodeBarreProduit())) {
             return;
         }
 
-        $produit->setCodeBarreProduit($this->genererCodeBarreUnique());
-    }
-
-    /**
-     * Valide format ET clé de contrôle en réutilisant l'unique méthode
-     * PUBLIQUE de `GenerateurCodeBarreEan13` : on régénère le code depuis sa
-     * partie séquentielle et on compare — pas de réflexion sur la clé privée
-     * `calculerCle()` (contrairement au test unitaire de la Tâche 1, qui a
-     * un besoin différent : vérifier l'algorithme lui-même).
-     */
-    private function codeBarreEstValide(?string $codeBarre): bool
-    {
-        if (null === $codeBarre || 1 !== preg_match('/^2\d{12}$/', $codeBarre)) {
-            return false;
-        }
-
-        $sequentiel = (int) substr($codeBarre, 1, 11);
-
-        return $this->generateurCodeBarre->genererDepuisSequentiel($sequentiel) === $codeBarre;
-    }
-
-    private function genererCodeBarreUnique(): string
-    {
-        $sequentiel = $this->prochainNumeroSequentiel();
-
-        for ($tentative = 1; $tentative <= self::TENTATIVES_MAX_CODE_BARRE; ++$tentative) {
-            $code = $this->generateurCodeBarre->genererDepuisSequentiel($sequentiel);
-
-            if (null === $this->produitRepository->rechercherParCodeBarre($code)) {
-                return $code;
-            }
-
-            // RG-REF-13 : collision malgré la vérification préalable — cas
-            // limite improbable mais prévu (matrice des règles, E1 de
-            // UC-M2-06) : on régénère avec le numéro suivant, dans la même
-            // transaction.
-            ++$sequentiel;
-        }
-
-        throw new \RuntimeException(sprintf(
-            'Échec de génération d\'un code-barre unique après %d tentatives (RG-REF-13) — vérifier l\'état de la table Produit.',
-            self::TENTATIVES_MAX_CODE_BARRE,
-        ));
-    }
-
-    private function prochainNumeroSequentiel(): int
-    {
-        $dernierCode = $this->produitRepository->trouverPlusGrandCodeBarreInterne();
-
-        if (null === $dernierCode) {
-            return 1;
-        }
-
-        return ((int) substr($dernierCode, 1, 11)) + 1;
+        $produit->setCodeBarreProduit($this->attributeurCodeBarre->genererUnique());
     }
 
     /**

@@ -114,4 +114,71 @@ class ProduitRepository extends ServiceEntityRepository
 
         return false === $code ? null : (string) $code;
     }
+
+    /**
+     * UC-M2-06 : produits sans AUCUN code-barre (« 64 produits » constatés,
+     * docs/00_REVISION_v2.1_Transfert_CodesBarres.md §1) — premier des deux
+     * ensembles listés par l'écran de rattrapage.
+     *
+     * @return list<Produit>
+     */
+    public function trouverSansCodeBarre(): array
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.codeBarreProduit IS NULL')
+            ->orderBy('p.reference', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * UC-M2-06 : regroupe par valeur de code-barre les produits qui en
+     * PARTAGENT un (« 114 doublons » constatés, docs/00_REVISION_v2.1…md
+     * §1). Chaque groupe est trié par `SaisiLe` CROISSANT : le DERNIER
+     * élément de chaque groupe est le produit le plus récent — seul éligible
+     * à la régénération (UC-M2-06 §Règles : « seul le produit le plus
+     * récent reçoit un nouveau code »).
+     *
+     * Deux requêtes plutôt qu'une seule DQL avec jointure : la première
+     * (GROUP BY … HAVING COUNT(*) > 1) isole les VALEURS en doublon, la
+     * seconde charge les ENTITÉS concernées triées — plus lisible qu'un
+     * GROUP_CONCAT ou une fonction fenêtre, et `code_barre_produit` n'est
+     * garanti par aucun index (dette D15, aucune contrainte UNIQUE en base).
+     *
+     * @return array<string, list<Produit>> code-barre => produits partageant
+     *                                      ce code, triés SaisiLe croissant
+     */
+    public function trouverGroupesCodeBarresEnDoublon(): array
+    {
+        $codesEnDoublon = array_map(
+            static fn (array $ligne): string => (string) $ligne['codeBarreProduit'],
+            $this->createQueryBuilder('p')
+                ->select('p.codeBarreProduit')
+                ->andWhere('p.codeBarreProduit IS NOT NULL')
+                ->groupBy('p.codeBarreProduit')
+                ->having('COUNT(p.idProduit) > 1')
+                ->getQuery()
+                ->getArrayResult(),
+        );
+
+        if ([] === $codesEnDoublon) {
+            return [];
+        }
+
+        $produits = $this->createQueryBuilder('p')
+            ->andWhere('p.codeBarreProduit IN (:codes)')
+            ->setParameter('codes', $codesEnDoublon)
+            ->orderBy('p.codeBarreProduit', 'ASC')
+            ->addOrderBy('p.saisiLe', 'ASC')
+            ->getQuery()
+            ->getResult();
+
+        $groupes = [];
+        foreach ($produits as $produit) {
+            /** @var Produit $produit */
+            $groupes[(string) $produit->getCodeBarreProduit()][] = $produit;
+        }
+
+        return $groupes;
+    }
 }

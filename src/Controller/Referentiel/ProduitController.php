@@ -6,6 +6,7 @@ namespace App\Controller\Referentiel;
 
 use App\Application\Command\CreerModifierProduitCommande;
 use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\GenererCodesBarresManquantsUseCase;
 use App\Application\UseCase\ListerMagasinsUseCase;
 use App\Application\UseCase\SupprimerProduitUseCase;
 use App\Domain\Entity\User;
@@ -172,6 +173,61 @@ final class ProduitController extends AbstractController
         }
 
         return $this->redirectToRoute('produit_liste');
+    }
+
+    /**
+     * UC-M2-06 — écran unique (pas de récapitulatif intermédiaire,
+     * contrairement au transfert : ici il n'y a ni stock ni similarité à
+     * prévisualiser) : le GET liste les deux ensembles de RG-REF-14
+     * (produits sans code-barre, groupes de doublon), le POST régénère la
+     * sélection (sélective ou en masse — toutes les cases sont pré-cochées
+     * dans le template) et revient sur le même écran.
+     *
+     * Toute la logique (génération EAN-13, RG-REF-12/13/14, audit) est
+     * portée par `GenererCodesBarresManquantsUseCase` — ce contrôleur ne
+     * fait que vérifier le CSRF, extraire la sélection et traduire le
+     * résultat en message flash (CLAUDE.md règle 3).
+     */
+    #[Route('/produits/codes-barres', name: 'produit_codes_barres', methods: ['GET', 'POST'])]
+    public function codesBarres(
+        Request $request,
+        GenererCodesBarresManquantsUseCase $useCase,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::GENERER_CODES_BARRES);
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('produit-codes-barres-generer', (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            /** @var User $utilisateur */
+            $utilisateur = $this->getUser();
+
+            $ids = $this->extraireIdsProduits($request);
+            $resultat = $useCase->execute($ids, $utilisateur->getUserIdentifier());
+
+            $this->addFlash('success', sprintf(
+                '%d code(s)-barre régénéré(s).',
+                count($resultat->produitsRegeneres),
+            ));
+
+            return $this->redirectToRoute('produit_codes_barres');
+        }
+
+        return $this->render('referentiel/codes_barres/rattrapage.html.twig', [
+            'candidats' => $useCase->listerCandidats(),
+        ]);
+    }
+
+    /**
+     * Même convention que `TransfertProduitController::extraireIdsProduits()` :
+     * cases à cocher nommées `ids_produits[{IDProduit}]`, une clé par produit.
+     *
+     * @return list<string>
+     */
+    private function extraireIdsProduits(Request $request): array
+    {
+        return array_map(strval(...), array_keys($request->request->all('ids_produits')));
     }
 
     /**

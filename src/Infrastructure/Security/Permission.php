@@ -41,4 +41,15 @@ enum Permission: string
      * tranchée par le porteur de projet).
      */
     case TRANSFERER_PRODUIT = 'TRANSFERER_PRODUIT';
+
+    /**
+     * UC-M2-06 : rattrapage des codes-barres manquants ou en doublon —
+     * aucune case existante de la matrice (docs/Lot3/10_Securite.md §2) ne
+     * couvre cet écran précis. `CREER_MODIFIER_PRODUIT` (secrétaire + admin)
+     * serait trop large : le SFD (docs/Lot2/05_SFD…md, UC-M2-06) dit
+     * explicitement « Acteur : administrateur ». Même patron que
+     * `TRANSFERER_PRODUIT` ci-dessus (admin seul, ajoutée sans case
+     * pré-existante).
+     */
+    case GENERER_CODES_BARRES = 'GENERER_CODES_BARRES';
 }
