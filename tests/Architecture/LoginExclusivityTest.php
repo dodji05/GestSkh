@@ -31,10 +31,22 @@ use PHPUnit\Framework\TestCase;
  * besoin LÉGITIME de modifier Login de manière directe n'existent pas à ce
  * stade (Login est legacy, immuable en production) ; une exception future
  * serait autorisée un par un, chemin par chemin, avec le motif.
+ *
+ * Exception (Tâche 11, M1) : `tests/Integration/MigrerComptesLoginCommandTest.php`
+ * appelle les quatre setters dans `creerLoginJetable()`, pour construire des
+ * comptes `Login` ACTIFS jetables (`CompteActif = true`) — aucune fixture de
+ * ce type n'existe en base (les 4 comptes réels y sont tous `CompteActif = 0`)
+ * et la commande testée exige précisément un compte actif, avec un `Role` et
+ * un `Administrateur` déterminés, pour exercer son flux interactif. C'est la
+ * première (et jusqu'ici seule) écriture directe légitime hors de la
+ * commande elle-même — exactement le cas anticipé par le paragraphe
+ * ci-dessus.
  */
 final class LoginExclusivityTest extends TestCase
 {
     private const MIGRER_COMPTES_COMMAND = __DIR__.'/../../src/Command/MigrerComptesLoginCommand.php';
+
+    private const MIGRER_COMPTES_COMMAND_TEST = __DIR__.'/../../tests/Integration/MigrerComptesLoginCommandTest.php';
 
     /**
      * Ce fichier ÉNONCE les motifs interdits : il les contient donc tous, en
@@ -60,6 +72,7 @@ final class LoginExclusivityTest extends TestCase
     {
         $fichiersAutorises = $this->cheminsReels(
             self::MIGRER_COMPTES_COMMAND,
+            self::MIGRER_COMPTES_COMMAND_TEST,
             self::CE_FICHIER,
         );
 
