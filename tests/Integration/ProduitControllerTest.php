@@ -123,6 +123,82 @@ final class ProduitControllerTest extends WebTestCase
     }
 
     /**
+     * UC-M2-02 — la matrice des permissions (docs/Lot3/10_Securite.md §2)
+     * réserve SUPPRIMER_PRODUIT à l'administrateur : un secrétaire authentifié
+     * (autorisé à créer/modifier) doit être refusé (403) sur la suppression.
+     */
+    public function testUnSecretaireEstRefuseSurLaSuppression(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('suppr-refus', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($utilisateur);
+
+        $produit = $this->creerProduitViaFormulaire('suppr-refus');
+
+        $this->client->request('POST', sprintf('/produits/%s/supprimer', $produit['IDProduit']), [
+            '_csrf_token' => 'peu-importe',
+        ]);
+
+        self::assertResponseStatusCodeSame(403, 'RG-MAG : SUPPRIMER_PRODUIT est refusée à un secrétaire.');
+    }
+
+    /**
+     * Parcours nominal de bout en bout : un administrateur supprime, via une
+     * vraie requête HTTP avec un jeton CSRF réel, un produit qui n'est
+     * référencé par aucun document ni mouvement.
+     */
+    public function testUnAdministrateurSupprimeUnProduitDeBoutEnBout(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('suppr-owner', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+        $produit = $this->creerProduitViaFormulaire('suppr-ok');
+
+        $admin = $this->creerUtilisateurJetable('suppr-admin', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $crawler = $this->client->request('GET', '/produits');
+        self::assertResponseIsSuccessful();
+
+        $formulaire = $crawler
+            ->filter(sprintf('form[action="/produits/%s/supprimer"]', $produit['IDProduit']))
+            ->form();
+        $this->client->submit($formulaire);
+
+        self::assertResponseRedirects('/produits', 302, 'Une suppression réussie doit rediriger vers la liste.');
+
+        $ligne = $this->connection->fetchAssociative('SELECT IDProduit FROM Produit WHERE IDProduit = ?', [$produit['IDProduit']]);
+        self::assertFalse($ligne, 'Le produit doit avoir été réellement supprimé.');
+    }
+
+    /**
+     * @return array{IDProduit: string, Référence: string}
+     */
+    private function creerProduitViaFormulaire(string $prefixe): array
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $crawler = $this->client->request('GET', '/produits/nouveau');
+        $reference = sprintf('T3CTRL%s', substr(uniqid(), -8));
+
+        $formulaire = $crawler->selectButton('Enregistrer')->form([
+            'reference' => $reference,
+            'libelle' => sprintf('Produit %s', $prefixe),
+            'description' => 'Créé par ProduitControllerTest',
+            'id_magasin' => $magasin1->getIdMagasin(),
+        ]);
+        $this->client->submit($formulaire);
+
+        $ligne = $this->connection->fetchAssociative(
+            'SELECT IDProduit, Référence FROM Produit WHERE Référence = ?',
+            [$reference],
+        );
+        self::assertNotFalse($ligne, 'Précondition : le produit jetable doit avoir été inséré.');
+
+        /** @var array{IDProduit: string, Référence: string} $ligne */
+        return $ligne;
+    }
+
+    /**
      * @param list<string> $roles
      */
     private function creerUtilisateurJetable(string $prefixe, array $roles): User
