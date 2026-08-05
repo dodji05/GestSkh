@@ -30,7 +30,15 @@
                     <td>{{ produit.libelle }}</td>
                     <td>{{ produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
                     <td>{{ produit.codeBarreProduit ?? '—' }}</td>
-                    <td><a href="{{ path('produit_modifier', { id: produit.idProduit }) }}">Modifier</a></td>
+                    <td>
+                        <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}">Modifier</a>
+                        {% if is_granted('SUPPRIMER_PRODUIT') %}
+                            <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}" style="display:inline" onsubmit="return confirm('Supprimer ce produit ?');">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token('supprimer-produit') }}">
+                                <button type="submit" class="btn btn-link">Supprimer</button>
+                            </form>
+                        {% endif %}
+                    </td>
                 </tr>
             {% else %}
                 <tr>

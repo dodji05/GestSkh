@@ -7,9 +7,11 @@ namespace App\Controller\Referentiel;
 use App\Application\Command\CreerModifierProduitCommande;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\ListerMagasinsUseCase;
+use App\Application\UseCase\SupprimerProduitUseCase;
 use App\Domain\Entity\User;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
+use App\Domain\Exception\SuppressionProduitImpossibleException;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -126,6 +128,50 @@ final class ProduitController extends AbstractController
             'magasins' => $listerMagasins->execute(),
             'erreurs' => $erreurs,
         ]);
+    }
+
+    /**
+     * UC-M2-02 — suppression d'un produit (RG-REF-06). Deuxième consommateur
+     * réel de `Permission::SUPPRIMER_PRODUIT` (M1, admin seul dans
+     * `PermissionVoter`), après les tests unitaires de la Tâche 1.
+     *
+     * Toute la logique (comptage des cinq tables référençant le produit,
+     * audit, suppression) est portée par `SupprimerProduitUseCase` — ce
+     * contrôleur ne fait que charger la fiche, vérifier le CSRF et traduire
+     * l'exception métier en message flash (CLAUDE.md règle 3).
+     */
+    #[Route('/produits/{id}/supprimer', name: 'produit_supprimer', methods: ['POST'])]
+    public function supprimer(
+        Request $request,
+        string $id,
+        ProduitRepository $produitRepository,
+        SupprimerProduitUseCase $useCase,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::SUPPRIMER_PRODUIT);
+
+        $produit = $produitRepository->find($id);
+
+        if (null === $produit) {
+            throw $this->createNotFoundException(sprintf('Produit %s introuvable.', $id));
+        }
+
+        if (!$this->isCsrfTokenValid('supprimer-produit', (string) $request->request->get('_csrf_token'))) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+        }
+
+        try {
+            /** @var User $utilisateur */
+            $utilisateur = $this->getUser();
+
+            $useCase->execute($produit, $utilisateur->getUserIdentifier());
+
+            $this->addFlash('success', 'Produit supprimé.');
+        } catch (SuppressionProduitImpossibleException $exception) {
+            // RG-REF-06, message exact de la matrice des règles.
+            $this->addFlash('danger', $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('produit_liste');
     }
 
     /**
