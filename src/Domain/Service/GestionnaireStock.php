@@ -6,6 +6,7 @@ namespace App\Domain\Service;
 
 use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\Produit;
+use App\Domain\Entity\Stock;
 use App\Domain\Exception\CommentaireObligatoireException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
@@ -116,6 +117,17 @@ final class GestionnaireStock
     public function enregistrerMouvement(DemandeMouvement $demande): MouvementStock
     {
         return $this->enregistrerMouvements([$demande])[0];
+    }
+
+    /**
+     * RG-REF-05 : la création d'un produit crée sa ligne de stock à zéro.
+     * Enveloppe fine sur StockRepository (déjà le seul chemin « créer à 0 »
+     * du projet) — préserve CLAUDE.md règle #4 : aucun autre service
+     * n'appelle StockRepository directement pour créer une ligne Stock.
+     */
+    public function initialiserStock(Produit $produit): Stock
+    {
+        return $this->stockRepository->trouverOuCreerEtVerrouillerPourProduit($produit);
     }
 
     /**
