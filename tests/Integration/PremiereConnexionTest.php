@@ -215,6 +215,64 @@ final class PremiereConnexionTest extends WebTestCase
     }
 
     /**
+     * Revue finale M1 — Finding Important : la protection CSRF n'était
+     * jamais testée en situation d'échec. Contrairement au formulaire de
+     * connexion (jeton `authenticate`, vérifié par le firewall lui-même),
+     * ce formulaire porte le jeton `submit`, vérifié À LA MAIN par
+     * `ChangerMotDePasseController::__invoke()` :
+     * `if (!$this->isCsrfTokenValid('submit', ...)) { throw
+     * $this->createAccessDeniedException(...); }` — un jeton forgé (le vrai
+     * formulaire est crawlé, seule sa valeur est écrasée) doit donc lever
+     * une `AccessDeniedException`. L'utilisateur étant déjà pleinement
+     * authentifié à ce stade (aucun `AccessDeniedHandler` custom dans
+     * security.yaml), le comportement par défaut de Symfony est une réponse
+     * 403 — jamais le rendu de succès, et surtout jamais l'exécution du use
+     * case : c'est cette dernière garantie (mot de passe INCHANGÉ, relu
+     * directement en base, pas seulement l'absence de redirection de
+     * succès) qui prouve que le contrôle a bien eu lieu AVANT
+     * `ChangerMotDePasseUseCase::execute()`.
+     *
+     * Retirer `authenticate` de `stateless_token_ids` ne suffirait pas à
+     * casser ce formulaire (jeton `submit`, vérifié applicativement, pas par
+     * le firewall) — mais un `isCsrfTokenValid()` qui deviendrait
+     * accidentellement permissif, ou une suppression pure et simple de ce
+     * contrôle dans le contrôleur, laisserait les 160 tests existants au
+     * vert : aucun d'eux ne soumet un jeton invalide.
+     */
+    public function testUnJetonCsrfInvalideSurLeChangementDeMotDePasseEstRefuse(): void
+    {
+        $email = $this->creerUtilisateurJetable('csrf-nego', firstConnexion: true);
+        $this->seConnecter($email, self::MOT_DE_PASSE_PROVISOIRE);
+
+        $crawler = $this->client->request('GET', '/changer-mot-de-passe');
+        $formulaire = $crawler->selectButton('Changer le mot de passe')->form([
+            'ancien_mot_de_passe' => self::MOT_DE_PASSE_PROVISOIRE,
+            'nouveau_mot_de_passe' => self::NOUVEAU_MOT_DE_PASSE,
+            'confirmation_nouveau_mot_de_passe' => self::NOUVEAU_MOT_DE_PASSE,
+            '_csrf_token' => 'jeton-invalide',
+        ]);
+        $this->client->submit($formulaire);
+
+        self::assertResponseStatusCodeSame(403, 'Un jeton CSRF invalide sur ce formulaire doit être refusé par le contrôleur (AccessDeniedException) avant tout appel au use case.');
+
+        // Preuve la plus forte : le mot de passe n'a PAS changé en base — on
+        // ne se fie pas seulement à l'absence de redirection de succès.
+        $ligneUtilisateur = $this->connection->fetchAssociative(
+            'SELECT password, first_connexion FROM user WHERE email = ?',
+            [$email],
+        );
+        self::assertSame(1, (int) $ligneUtilisateur['first_connexion'], 'first_connexion ne doit pas avoir été levé par un jeton CSRF invalide.');
+        self::assertTrue(
+            $this->passwordHasher->isPasswordValid($this->rehydraterUtilisateur($ligneUtilisateur), self::MOT_DE_PASSE_PROVISOIRE),
+            'Le mot de passe ne doit pas avoir changé quand le jeton CSRF est invalide.',
+        );
+        self::assertFalse(
+            $this->passwordHasher->isPasswordValid($this->rehydraterUtilisateur($ligneUtilisateur), self::NOUVEAU_MOT_DE_PASSE),
+            'Le nouveau mot de passe ne doit surtout pas avoir été appliqué.',
+        );
+    }
+
+    /**
      * Cas nominal complet : succès → `first_connexion` levé EN BASE, une
      * seule entrée d'audit MODIFICATION sans AUCUNE valeur de mot de passe
      * (assertion explicite sur `AnciennesValeurs`/`NouvellesValeurs`, pas

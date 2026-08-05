@@ -162,6 +162,57 @@ final class SecurityFirewallTest extends WebTestCase
     }
 
     /**
+     * Revue finale M1 — Finding Important : la protection CSRF n'était
+     * jamais testée en situation d'échec. Un jeton `_csrf_token` forgé (le
+     * vrai formulaire est crawlé, seule sa valeur est écrasée) doit être
+     * refusé exactement comme un mauvais mot de passe :
+     * `CsrfProtectionListener::checkPassport()`
+     * (vendor/symfony/security-http/EventListener/CsrfProtectionListener.php)
+     * lève `InvalidCsrfTokenException` — une `AuthenticationException` comme
+     * une autre — que `AuthenticatorManager` traite via le même
+     * `failureHandler` (PRG vers /login) que `BadCredentialsException`.
+     * `UserBadge::getUserIdentifier()` reste utilisable même si le badge
+     * n'est jamais résolu (l'identifiant est fourni au constructeur,
+     * indépendamment du chargement de l'utilisateur), donc
+     * `SecurityAuditSubscriber::onLoginFailure()` journalise normalement.
+     *
+     * Retirer `enable_csrf: true` de security.yaml, ou `authenticate` de
+     * `stateless_token_ids` (config/packages/csrf.yaml), laisserait ce test
+     * seul détecter la régression : sans ce test, un jeton toujours accepté
+     * n'aurait fait échouer aucun des tests existants (tous soumettent le
+     * vrai jeton crawlé).
+     */
+    public function testUnJetonCsrfInvalideSurLaConnexionEstRefuse(): void
+    {
+        $email = $this->creerUtilisateurJetable('csrf-nego');
+
+        $crawler = $this->client->request('GET', '/login');
+        $formulaire = $crawler->selectButton('Se connecter')->form([
+            '_username' => $email,
+            '_password' => self::MOT_DE_PASSE,
+            '_csrf_token' => 'jeton-invalide',
+        ]);
+        $this->client->submit($formulaire);
+
+        // Même comportement observable qu'un mauvais mot de passe : PRG vers
+        // /login, jamais une session ouverte directement.
+        self::assertResponseRedirects('/login', 302, 'Un jeton CSRF invalide doit échouer comme un mauvais mot de passe (PRG vers /login).');
+
+        // Preuve la plus forte : aucune session n'a été ouverte — une route
+        // protégée reste inaccessible juste après.
+        $this->client->request('GET', '/magasins');
+        self::assertResponseRedirects('/login', 302, 'Un jeton CSRF invalide ne doit jamais ouvrir de session.');
+
+        $lignes = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Utilisateur = ? AND Action = ? ORDER BY IDAudit ASC',
+            [$email, 'CONNEXION'],
+        );
+
+        self::assertCount(1, $lignes, 'Un jeton CSRF invalide doit tout de même être journalisé comme un échec de connexion.');
+        self::assertSame('échec', $lignes[0]['Motif'], 'Dictionnaire A.14 : motif "échec" (accent compris), même cause CSRF.');
+    }
+
+    /**
      * RG-SEC : un compte inexistant et un mot de passe faux ne doivent
      * produire AUCUNE différence observable dans le message affiché —
      * comparaison caractère pour caractère entre les deux scénarios.
