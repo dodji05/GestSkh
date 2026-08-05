@@ -7,6 +7,7 @@ namespace App\Controller\Referentiel;
 use App\Application\Command\TransfertProduitCommande;
 use App\Application\UseCase\TransfererProduitsUseCase;
 use App\Domain\Entity\Magasin;
+use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
 use App\Domain\Exception\TransfertProduitRefuseException;
 use App\Infrastructure\Repository\AuditLogRepository;
@@ -87,7 +88,6 @@ final class TransfertProduitController extends AbstractController
                     return $this->render('referentiel/transfert/recapitulatif.html.twig', [
                         'lignes' => $lignes,
                         'magasinDestination' => $magasinDestination,
-                        'idsProduits' => $commande->idsProduits,
                     ]);
                 }
             }
@@ -110,10 +110,17 @@ final class TransfertProduitController extends AbstractController
     /**
      * Écran 3 (confirmation) : soumission du récapitulatif, exécution RÉELLE
      * du transfert. La sélection (identifiants produits + magasin de
-     * destination) transite par des champs cachés du formulaire de
-     * récapitulatif — revalidée intégralement ici (produits et magasin
-     * rechargés depuis leurs identifiants, jamais fait confiance à autre
-     * chose que ce que le use case revérifie lui-même).
+     * destination) transite par des champs cachés/cases à cocher du
+     * formulaire de récapitulatif — revalidée intégralement ici (produits et
+     * magasin rechargés depuis leurs identifiants, jamais fait confiance à
+     * autre chose que ce que le use case revérifie lui-même).
+     *
+     * Revue de la Tâche 4 : en cas de refus RG-REF-11 sur UN produit du lot
+     * (tout ou rien — rien n'est transféré), on NE redirige PLUS vers la
+     * liste des produits. On réaffiche le récapitulatif (200, même sélection
+     * complète) avec un message identifiant le produit fautif — l'utilisateur
+     * n'a alors qu'à décocher CE produit précis et confirmer à nouveau, sans
+     * ressaisir tout le lot depuis l'écran de sélection.
      */
     #[Route('/produits/transfert/confirmer', name: 'produit_transfert_confirmer', methods: ['POST'])]
     public function confirmer(
@@ -147,13 +154,53 @@ final class TransfertProduitController extends AbstractController
                 count($resultat->produitsTransferes),
                 $magasinDestination->getNomMagasin(),
             ));
+
+            return $this->redirectToRoute('produit_liste');
         } catch (TransfertProduitRefuseException $exception) {
-            // Tout ou rien (wrapInTransaction) : RIEN n'a été transféré,
-            // pas même les produits du lot traités avant celui en échec.
-            $this->addFlash('danger', $exception->getMessage());
+            // Tout ou rien : RIEN n'a été transféré, pas même les produits
+            // du lot traités avant celui en échec (TransfererProduitsUseCase::execute()
+            // a annulé la transaction). Sélection préservée : on réaffiche
+            // le récapitulatif complet, pas une redirection qui la perdrait.
+            //
+            // $produits est rechargé À NEUF plutôt que réutilisé tel quel :
+            // les objets déjà en main peuvent porter, EN MÉMOIRE seulement,
+            // le magasin de destination pour un produit du lot traité AVEC
+            // SUCCÈS avant l'échec du suivant (rollback SQL, mais un simple
+            // ROLLBACK ne "dé-fait" jamais un setMagasin() déjà exécuté sur
+            // l'objet PHP) — afficher CES objets montrerait un magasin actuel
+            // FAUX. Une requête neuve (le use case a détaché toutes les
+            // entités via clear(), sans fermer l'EntityManager) revient
+            // chercher l'état RÉEL, post-rollback, en base.
+            $produitsActuels = $produitRepository->trouverParIdentifiants($idsProduits);
+            $lignes = $useCase->preparerRecapitulatif($produitsActuels, $magasinDestination);
+
+            return $this->render('referentiel/transfert/recapitulatif.html.twig', [
+                'lignes' => $lignes,
+                'magasinDestination' => $magasinDestination,
+                'erreur' => $this->messageAvecProduitFautif($exception),
+            ]);
+        }
+    }
+
+    /**
+     * Enrichit le message d'exception (laissé EXACTEMENT tel quel — matrice
+     * des règles, CLAUDE.md règle 8) avec la référence et le libellé du
+     * produit fautif, quand `TransfererProduitsUseCase` l'a fourni.
+     */
+    private function messageAvecProduitFautif(TransfertProduitRefuseException $exception): string
+    {
+        $produit = $exception->getProduit();
+
+        if (!$produit instanceof Produit) {
+            return $exception->getMessage();
         }
 
-        return $this->redirectToRoute('produit_liste');
+        return sprintf(
+            'Produit %s (%s) : %s',
+            $produit->getReference(),
+            $produit->getLibelle(),
+            $exception->getMessage(),
+        );
     }
 
     /**
@@ -162,18 +209,39 @@ final class TransfertProduitController extends AbstractController
      * stock, donc aucune autre table à interroger). Les magasins sont
      * préchargés en une seule requête (pas de N+1 sur les noms de magasin,
      * table de quelques lignes).
+     *
+     * Revue de la Tâche 4 : « filtrable par période et par magasin »
+     * (docs/00_REVISION_v2.1_Transfert_CodesBarres.md §2) — deux filtres
+     * optionnels, lus en query string (GET, pas de CSRF nécessaire pour une
+     * simple lecture filtrée) et appliqués par
+     * `AuditLogRepository::rechercherTransfertsProduits()`, jamais en
+     * mémoire ici.
      */
     #[Route('/produits/transfert/historique', name: 'produit_transfert_historique', methods: ['GET'])]
     public function historique(
+        Request $request,
         AuditLogRepository $auditLogRepository,
         MagasinRepository $magasinRepository,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::TRANSFERER_PRODUIT);
 
-        $entrees = $auditLogRepository->rechercherTransfertsProduits();
+        $filtreDateDebut = (string) $request->query->get('date_debut', '');
+        $filtreDateFin = (string) $request->query->get('date_fin', '');
+        $filtreIdMagasin = $this->valeurOuNullQuery($request, 'id_magasin');
+
+        $entrees = $auditLogRepository->rechercherTransfertsProduits(
+            dateDebut: $this->parseDateDebutDeJournee($filtreDateDebut),
+            dateFin: $this->parseFinDeJournee($filtreDateFin),
+            idMagasin: $filtreIdMagasin,
+        );
+
+        $magasins = $magasinRepository->createQueryBuilder('m')
+            ->orderBy('m.nomMagasin', 'ASC')
+            ->getQuery()
+            ->getResult();
 
         $magasinsParId = [];
-        foreach ($magasinRepository->createQueryBuilder('m')->getQuery()->getResult() as $magasin) {
+        foreach ($magasins as $magasin) {
             /** @var Magasin $magasin */
             $magasinsParId[(string) $magasin->getIdMagasin()] = $magasin;
         }
@@ -181,7 +249,53 @@ final class TransfertProduitController extends AbstractController
         return $this->render('referentiel/transfert/historique.html.twig', [
             'entrees' => $entrees,
             'magasinsParId' => $magasinsParId,
+            'magasins' => $magasins,
+            'filtreDateDebut' => $filtreDateDebut,
+            'filtreDateFin' => $filtreDateFin,
+            'filtreIdMagasin' => $filtreIdMagasin,
         ]);
+    }
+
+    /**
+     * `date_debut` (format `YYYY-MM-DD`, `<input type="date">`) interprété
+     * comme le tout début de la journée (00:00:00) — filtre inclusif.
+     */
+    private function parseDateDebutDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 00:00:00');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
+     * `date_fin` interprété comme la toute fin de la journée (23:59:59) —
+     * sans cela, une date de fin filtrerait à tort tout ce qui a été
+     * enregistré APRÈS minuit ce jour-là.
+     */
+    private function parseFinDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 23:59:59.999999');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    private function valeurOuNullQuery(Request $request, string $champ): ?string
+    {
+        $valeur = $request->query->get($champ);
+
+        return null === $valeur || '' === $valeur ? null : (string) $valeur;
     }
 
     /**

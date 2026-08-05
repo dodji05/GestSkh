@@ -124,6 +124,10 @@ final class TransfererProduitsUseCaseTest extends KernelTestCase
     /**
      * RG-REF-11 : un transfert vers le magasin ACTUEL est refusé — aucune
      * écriture (ni Produit, ni AuditLog).
+     *
+     * Revue de la Tâche 4 (finding Important) : l'exception doit exposer le
+     * produit fautif (`getProduit()`), pour qu'un lot de plusieurs produits
+     * puisse être identifié précisément côté contrôleur.
      */
     public function testUnTransfertVersLeMemeMagasinEstRefuse(): void
     {
@@ -134,6 +138,7 @@ final class TransfererProduitsUseCaseTest extends KernelTestCase
             self::fail('TransfertProduitRefuseException attendue.');
         } catch (TransfertProduitRefuseException $exception) {
             self::assertSame('Le produit est déjà rattaché à ce magasin.', $exception->getMessage());
+            self::assertSame($produit, $exception->getProduit(), 'Le produit fautif doit être exposé par l\'exception.');
         }
 
         $ligneProduit = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$produit->getIdProduit()]);
@@ -166,6 +171,7 @@ final class TransfererProduitsUseCaseTest extends KernelTestCase
                 sprintf('Le produit figure dans l\'inventaire %s en cours.', $numeroInventaire),
                 $exception->getMessage(),
             );
+            self::assertSame($produit, $exception->getProduit(), 'Le produit fautif doit être exposé par l\'exception.');
         }
 
         $ligneProduit = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$produit->getIdProduit()]);
@@ -178,6 +184,10 @@ final class TransfererProduitsUseCaseTest extends KernelTestCase
      * (magasin de destination = magasin actuel), le PREMIER — déjà traité
      * par la boucle avant l'exception — ne doit PAS non plus avoir été
      * transféré. `wrapInTransaction()` doit tout annuler.
+     *
+     * Revue de la Tâche 4 (finding Important) : l'exception doit identifier
+     * PRÉCISÉMENT lequel des deux produits du lot a bloqué — ici `$second`,
+     * seul déjà présent dans le magasin de destination.
      */
     public function testUnEchecSurUnSeulProduitDuLotAnnuleToutLeLot(): void
     {
@@ -190,8 +200,12 @@ final class TransfererProduitsUseCaseTest extends KernelTestCase
             // l'un des deux produits déclenchera le refus.
             $this->useCase->execute([$premier, $second], $this->magasin2, 'testeur.uc-m2-05');
             self::fail('TransfertProduitRefuseException attendue.');
-        } catch (TransfertProduitRefuseException) {
-            // Attendu.
+        } catch (TransfertProduitRefuseException $exception) {
+            self::assertSame(
+                $second,
+                $exception->getProduit(),
+                'Le produit fautif identifié doit être celui déjà présent dans le magasin de destination.',
+            );
         }
 
         $lignePremier = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$premier->getIdProduit()]);

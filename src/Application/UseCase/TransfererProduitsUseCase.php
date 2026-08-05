@@ -91,8 +91,28 @@ final class TransfererProduitsUseCase
      * Transfert RÉEL du lot, une seule transaction pour l'ensemble (tout ou
      * rien, SFD §2) : si un seul produit du lot échoue un contrôle
      * RG-REF-11, AUCUN produit du lot n'est transféré, pas même les
-     * précédents déjà traités dans cette boucle — `wrapInTransaction()`
-     * annule tout sur l'exception.
+     * précédents déjà traités dans cette boucle.
+     *
+     * Revue de la Tâche 4 (finding Important #1) : transaction gérée
+     * MANUELLEMENT ici plutôt que via `EntityManagerInterface::wrapInTransaction()`
+     * (contrairement à la convention des autres use cases, `preparerRecapitulatif()`
+     * y compris ci-dessus) — déviation délibérée et documentée :
+     * `wrapInTransaction()` FERME systématiquement l'EntityManager sur TOUTE
+     * exception (protection légitime de Doctrine contre un état mémoire
+     * incohérent après un rollback). Mais un refus RG-REF-11 est un cas
+     * métier ATTENDU (pas une panne) : le contrôleur doit pouvoir réafficher
+     * le récapitulatif dans la MÊME requête après ce refus — impossible si
+     * l'EntityManager (partagé par tous les repositories déjà utilisés dans
+     * la requête, `ServiceEntityRepository` mettant en cache sa référence dès
+     * le premier appel) est fermé. `entityManager->clear()` détache toutes
+     * les entités gérées SANS fermer l'EntityManager : tout accès ultérieur
+     * (le contrôleur recharge produits/magasin à neuf) revient chercher
+     * l'état RÉEL, post-rollback, en base — jamais un état mémoire mutable
+     * par `transfererUnProduit()` avant l'échec puis jamais "dé-fait" par un
+     * simple ROLLBACK SQL (qui n'affecte que la base, pas les objets PHP).
+     * Une erreur véritablement inattendue (panne SGBD…) garde elle la
+     * fermeture complète de l'EntityManager — la protection standard de
+     * Doctrine reste la bonne réponse dans ce cas.
      *
      * @param list<Produit> $produits
      *
@@ -103,25 +123,44 @@ final class TransfererProduitsUseCase
      */
     public function execute(array $produits, Magasin $magasinDestination, string $utilisateur): TransfertProduitsResultat
     {
-        return $this->entityManager->wrapInTransaction(
-            function () use ($produits, $magasinDestination, $utilisateur): TransfertProduitsResultat {
-                // Tri par IDProduit : même convention que le verrouillage
-                // Stock M5 (ordre stable des écritures multi-lignes sur la
-                // même table). Aucun verrou n'est posé ici (RG-REF-09 :
-                // aucun mouvement de stock, donc aucun accès à la table
-                // Stock) — l'ordre stable reste une précaution raisonnable
-                // contre un interblocage sur des UPDATE Produit concurrents.
-                $produitsTries = $this->trierParIdProduit($produits);
+        $connexion = $this->entityManager->getConnection();
+        $connexion->beginTransaction();
 
-                $transferes = [];
-                foreach ($produitsTries as $produit) {
-                    $this->transfererUnProduit($produit, $magasinDestination, $utilisateur);
-                    $transferes[] = $produit;
-                }
+        try {
+            // Tri par IDProduit : même convention que le verrouillage Stock
+            // M5 (ordre stable des écritures multi-lignes sur la même
+            // table). Aucun verrou n'est posé ici (RG-REF-09 : aucun
+            // mouvement de stock, donc aucun accès à la table Stock) —
+            // l'ordre stable reste une précaution raisonnable contre un
+            // interblocage sur des UPDATE Produit concurrents.
+            $produitsTries = $this->trierParIdProduit($produits);
 
-                return new TransfertProduitsResultat($transferes);
-            },
-        );
+            $transferes = [];
+            foreach ($produitsTries as $produit) {
+                $this->transfererUnProduit($produit, $magasinDestination, $utilisateur);
+                $transferes[] = $produit;
+            }
+
+            $connexion->commit();
+
+            return new TransfertProduitsResultat($transferes);
+        } catch (TransfertProduitRefuseException $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->clear();
+
+            throw $exception;
+        } catch (\Throwable $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->close();
+
+            throw $exception;
+        }
     }
 
     private function transfererUnProduit(Produit $produit, Magasin $magasinDestination, string $utilisateur): void
@@ -129,7 +168,7 @@ final class TransfererProduitsUseCase
         $magasinActuel = $produit->getMagasin();
 
         if (null !== $magasinActuel && $magasinActuel->getIdMagasin() === $magasinDestination->getIdMagasin()) {
-            throw TransfertProduitRefuseException::versLeMemeMagasin();
+            throw TransfertProduitRefuseException::versLeMemeMagasin($produit);
         }
 
         $inventaireEnCours = $this->ligneInventaireRepository->trouverInventaireEnCoursPourProduit($produit);
@@ -137,6 +176,7 @@ final class TransfererProduitsUseCase
         if (null !== $inventaireEnCours) {
             throw TransfertProduitRefuseException::produitEnInventaireEnCours(
                 (string) $inventaireEnCours->getNumInventaire(),
+                $produit,
             );
         }
 

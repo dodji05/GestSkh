@@ -7,37 +7,46 @@
 
     <p>Destination : <strong>{{ magasinDestination.nomMagasin }}</strong></p>
 
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Référence</th>
-                <th>Libellé</th>
-                <th>Magasin actuel</th>
-                <th>Stock qui part avec le produit</th>
-                <th>Alerte</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for ligne in lignes %}
-                <tr>
-                    <td>{{ ligne.produit.reference }}</td>
-                    <td>{{ ligne.produit.libelle }}</td>
-                    <td>{{ ligne.produit.magasin ? ligne.produit.magasin.nomMagasin : '—' }}</td>
-                    <td>{{ ligne.stock ? ligne.stock.quantiteEnStock : '—' }}</td>
-                    <td>
-                        {% if ligne.alerteSimilarite %}
-                            <span class="text-warning">⚠️ Un produit au libellé similaire existe déjà dans ce magasin : {{ ligne.alerteSimilarite }}.</span>
-                        {% endif %}
-                    </td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    {% if erreur is defined and erreur %}
+        <div class="alert alert-danger">
+            {{ erreur }}
+            <br>
+            Décochez ce produit ci-dessous puis confirmez à nouveau, ou modifiez la sélection.
+        </div>
+    {% endif %}
 
     <form method="post" action="{{ path('produit_transfert_confirmer') }}">
-        {% for idProduit in idsProduits %}
-            <input type="hidden" name="ids_produits[{{ idProduit }}]" value="1">
-        {% endfor %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th>Référence</th>
+                    <th>Libellé</th>
+                    <th>Magasin actuel</th>
+                    <th>Stock qui part avec le produit</th>
+                    <th>Alerte</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ligne in lignes %}
+                    <tr>
+                        <td>
+                            <input type="checkbox" name="ids_produits[{{ ligne.produit.idProduit }}]" value="1" checked>
+                        </td>
+                        <td>{{ ligne.produit.reference }}</td>
+                        <td>{{ ligne.produit.libelle }}</td>
+                        <td>{{ ligne.produit.magasin ? ligne.produit.magasin.nomMagasin : '—' }}</td>
+                        <td>{{ ligne.stock ? ligne.stock.quantiteEnStock : '—' }}</td>
+                        <td>
+                            {% if ligne.alerteSimilarite %}
+                                <span class="text-warning">⚠️ Un produit au libellé similaire existe déjà dans ce magasin : {{ ligne.alerteSimilarite }}.</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
         <input type="hidden" name="id_magasin_destination" value="{{ magasinDestination.idMagasin }}">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('produit-transfert-confirmer') }}">
 

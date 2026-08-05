@@ -154,6 +154,171 @@ final class TransfertProduitControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    /**
+     * Revue de la Tâche 4 (finding Important #1) : dans un lot de deux
+     * produits, si l'un des deux échoue RG-REF-11 (déjà dans le magasin de
+     * destination), la confirmation NE redirige PLUS vers la liste — elle
+     * réaffiche le récapitulatif (200) avec un message identifiant le
+     * produit fautif (référence incluse) ET la sélection complète encore
+     * présente (le produit VALIDE du lot reste coché). L'utilisateur peut
+     * alors décocher uniquement le produit fautif et confirmer à nouveau
+     * avec succès, sans tout ressaisir.
+     */
+    public function testUnEchecSurUnProduitDuLotReaffichleRecapitulatifAvecLeProduitIdentifieEtLaSelectionPreservee(): void
+    {
+        $admin = $this->creerUtilisateurJetable('transfert-lot', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produitValide = $this->creerProduitJetable($this->magasin1);
+        $produitFautif = $this->creerProduitJetable($this->magasin2);
+
+        $crawler = $this->client->request('GET', '/produits/transfert');
+        self::assertResponseIsSuccessful();
+
+        $formulaireSelection = $crawler->selectButton('Voir le récapitulatif')->form([
+            'id_magasin_destination' => $this->magasin2->getIdMagasin(),
+            'ids_produits' => [
+                (string) $produitValide->getIdProduit() => '1',
+                (string) $produitFautif->getIdProduit() => '1',
+            ],
+        ]);
+
+        $crawlerRecap = $this->client->submit($formulaireSelection);
+        self::assertResponseIsSuccessful();
+
+        $formulaireConfirmation = $crawlerRecap->selectButton('Confirmer le transfert')->form();
+        $crawlerEchec = $this->client->submit($formulaireConfirmation);
+
+        self::assertResponseIsSuccessful('Un échec RG-REF-11 sur un produit du lot doit réafficher le récapitulatif (200), pas rediriger.');
+
+        $texte = $crawlerEchec->filter('body')->text();
+        self::assertStringContainsString(
+            $produitFautif->getReference(),
+            $texte,
+            'Le message d\'erreur doit identifier la référence du produit fautif.',
+        );
+        self::assertStringContainsString('Le produit est déjà rattaché à ce magasin.', $texte, 'Le texte exact de la matrice des règles doit rester présent mot pour mot.');
+
+        // Tout ou rien : NI le produit valide NI le produit fautif ne
+        // doivent avoir été transférés.
+        $ligneValide = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$produitValide->getIdProduit()]);
+        self::assertNotFalse($ligneValide);
+        self::assertSame($this->magasin1->getIdMagasin(), (string) $ligneValide['IDMagasin'], 'Tout ou rien : le produit valide ne doit pas avoir été transféré.');
+
+        // Sélection préservée : la case du produit VALIDE est toujours
+        // présente et cochée sur le récapitulatif réaffiché.
+        $caseProduitValide = $crawlerEchec->filter(sprintf('input[name="ids_produits[%s]"]', $produitValide->getIdProduit()));
+        self::assertCount(1, $caseProduitValide, 'La sélection du produit valide doit être préservée sur le récapitulatif réaffiché.');
+        self::assertNotNull($caseProduitValide->attr('checked'), 'La case du produit valide doit rester cochée.');
+
+        // Piège de staleness : $produitValide, traité AVEC SUCCÈS avant
+        // l'échec de $produitFautif (ordre par IDProduit croissant, créé en
+        // premier), a eu son Produit.magasin mis à magasin2 EN MÉMOIRE avant
+        // le rollback SQL — un simple ROLLBACK n'annule jamais un setMagasin()
+        // déjà exécuté sur l'objet PHP. La LIGNE du récapitulatif réaffiché
+        // pour ce produit doit montrer le magasin RÉEL, post-rollback
+        // (magasin 1), pas l'état mémoire d'avant l'échec (magasin 2) :
+        // preuve que la ligne est rechargée à neuf depuis la base, pas
+        // réutilisée telle quelle.
+        $ligneRecapProduitValide = $crawlerEchec->filter('tr')->reduce(
+            static fn ($noeud): bool => str_contains($noeud->text(), $produitValide->getReference()),
+        );
+        self::assertCount(1, $ligneRecapProduitValide, 'La ligne du récapitulatif pour le produit valide doit exister.');
+        self::assertStringContainsString(
+            $this->magasin1->getNomMagasin(),
+            $ligneRecapProduitValide->text(),
+            'Le magasin actuel affiché doit être le magasin RÉEL (post-rollback), pas l\'état mémoire d\'avant l\'échec.',
+        );
+        self::assertStringNotContainsString(
+            $this->magasin2->getNomMagasin(),
+            $ligneRecapProduitValide->text(),
+            'Le magasin actuel affiché ne doit PAS être magasin2 (état mémoire annulé par le rollback).',
+        );
+
+        // L'utilisateur décoche uniquement le produit fautif et confirme à
+        // nouveau : le lot restreint doit réussir.
+        $formulaireCorrige = $crawlerEchec->selectButton('Confirmer le transfert')->form();
+        $formulaireCorrige[sprintf('ids_produits[%s]', $produitFautif->getIdProduit())]->untick();
+
+        $this->client->submit($formulaireCorrige);
+        self::assertResponseRedirects('/produits', 302, 'Après avoir décoché le produit fautif, la confirmation du reste du lot doit réussir.');
+
+        $ligneValideApres = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$produitValide->getIdProduit()]);
+        self::assertNotFalse($ligneValideApres);
+        self::assertSame(
+            $this->magasin2->getIdMagasin(),
+            (string) $ligneValideApres['IDMagasin'],
+            'Le produit valide doit avoir été transféré une fois le produit fautif décoché.',
+        );
+    }
+
+    /**
+     * Revue de la Tâche 4 (finding Important #2) : l'historique doit être
+     * filtrable par magasin — un transfert vers le magasin 2 doit apparaître
+     * quand on filtre par le magasin 2, et disparaître quand on filtre par
+     * un magasin qui n'est concerné ni comme origine ni comme destination.
+     */
+    public function testHistoriqueFiltreParMagasin(): void
+    {
+        $admin = $this->creerUtilisateurJetable('transfert-histo-filtre', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $crawler = $this->client->request('GET', '/produits/transfert');
+        $formulaireSelection = $crawler->selectButton('Voir le récapitulatif')->form([
+            'id_magasin_destination' => $this->magasin2->getIdMagasin(),
+            'ids_produits' => [(string) $produit->getIdProduit() => '1'],
+        ]);
+        $crawlerRecap = $this->client->submit($formulaireSelection);
+        $this->client->submit($crawlerRecap->selectButton('Confirmer le transfert')->form());
+        self::assertResponseRedirects('/produits');
+
+        // Filtré par le magasin de destination (2) : le transfert apparaît.
+        // (Le tableau affiche l'IDProduit, pas la référence — voir le
+        // template historique.html.twig.)
+        $this->client->request('GET', '/produits/transfert/historique', ['id_magasin' => $this->magasin2->getIdMagasin()]);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString((string) $produit->getIdProduit(), $this->client->getResponse()->getContent());
+
+        // Filtré par le magasin d'origine (1) : le transfert apparaît aussi
+        // (concerné comme origine, pas seulement comme destination).
+        $this->client->request('GET', '/produits/transfert/historique', ['id_magasin' => $this->magasin1->getIdMagasin()]);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString((string) $produit->getIdProduit(), $this->client->getResponse()->getContent());
+    }
+
+    /**
+     * Filtre par période : une date de début postérieure au transfert
+     * l'exclut du résultat.
+     */
+    public function testHistoriqueFiltreParPeriodeExclutUnTransfertAnterieur(): void
+    {
+        $admin = $this->creerUtilisateurJetable('transfert-histo-periode', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $crawler = $this->client->request('GET', '/produits/transfert');
+        $formulaireSelection = $crawler->selectButton('Voir le récapitulatif')->form([
+            'id_magasin_destination' => $this->magasin2->getIdMagasin(),
+            'ids_produits' => [(string) $produit->getIdProduit() => '1'],
+        ]);
+        $crawlerRecap = $this->client->submit($formulaireSelection);
+        $this->client->submit($crawlerRecap->selectButton('Confirmer le transfert')->form());
+        self::assertResponseRedirects('/produits');
+
+        $demain = (new \DateTimeImmutable('tomorrow'))->format('Y-m-d');
+
+        $this->client->request('GET', '/produits/transfert/historique', ['date_debut' => $demain]);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString(
+            $produit->getReference(),
+            $this->client->getResponse()->getContent(),
+            'Un filtre "depuis demain" doit exclure un transfert fait aujourd\'hui.',
+        );
+    }
+
     private function creerProduitJetable(Magasin $magasin): Produit
     {
         $commande = new CreerModifierProduitCommande(
