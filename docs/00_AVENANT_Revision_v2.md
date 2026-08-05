@@ -40,6 +40,8 @@ L'analyse des données a tranché la question restée ouverte :
 
 **Cloisonnement obligatoire.** Chaque utilisateur est rattaché à un magasin et ne voit que ses produits, documents et stocks. L'administrateur voit les deux magasins. Le rattachement passe par une table de configuration applicative (`user` ne pouvant recevoir de colonne).
 
+> **Correction M1 :** implémenté finalement via une colonne directe `user.IDMagasin` plutôt qu'une table séparée — voir `CLAUDE.md` règle #1 (exception explicite) et `docs/Lot3/10_Securite.md` §2 (note de correction correspondante).
+
 **Règles des documents mixtes** (nouvelle famille de règles `RG-MAG-01` à `RG-MAG-07`) :
 
 | Aspect | Règle |

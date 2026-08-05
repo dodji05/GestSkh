@@ -65,6 +65,8 @@ Légende : ● autorisé · ○ lecture seule · — interdit
 
 **Cloisonnement obligatoire (validé).** Chaque utilisateur est rattaché à un magasin et **ne voit que les produits, documents et stocks de ce magasin**. Le rattachement est porté par une table de configuration applicative (aucune colonne ne peut être ajoutée à `user` — structure figée). **L'administrateur voit les deux magasins.**
 
+> **Correction M1 (mécanisme révisé, besoin inchangé) :** le mécanisme de rattachement décrit ci-dessus (table de configuration séparée) a été **remplacé, à l'implémentation, par une colonne directe `user.IDMagasin`** — décision explicite du porteur de projet, documentée dans `CLAUDE.md` (règle #1, exception). Le besoin de cloisonnement lui-même reste inchangé et pleinement validé ; seul le support technique du rattachement diffère de ce paragraphe.
+
 **Documents `commun` (produits des deux magasins) — règles validées :**
 
 | Aspect | Règle |

@@ -55,6 +55,30 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * courant à chaque compte (jamais de référence conservée au-delà d'un seul
  * compte) ; resetManager() est appelé juste après la capture, pour repartir
  * avec un manager frais au compte suivant.
+ *
+ * NEUTRALISATION — PÉRIMÈTRE DÉLIBÉRÉMENT LIMITÉ AU MOT DE PASSE :
+ * `docs/Lot3/10_Securite.md` §3 parle de « comptes désactivés » ; cette
+ * commande ne neutralise QUE `Login.MotDePasse` et laisse `CompteActif`
+ * inchangé (décision explicite du porteur de projet, revue finale M1).
+ * Raison : la cohabitation WinDev/Symfony est prolongée et actée (CLAUDE.md
+ * règle #7, AVENANT §1) — WinDev continue de faire vivre ces comptes
+ * pendant toute la période de transition ; désactiver `CompteActif`
+ * couperait leur accès WinDev en même temps que leur mot de passe legacy.
+ * Le mot de passe suffit à empêcher toute connexion via l'ancienne
+ * authentification (`MotDePasse` neutralisé), qui est le seul vecteur que
+ * cette commande a pour rôle de fermer.
+ *
+ * PREMIER ADMINISTRATEUR — AUCUN MÉCANISME AUTOMATIQUE :
+ * si aucun compte `Login` source ne porte `Administrateur = 1`
+ * (c'est le cas de la base de développement actuelle : ses 4 comptes sont
+ * tous `Role` MAGASINIER/SECRETAIRE, aucun admin), cette commande ne crée
+ * aucun compte `user` avec `ROLE_ADMIN` — comportement honnête, pas un bug
+ * (UC-M1-02 ne définit aucun mapping à inventer). La désignation du tout
+ * premier administrateur reste une opération manuelle, hors périmètre de
+ * cette commande : après une migration, promouvoir un compte via
+ * `UPDATE user SET roles = JSON_ARRAY('ROLE_ADMIN') WHERE email = '...'`
+ * (ou une commande console dédiée, à construire si le besoin devient
+ * récurrent — non fait ici pour ne pas élargir le périmètre de M1).
  */
 #[AsCommand(
     name: 'app:auth:migrer-comptes-login',
