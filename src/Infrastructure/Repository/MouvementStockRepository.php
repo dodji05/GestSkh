@@ -26,4 +26,18 @@ class MouvementStockRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * RG-REF-06 (UC-M2-02) : nombre de mouvements de stock référençant ce
+     * produit — l'un des cinq comptages sommés avant toute suppression.
+     */
+    public function compterParProduit(Produit $produit): int
+    {
+        return (int) $this->createQueryBuilder('m')
+            ->select('COUNT(m.idMouvement)')
+            ->andWhere('m.produit = :produit')
+            ->setParameter('produit', $produit)
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
 }

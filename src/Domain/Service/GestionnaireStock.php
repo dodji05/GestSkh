@@ -131,6 +131,37 @@ final class GestionnaireStock
     }
 
     /**
+     * Supprime la ligne Stock du produit, si elle existe.
+     *
+     * Nécessaire à SupprimerProduitUseCase (RG-REF-06, UC-M2-02) :
+     * `Stock.IDProduit` porte une contrainte FK réelle vers `Produit`
+     * (`Stock_ibfk_1`, `ON DELETE NO ACTION` — vérifié en base, équivalent à
+     * RESTRICT sous InnoDB). RG-REF-05 crée systématiquement la ligne Stock à
+     * la création d'un produit : un produit créé par cette application a donc
+     * TOUJOURS une ligne Stock, et sa suppression échouerait avec une erreur
+     * SQL 1451 si cette ligne n'était pas retirée d'abord. RG-REF-06 ne porte
+     * que sur les cinq tables de documents/mouvements (LigneCde, LigneBL,
+     * LigneEntreStock, LigneInventaire, MouvementStock) — Stock n'entre pas
+     * dans ce comptage, c'est une conséquence mécanique de la suppression,
+     * pas une référence qui la bloquerait.
+     *
+     * CLAUDE.md règle 4 : Stock ne s'écrit (et donc ne se supprime) que par
+     * GestionnaireStock — d'où cette méthode plutôt qu'un remove() direct
+     * dans le use case appelant.
+     */
+    public function supprimerStockDuProduit(Produit $produit): void
+    {
+        $this->exigerUneTransactionOuverte();
+
+        $stock = $this->stockRepository->trouverParProduit($produit);
+
+        if (null !== $stock) {
+            $this->entityManager->remove($stock);
+            $this->entityManager->flush();
+        }
+    }
+
+    /**
      * RG-STK-11 : correction d'un mouvement erroné par contre-passation.
      * Le mouvement d'origine n'est ni modifié ni supprimé.
      */
