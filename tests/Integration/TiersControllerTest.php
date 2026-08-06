@@ -175,6 +175,57 @@ final class TiersControllerTest extends WebTestCase
     }
 
     /**
+     * RG-REF-07 de bout en bout, côté FOURNISSEUR cette fois : le test
+     * `testLAlerteDeSimilariteEstNonBloquanteDeBoutEnBout()` ci-dessus ne
+     * prouve le flux non bloquant en conditions HTTP réelles que pour un
+     * client. Le use case fournisseur a le même comportement
+     * (`CreerModifierFournisseurUseCaseTest`), mais jamais via une vraie
+     * soumission du formulaire `/tiers/fournisseurs/nouveau`. La colonne
+     * réelle est `Fournisseur.NomFourniseur` (faute d'orthographe figée,
+     * cf. CLAUDE.md), le champ de formulaire reste `nom`.
+     */
+    public function testLAlerteDeSimilariteEstNonBloquanteDeBoutEnBoutPourUnFournisseur(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('tiers-similarite-fournisseur', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+
+        $suffixe = substr(uniqid(), -8);
+        $nomExistant = 'Menuiserie Générale du Port '.$suffixe;
+
+        $crawlerCreation = $this->client->request('GET', '/tiers/fournisseurs/nouveau');
+        $formulaireInitial = $crawlerCreation->selectButton('Enregistrer')->form(['nom' => $nomExistant]);
+        $this->client->submit($formulaireInitial);
+        self::assertResponseRedirects('/tiers');
+
+        // Nom quasiment identique (un seul caractère de différence) : doit
+        // déclencher RG-REF-07 à la première soumission.
+        $nomSimilaire = 'Menuiserie Générale du Por '.$suffixe;
+
+        $crawlerNouveau = $this->client->request('GET', '/tiers/fournisseurs/nouveau');
+        $formulaireSimilaire = $crawlerNouveau->selectButton('Enregistrer')->form(['nom' => $nomSimilaire]);
+        $crawlerAlerte = $this->client->submit($formulaireSimilaire);
+
+        self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas une redirection.');
+        self::assertStringContainsString(
+            sprintf('Un tiers au nom similaire existe déjà : %s. Créer quand même ?', $nomExistant),
+            $crawlerAlerte->filter('body')->text(),
+            'Le message exact de la matrice des règles (RG-REF-07) doit apparaître, identique côté fournisseur.',
+        );
+
+        $ligneAvantConfirmation = $this->connection->fetchAssociative('SELECT IDFournisseur FROM Fournisseur WHERE NomFourniseur = ?', [$nomSimilaire]);
+        self::assertFalse($ligneAvantConfirmation, 'Rien ne doit être inséré tant que la similarité n\'est pas confirmée.');
+
+        $formulaireConfirmation = $crawlerAlerte->selectButton('Enregistrer')->form();
+        $formulaireConfirmation['confirmer_malgre_similarite']->tick();
+        $this->client->submit($formulaireConfirmation);
+
+        self::assertResponseRedirects('/tiers', 302, 'La seconde soumission, confirmée, doit enregistrer normalement.');
+
+        $ligneApresConfirmation = $this->connection->fetchAssociative('SELECT IDFournisseur FROM Fournisseur WHERE NomFourniseur = ?', [$nomSimilaire]);
+        self::assertNotFalse($ligneApresConfirmation, 'Le fournisseur doit avoir été inséré après confirmation malgré la similarité.');
+    }
+
+    /**
      * @param list<string> $roles
      */
     private function creerUtilisateurJetable(string $prefixe, array $roles): User
