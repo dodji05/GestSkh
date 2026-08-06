@@ -13,6 +13,7 @@ use App\Domain\Entity\User;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
 use App\Domain\Exception\SuppressionProduitImpossibleException;
+use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -46,17 +47,24 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class ProduitController extends AbstractController
 {
+    /**
+     * Tâche 8 (M2) : premier câblage réel de `PerimetreMagasinResolver`
+     * (M1) — jusqu'ici construit et testé, mais sans aucun consommateur.
+     * Le service reste pur (pas d'accès à `Security` : c'est ce contrôleur,
+     * pas le resolver, qui va chercher l'utilisateur courant via
+     * `$this->getUser()`, CLAUDE.md règle 3). Administrateur : tous les
+     * produits, aucun filtrage. Autre rôle : uniquement ceux du/des magasin(s)
+     * visibles (`ProduitRepository::listerVisiblesPar()`).
+     */
     #[Route('/produits', name: 'produit_liste', methods: ['GET'])]
-    public function liste(ProduitRepository $produitRepository): Response
+    public function liste(ProduitRepository $produitRepository, PerimetreMagasinResolver $perimetreMagasinResolver): Response
     {
-        // Décision du plan M2 (Tâche 2) : AUCUN filtrage par magasin ici —
-        // le cloisonnement (PerimetreMagasinResolver, M1) est câblé par une
-        // tâche dédiée (Tâche 8), pour éviter de le construire deux fois.
-        // Tous les produits sont visibles, quel que soit le rôle.
-        $produits = $produitRepository->createQueryBuilder('p')
-            ->orderBy('p.reference', 'ASC')
-            ->getQuery()
-            ->getResult();
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $produits = $produitRepository->listerVisiblesPar($perimetre);
 
         return $this->render('referentiel/produits/liste.html.twig', [
             'produits' => $produits,

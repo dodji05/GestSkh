@@ -170,6 +170,90 @@ final class ProduitControllerTest extends WebTestCase
     }
 
     /**
+     * Tâche 8 (M2) : premier test HTTP prouvant le câblage réel de
+     * `PerimetreMagasinResolver` sur `ProduitController::liste()` — jusqu'ici
+     * le resolver n'avait aucun consommateur. Deux produits créés dans deux
+     * magasins distincts (1 et 2, tous deux garantis existants — voir les
+     * autres suites du module M2) ; un magasinier RATTACHÉ AU MAGASIN 1 ne
+     * doit voir QUE le produit du magasin 1 sur `/produits`.
+     */
+    public function testUnMagasinierNeVoitQueLesProduitsDeSonMagasin(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('t8-cloison-owner', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+        $produitMagasin1 = $this->creerProduitViaFormulaireDansMagasin('t8-cloison-m1', '1');
+        $produitMagasin2 = $this->creerProduitViaFormulaireDansMagasin('t8-cloison-m2', '2');
+
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $magasinier = $this->creerUtilisateurJetable('t8-cloison-mag', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin1);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($magasinier);
+
+        $crawler = $this->client->request('GET', '/produits');
+        self::assertResponseIsSuccessful();
+
+        $texte = $crawler->text();
+        self::assertStringContainsString($produitMagasin1['Référence'], $texte, 'Le magasinier doit voir le produit de son propre magasin.');
+        self::assertStringNotContainsString($produitMagasin2['Référence'], $texte, 'Le magasinier ne doit JAMAIS voir un produit d\'un autre magasin (cloisonnement).');
+    }
+
+    /**
+     * Contrepartie : un administrateur voit les deux produits, quel que soit
+     * leur magasin — `PerimetreMagasin::$estAdministrateur` désactive tout
+     * filtrage (RG-MAG-01/02).
+     */
+    public function testUnAdministrateurVoitLesProduitsDeTousLesMagasins(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('t8-adm-owner', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+        $produitMagasin1 = $this->creerProduitViaFormulaireDansMagasin('t8-adm-m1', '1');
+        $produitMagasin2 = $this->creerProduitViaFormulaireDansMagasin('t8-adm-m2', '2');
+
+        $admin = $this->creerUtilisateurJetable('t8-adm', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $crawler = $this->client->request('GET', '/produits');
+        self::assertResponseIsSuccessful();
+
+        $texte = $crawler->text();
+        self::assertStringContainsString($produitMagasin1['Référence'], $texte, 'Un administrateur doit voir les produits du magasin 1.');
+        self::assertStringContainsString($produitMagasin2['Référence'], $texte, 'Un administrateur doit voir les produits du magasin 2.');
+    }
+
+    /**
+     * @return array{IDProduit: string, Référence: string}
+     */
+    private function creerProduitViaFormulaireDansMagasin(string $prefixe, string $idMagasin): array
+    {
+        $magasin = $this->entityManager->getRepository(Magasin::class)->find($idMagasin);
+        self::assertInstanceOf(Magasin::class, $magasin, sprintf('Précondition : le magasin %s doit exister.', $idMagasin));
+
+        $crawler = $this->client->request('GET', '/produits/nouveau');
+        $reference = sprintf('T8CTRL%s', substr(uniqid(), -8));
+
+        $formulaire = $crawler->selectButton('Enregistrer')->form([
+            'reference' => $reference,
+            'libelle' => sprintf('Produit %s', $prefixe),
+            'description' => 'Créé par ProduitControllerTest (Tâche 8)',
+            'id_magasin' => $magasin->getIdMagasin(),
+        ]);
+        $this->client->submit($formulaire);
+
+        $ligne = $this->connection->fetchAssociative(
+            'SELECT IDProduit, Référence FROM Produit WHERE Référence = ?',
+            [$reference],
+        );
+        self::assertNotFalse($ligne, 'Précondition : le produit jetable doit avoir été inséré.');
+
+        /** @var array{IDProduit: string, Référence: string} $ligne */
+        return $ligne;
+    }
+
+    /**
      * @return array{IDProduit: string, Référence: string}
      */
     private function creerProduitViaFormulaire(string $prefixe): array

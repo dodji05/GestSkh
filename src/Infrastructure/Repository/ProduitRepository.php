@@ -6,6 +6,7 @@ namespace App\Infrastructure\Repository;
 
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
+use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -14,6 +15,36 @@ class ProduitRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Produit::class);
+    }
+
+    /**
+     * UC-M2-01 (Tâche 8) : câblage réel du cloisonnement par magasin
+     * (`PerimetreMagasinResolver`, M1) sur le listing des produits —
+     * `ProduitController::liste()`. Administrateur : tous les produits, aucun
+     * filtrage. Non-administrateur : uniquement les produits des magasins
+     * visibles (`PerimetreMagasin::$idsMagasinsVisibles`) — une liste vide
+     * (utilisateur non-admin sans magasin assigné, état transitoire normal,
+     * cf. M1) donne intentionnellement AUCUN résultat plutôt qu'une erreur :
+     * `andWhere('p.magasin IN (:ids)')` avec un tableau vide produirait un
+     * DQL invalide, d'où le court-circuit explicite ci-dessous.
+     *
+     * @return list<Produit>
+     */
+    public function listerVisiblesPar(PerimetreMagasin $perimetre): array
+    {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('p')
+            ->orderBy('p.reference', 'ASC');
+
+        if (!$perimetre->estAdministrateur) {
+            $qb->andWhere('p.magasin IN (:idsMagasinsVisibles)')
+                ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
+        return $qb->getQuery()->getResult();
     }
 
     /**
