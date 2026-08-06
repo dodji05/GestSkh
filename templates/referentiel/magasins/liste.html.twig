@@ -1,0 +1,75 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Magasins et magasiniers{% endblock %}
+
+{% block body %}
+    <h1>Magasins et magasiniers</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <h2>Magasins</h2>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Nom</th>
+                <th>Actif</th>
+                <th>Magasinier rattaché</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for magasin in magasins %}
+                <tr>
+                    <td>{{ magasin.nomMagasin }}</td>
+                    <td>{{ magasin.estActive ? 'Oui' : 'Non' }}</td>
+                    <td>{{ magasin.magasinier ? magasin.magasinier.nom ~ ' ' ~ magasin.magasinier.prenom : '—' }}</td>
+                    <td>
+                        <a href="{{ path('magasin_modifier', { id: magasin.idMagasin }) }}">Modifier</a>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="4">Aucun magasin.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>Magasiniers</h2>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Nom</th>
+                <th>Prénom</th>
+                <th>Téléphone</th>
+                <th>Type</th>
+                <th>Actif</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for magasinier in magasiniers %}
+                <tr>
+                    <td>{{ magasinier.nom }}</td>
+                    <td>{{ magasinier.prenom }}</td>
+                    <td>{{ magasinier.telephone }}</td>
+                    <td>{{ magasinier.type }}</td>
+                    <td>{{ magasinier.estActive ? 'Oui' : 'Non' }}</td>
+                    <td>
+                        <a href="{{ path('magasinier_modifier', { id: magasinier.idMagasinier }) }}">Modifier</a>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">Aucun magasinier.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

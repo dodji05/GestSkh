@@ -1,0 +1,80 @@
+{% extends 'base.html.twig' %}
+
+{% set estMagasin = type == 'magasin' %}
+
+{% block title %}
+    Modifier {{ estMagasin ? 'un magasin' : 'un magasinier' }}
+{% endblock %}
+
+{% block body %}
+    <h1>Modifier le {{ estMagasin ? 'magasin' : 'magasinier' }}</h1>
+
+    <p><a href="{{ path('magasins_liste') }}">Retour à la liste</a></p>
+
+    {% for flashType, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ flashType == 'success' ? 'success' : (flashType == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    <form method="post">
+        {% if estMagasin %}
+            <label for="inputNomMagasin">Nom du magasin</label>
+            <input type="text" name="nom_magasin" id="inputNomMagasin" class="form-control" maxlength="50"
+                value="{{ commande ? commande.nomMagasin : magasin.nomMagasin }}" required>
+
+            <div class="form-check">
+                <input type="checkbox" name="est_active" id="inputEstActive" value="1" class="form-check-input"
+                    {{ (commande ? commande.estActive : magasin.estActive) ? 'checked' : '' }}>
+                <label for="inputEstActive" class="form-check-label">Actif</label>
+            </div>
+
+            <label for="inputIdMagasinier">Magasinier rattaché</label>
+            <select name="id_magasinier" id="inputIdMagasinier" class="form-control">
+                <option value="">— Aucun —</option>
+                {% set idMagasinierSelectionne = commande ? commande.idMagasinier : (magasin.magasinier ? magasin.magasinier.idMagasinier : null) %}
+                {% for magasinier in magasiniers %}
+                    <option value="{{ magasinier.idMagasinier }}" {{ idMagasinierSelectionne == magasinier.idMagasinier ? 'selected' : '' }}>
+                        {{ magasinier.nom }} {{ magasinier.prenom }}
+                    </option>
+                {% endfor %}
+            </select>
+        {% else %}
+            <label for="inputNom">Nom</label>
+            <input type="text" name="nom" id="inputNom" class="form-control" maxlength="200"
+                value="{{ commande ? commande.nom : magasinier.nom }}">
+
+            <label for="inputPrenom">Prénom</label>
+            <input type="text" name="prenom" id="inputPrenom" class="form-control" maxlength="200"
+                value="{{ commande ? commande.prenom : magasinier.prenom }}">
+
+            <label for="inputTelephone">Téléphone</label>
+            <input type="text" name="telephone" id="inputTelephone" class="form-control" maxlength="200"
+                value="{{ commande ? commande.telephone : magasinier.telephone }}">
+
+            <label for="inputType">Type</label>
+            <input type="text" name="type" id="inputType" class="form-control" maxlength="50"
+                value="{{ commande ? commande.type : magasinier.type }}">
+
+            <div class="form-check">
+                <input type="checkbox" name="est_active" id="inputEstActive" value="1" class="form-check-input"
+                    {{ (commande ? commande.estActive : magasinier.estActive) ? 'checked' : '' }}>
+                <label for="inputEstActive" class="form-check-label">Actif</label>
+            </div>
+        {% endif %}
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token(csrfTokenId) }}">
+
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+    </form>
+{% endblock %}
