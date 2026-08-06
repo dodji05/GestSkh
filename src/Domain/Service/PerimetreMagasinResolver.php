@@ -18,6 +18,19 @@ use App\Infrastructure\Repository\MagasinRepository;
  * sur getRoles() : la role_hierarchy ne s'applique qu'au isGranted() du Security,
  * pas à la lecture brute des rôles. Un compte admin porte de toute façon
  * ROLE_ADMIN explicitement, donc la vérification directe est correcte.
+ *
+ * ATTENTION (revue Tâche 8, M2) — cette détection n'est PAS structurellement
+ * équivalente à un `Permission::X` réservé à `['ROLE_ADMIN']` dans
+ * `PermissionVoter` : celui-ci vérifie l'appartenance après expansion par
+ * `role_hierarchy` (`RoleHierarchyInterface::getReachableRoleNames()`), alors
+ * qu'ici c'est une lecture BRUTE des rôles. Les deux coïncident aujourd'hui
+ * uniquement parce que `config/packages/security.yaml` ne fait jamais
+ * remonter un autre rôle VERS `ROLE_ADMIN` (la hiérarchie actuelle ne va que
+ * de `ROLE_ADMIN` vers ses enfants). Un futur module qui déduirait « cet
+ * écran n'a pas besoin de cloisonnement parce que seul un admin peut
+ * l'atteindre » à partir d'une permission admin-only DOIT vérifier cette
+ * hypothèse à nouveau si la hiérarchie de rôles change un jour dans ce sens
+ * — ne pas la considérer acquise par construction.
  */
 final class PerimetreMagasinResolver
 {
