@@ -55,47 +55,84 @@ final class CreerModifierFournisseurUseCase
      * @throws SimilariteDetecteeException RG-REF-07, à la création seulement,
      *                                      tant que `$commande->confirmerMalgreSimilarite`
      *                                      n'est pas positionné.
+     *
+     * Revue finale de branche M2 (finding Critical C-1) : transaction gérée
+     * MANUELLEMENT ici plutôt que via `EntityManagerInterface::wrapInTransaction()`
+     * — même patron que `CreerModifierClientUseCase::execute()`, par
+     * cohérence (cas latent de la même classe que C-1 sur
+     * `TiersController::formulaireFournisseur()`).
      */
     public function execute(
         ?Fournisseur $fournisseurExistant,
         CreerModifierTiersCommande $commande,
         string $utilisateur,
     ): CreerModifierTiersResultat {
-        return $this->entityManager->wrapInTransaction(
-            function () use ($fournisseurExistant, $commande, $utilisateur): CreerModifierTiersResultat {
-                $estCreation = null === $fournisseurExistant;
-                $fournisseur = $fournisseurExistant ?? new Fournisseur();
+        $connexion = $this->entityManager->getConnection();
+        $connexion->beginTransaction();
 
-                if ($estCreation) {
-                    $this->verifierSimilariteSaufConfirmation($commande);
-                }
+        try {
+            $estCreation = null === $fournisseurExistant;
+            $fournisseur = $fournisseurExistant ?? new Fournisseur();
 
-                $identifiantLegacy = IdentifiantLegacyTronque::pour(
-                    $utilisateur,
-                    self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
-                );
+            if ($estCreation) {
+                $this->verifierSimilariteSaufConfirmation($commande);
+            }
 
-                if ($estCreation) {
-                    $fournisseur->setSaisiPar($identifiantLegacy);
-                    $fournisseur->setSaisiLe(new \DateTimeImmutable());
-                } else {
-                    $fournisseur->setModifiePar($identifiantLegacy);
-                    $fournisseur->setModifieLe(new \DateTimeImmutable());
-                }
+            $identifiantLegacy = IdentifiantLegacyTronque::pour(
+                $utilisateur,
+                self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
+            );
 
-                $fournisseur->setNomFournisseur($commande->nom);
-                $fournisseur->setNumeroIfu($commande->numeroIfu);
-                $fournisseur->setTelephone($commande->telephone);
-                $fournisseur->setObservations($commande->observations);
+            $anciennesValeurs = null;
+            if (!$estCreation) {
+                // Revue finale de branche M2 (finding Important I-2) :
+                // capture AVANT toute mutation.
+                $anciennesValeurs = [
+                    'nomFournisseur' => $fournisseur->getNomFournisseur(),
+                    'numeroIfu' => $fournisseur->getNumeroIfu(),
+                    'telephone' => $fournisseur->getTelephone(),
+                    'observations' => $fournisseur->getObservations(),
+                ];
+            }
 
-                $this->entityManager->persist($fournisseur);
-                $this->entityManager->flush();
+            if ($estCreation) {
+                $fournisseur->setSaisiPar($identifiantLegacy);
+                $fournisseur->setSaisiLe(new \DateTimeImmutable());
+            } else {
+                $fournisseur->setModifiePar($identifiantLegacy);
+                $fournisseur->setModifieLe(new \DateTimeImmutable());
+            }
 
-                $this->journaliser($fournisseur, $estCreation, $utilisateur);
+            $fournisseur->setNomFournisseur($commande->nom);
+            $fournisseur->setNumeroIfu($commande->numeroIfu);
+            $fournisseur->setTelephone($commande->telephone);
+            $fournisseur->setObservations($commande->observations);
 
-                return new CreerModifierTiersResultat($fournisseur);
-            },
-        );
+            $this->entityManager->persist($fournisseur);
+            $this->entityManager->flush();
+
+            $this->journaliser($fournisseur, $estCreation, $utilisateur, $anciennesValeurs);
+
+            $connexion->commit();
+
+            return new CreerModifierTiersResultat($fournisseur);
+        } catch (SimilariteDetecteeException $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->clear();
+
+            throw $exception;
+        } catch (\Throwable $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->close();
+
+            throw $exception;
+        }
     }
 
     private function verifierSimilariteSaufConfirmation(CreerModifierTiersCommande $commande): void
@@ -114,7 +151,14 @@ final class CreerModifierFournisseurUseCase
         }
     }
 
-    private function journaliser(Fournisseur $fournisseur, bool $estCreation, string $utilisateur): void
+    /**
+     * @param array<string, mixed>|null $anciennesValeurs revue finale de
+     *                                                     branche M2 (I-2) :
+     *                                                     état AVANT
+     *                                                     mutation ; `null` à
+     *                                                     la création.
+     */
+    private function journaliser(Fournisseur $fournisseur, bool $estCreation, string $utilisateur, ?array $anciennesValeurs = null): void
     {
         $entree = $this->auditTrail->construire(
             action: $estCreation ? Action::CREATION : Action::MODIFICATION,
@@ -122,6 +166,7 @@ final class CreerModifierFournisseurUseCase
             application: self::APPLICATION,
             entite: 'Fournisseur',
             idEntite: $fournisseur->getIdFournisseur(),
+            anciennesValeurs: $anciennesValeurs,
             nouvellesValeurs: [
                 'nomFournisseur' => $fournisseur->getNomFournisseur(),
                 'numeroIfu' => $fournisseur->getNumeroIfu(),

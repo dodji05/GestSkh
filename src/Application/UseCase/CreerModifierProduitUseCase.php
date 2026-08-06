@@ -67,6 +67,21 @@ final class CreerModifierProduitUseCase
      *                                      métier, il n'y a donc pas lieu de
      *                                      le refaire ici).
      *
+     * Revue finale de branche M2 (finding Critical C-1) : transaction gérée
+     * MANUELLEMENT ici plutôt que via `EntityManagerInterface::wrapInTransaction()`
+     * — même patron et même justification que `TransfererProduitsUseCase::execute()`
+     * (relire son docblock pour le détail). `wrapInTransaction()` ferme
+     * systématiquement l'EntityManager (`close()` dans son `finally`) sur
+     * TOUTE exception, y compris `ReferenceInvalideException`/
+     * `MagasinObligatoireException` qui sont des refus métier ATTENDUS
+     * (RG-REF-01/RG-REF-03) : le contrôleur doit pouvoir réafficher le
+     * formulaire dans la MÊME requête après ce refus (il appelle
+     * `ListerMagasinsUseCase::execute()`, qui utilise l'EntityManager),
+     * ce qui provoquait un `EntityManagerClosed` (500) au lieu du 200 attendu.
+     * `entityManager->clear()` détache les entités gérées sans fermer
+     * l'EntityManager ; une erreur véritablement inattendue garde, elle, la
+     * fermeture complète (protection standard de Doctrine).
+     *
      * @throws ReferenceInvalideException   RG-REF-01, référence déjà utilisée
      *                                      par un AUTRE produit
      * @throws MagasinObligatoireException  RG-REF-03, magasin manquant ou
@@ -77,55 +92,87 @@ final class CreerModifierProduitUseCase
         CreerModifierProduitCommande $commande,
         string $utilisateur,
     ): CreerModifierProduitResultat {
-        return $this->entityManager->wrapInTransaction(
-            function () use ($produitExistant, $commande, $utilisateur): CreerModifierProduitResultat {
-                $estCreation = null === $produitExistant;
-                $produit = $produitExistant ?? new Produit();
+        $connexion = $this->entityManager->getConnection();
+        $connexion->beginTransaction();
 
-                $this->verifierReferenceUnique($commande->reference, $produit);
+        try {
+            $estCreation = null === $produitExistant;
+            $produit = $produitExistant ?? new Produit();
 
-                $identifiantLegacy = IdentifiantLegacyTronque::pour(
-                    $utilisateur,
-                    self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
-                );
+            $this->verifierReferenceUnique($commande->reference, $produit);
 
-                if ($estCreation) {
-                    $produit->setMagasin($this->resoudreMagasinObligatoire($commande->idMagasin));
-                    $produit->setSaisiPar($identifiantLegacy);
-                    $produit->setSaisiLe(new \DateTimeImmutable());
-                } else {
-                    // Décision #2 : le formulaire de modification n'expose
-                    // jamais le magasin — le champ n'est donc jamais touché
-                    // ici, quelle que soit la valeur (ignorée) de
-                    // $commande->idMagasin.
-                    $produit->setModifiePar($identifiantLegacy);
-                    $produit->setModifieLe(new \DateTimeImmutable());
-                }
+            $identifiantLegacy = IdentifiantLegacyTronque::pour(
+                $utilisateur,
+                self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
+            );
 
-                $produit->setReference($commande->reference);
+            $anciennesValeurs = null;
+            if (!$estCreation) {
+                // Revue finale de branche M2 (finding Important I-2) :
+                // capture AVANT toute mutation — sinon on capturerait déjà le
+                // nouvel état.
+                $anciennesValeurs = [
+                    'reference' => $produit->getReference(),
+                    'libelle' => $produit->getLibelle(),
+                    'description' => $produit->getDescription(),
+                    'codeBarreProduit' => $produit->getCodeBarreProduit(),
+                ];
+            }
 
-                $libelleTronque = $this->depasseLaLongueurMaximale($commande->libelle);
-                $produit->setLibelle($this->tronquerLibelleSiNecessaire($commande->libelle));
+            if ($estCreation) {
+                $produit->setMagasin($this->resoudreMagasinObligatoire($commande->idMagasin));
+                $produit->setSaisiPar($identifiantLegacy);
+                $produit->setSaisiLe(new \DateTimeImmutable());
+            } else {
+                // Décision #2 : le formulaire de modification n'expose
+                // jamais le magasin — le champ n'est donc jamais touché
+                // ici, quelle que soit la valeur (ignorée) de
+                // $commande->idMagasin.
+                $produit->setModifiePar($identifiantLegacy);
+                $produit->setModifieLe(new \DateTimeImmutable());
+            }
 
-                $produit->setDescription($commande->description);
+            $produit->setReference($commande->reference);
 
-                $this->attribuerCodeBarreSiNecessaire($produit);
+            $libelleTronque = $this->depasseLaLongueurMaximale($commande->libelle);
+            $produit->setLibelle($this->tronquerLibelleSiNecessaire($commande->libelle));
 
-                $this->entityManager->persist($produit);
-                $this->entityManager->flush();
+            $produit->setDescription($commande->description);
 
-                if ($estCreation) {
-                    // RG-REF-05 : la ligne Stock à zéro n'est créée QU'À LA
-                    // CRÉATION — jamais en modification (CLAUDE.md règle 4 :
-                    // GestionnaireStock, seul écrivain de Stock/MouvementStock).
-                    $this->gestionnaireStock->initialiserStock($produit);
-                }
+            $this->attribuerCodeBarreSiNecessaire($produit);
 
-                $this->journaliser($produit, $estCreation, $utilisateur);
+            $this->entityManager->persist($produit);
+            $this->entityManager->flush();
 
-                return new CreerModifierProduitResultat($produit, $libelleTronque);
-            },
-        );
+            if ($estCreation) {
+                // RG-REF-05 : la ligne Stock à zéro n'est créée QU'À LA
+                // CRÉATION — jamais en modification (CLAUDE.md règle 4 :
+                // GestionnaireStock, seul écrivain de Stock/MouvementStock).
+                $this->gestionnaireStock->initialiserStock($produit);
+            }
+
+            $this->journaliser($produit, $estCreation, $utilisateur, $anciennesValeurs);
+
+            $connexion->commit();
+
+            return new CreerModifierProduitResultat($produit, $libelleTronque);
+        } catch (ReferenceInvalideException|MagasinObligatoireException $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->clear();
+
+            throw $exception;
+        } catch (\Throwable $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->close();
+
+            throw $exception;
+        }
     }
 
     private function verifierReferenceUnique(string $reference, Produit $produit): void
@@ -183,8 +230,17 @@ final class CreerModifierProduitUseCase
      * Décision #2 : le magasin n'est journalisé qu'à la création — le
      * formulaire de modification ne l'expose jamais, le journaliser en
      * modification laisserait croire à un changement qui n'a pas eu lieu.
+     *
+     * @param array<string, mixed>|null $anciennesValeurs revue finale de
+     *                                                     branche M2 (I-2) :
+     *                                                     état AVANT
+     *                                                     mutation, capturé
+     *                                                     par l'appelant ;
+     *                                                     `null` à la
+     *                                                     création (pas
+     *                                                     d'« avant »).
      */
-    private function journaliser(Produit $produit, bool $estCreation, string $utilisateur): void
+    private function journaliser(Produit $produit, bool $estCreation, string $utilisateur, ?array $anciennesValeurs = null): void
     {
         $nouvellesValeurs = [
             'reference' => $produit->getReference(),
@@ -204,6 +260,7 @@ final class CreerModifierProduitUseCase
             entite: 'Produit',
             idEntite: $produit->getIdProduit(),
             idMagasin: $produit->getMagasin()?->getIdMagasin(),
+            anciennesValeurs: $anciennesValeurs,
             nouvellesValeurs: $nouvellesValeurs,
         );
 

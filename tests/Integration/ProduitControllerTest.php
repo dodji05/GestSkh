@@ -225,6 +225,100 @@ final class ProduitControllerTest extends WebTestCase
     }
 
     /**
+     * Revue finale de branche M2 (finding Critical C-1) : reproduction
+     * EXACTE du scénario du reviewer — POST `/produits/nouveau` avec une
+     * référence déjà existante devait planter en `EntityManagerClosed` (500,
+     * `wrapInTransaction()` ferme l'EntityManager sur toute exception, y
+     * compris ce refus métier ATTENDU) car le contrôleur, dans son catch,
+     * réutilise l'EntityManager (`$listerMagasins->execute()`) pour
+     * réafficher le formulaire. Avant le fix de
+     * `CreerModifierProduitUseCase::execute()` (transaction manuelle +
+     * `clear()`), ce test échouait avec un 500 ; après, il doit obtenir un
+     * 200 avec le message RG-REF-01 exact.
+     */
+    public function testUneReferenceDupliqueeReaffiche200AvecLeMessageAuLieuDeCrasher(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('c1-dup', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($utilisateur);
+
+        $produitExistant = $this->creerProduitViaFormulaire('c1-dup-existant');
+
+        $crawler = $this->client->request('GET', '/produits/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $formulaire = $crawler->selectButton('Enregistrer')->form([
+            'reference' => $produitExistant['Référence'],
+            'libelle' => 'Produit avec référence dupliquée',
+            'description' => null,
+            'id_magasin' => '1',
+        ]);
+        $this->client->submit($formulaire);
+
+        self::assertResponseIsSuccessful('C-1 : le formulaire doit être réaffiché avec un 200, pas un 500 EntityManagerClosed.');
+        self::assertStringContainsString(
+            'Cette référence existe déjà.',
+            (string) $this->client->getResponse()->getContent(),
+            'RG-REF-01 : message exact de la matrice des règles (CLAUDE.md règle 8).',
+        );
+    }
+
+    /**
+     * Revue finale de branche M2 (finding Important I-1) : `CREER_MODIFIER_PRODUIT`
+     * est réservée au secrétaire et à l'administrateur (`PermissionVoter`) —
+     * c'est donc un SECRÉTAIRE rattaché au magasin 1 (pas un magasinier, qui
+     * n'a de toute façon pas accès à ce formulaire, voir
+     * `testUnMagasinierEstRefuseSurLeFormulaireDeCreation`) qui accède
+     * directement (URL directe, sans passer par le listing filtré) au
+     * formulaire de modification d'un produit du magasin 2 — hors de son
+     * périmètre. Doit obtenir un 404 (pas un 403, ne révèle pas l'existence
+     * du produit), symétrique au traitement déjà en place pour un ID
+     * inexistant.
+     */
+    public function testUnSecretaireHorsPerimetreEstRefuseSurLeFormulaireDeModification(): void
+    {
+        $secretaireProprietaire = $this->creerUtilisateurJetable('i1-owner', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaireProprietaire);
+        $produitMagasin2 = $this->creerProduitViaFormulaireDansMagasin('i1-m2', '2');
+
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $secretaireCloisonne = $this->creerUtilisateurJetable('i1-sec', ['ROLE_SECRETAIRE']);
+        $secretaireCloisonne->setMagasin($magasin1);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($secretaireCloisonne);
+
+        $this->client->request('GET', sprintf('/produits/%s/modifier', $produitMagasin2['IDProduit']));
+
+        self::assertResponseStatusCodeSame(404, 'I-1 : un produit hors périmètre magasin doit être invisible (404), même par URL directe.');
+    }
+
+    /**
+     * Contrepartie : le même secrétaire cloisonné, sur un produit DE SON
+     * magasin, accède normalement au formulaire de modification.
+     */
+    public function testUnSecretaireDansSonPerimetreAccedeAuFormulaireDeModification(): void
+    {
+        $secretaireProprietaire = $this->creerUtilisateurJetable('i1-ok-owner', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaireProprietaire);
+        $produitMagasin1 = $this->creerProduitViaFormulaireDansMagasin('i1-ok-m1', '1');
+
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $secretaireCloisonne = $this->creerUtilisateurJetable('i1-ok-sec', ['ROLE_SECRETAIRE']);
+        $secretaireCloisonne->setMagasin($magasin1);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($secretaireCloisonne);
+
+        $this->client->request('GET', sprintf('/produits/%s/modifier', $produitMagasin1['IDProduit']));
+
+        self::assertResponseIsSuccessful('Un produit DANS le périmètre magasin doit rester accessible.');
+    }
+
+    /**
      * @return array{IDProduit: string, Référence: string}
      */
     private function creerProduitViaFormulaireDansMagasin(string $prefixe, string $idMagasin): array

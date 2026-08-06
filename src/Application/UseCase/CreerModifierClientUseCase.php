@@ -55,48 +55,90 @@ final class CreerModifierClientUseCase
      * @throws SimilariteDetecteeException RG-REF-07, à la création seulement,
      *                                      tant que `$commande->confirmerMalgreSimilarite`
      *                                      n'est pas positionné.
+     *
+     * Revue finale de branche M2 (finding Critical C-1) : transaction gérée
+     * MANUELLEMENT ici plutôt que via `EntityManagerInterface::wrapInTransaction()`
+     * — même patron que `CreerModifierProduitUseCase::execute()`/
+     * `TransfererProduitsUseCase::execute()` (par cohérence : `SimilariteDetecteeException`
+     * levée sous `wrapInTransaction()` était rattrapée par
+     * `TiersController::formulaireClient()` qui réaffiche le formulaire dans
+     * la même requête — cas latent de la même classe que C-1, non déclenché
+     * aujourd'hui uniquement parce qu'aucun autre appel EntityManager n'a
+     * lieu après le catch dans ce chemin précis).
      */
     public function execute(
         ?Client $clientExistant,
         CreerModifierTiersCommande $commande,
         string $utilisateur,
     ): CreerModifierTiersResultat {
-        return $this->entityManager->wrapInTransaction(
-            function () use ($clientExistant, $commande, $utilisateur): CreerModifierTiersResultat {
-                $estCreation = null === $clientExistant;
-                $client = $clientExistant ?? new Client();
+        $connexion = $this->entityManager->getConnection();
+        $connexion->beginTransaction();
 
-                if ($estCreation) {
-                    $this->verifierSimilariteSaufConfirmation($commande);
-                }
+        try {
+            $estCreation = null === $clientExistant;
+            $client = $clientExistant ?? new Client();
 
-                $identifiantLegacy = IdentifiantLegacyTronque::pour(
-                    $utilisateur,
-                    self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
-                );
+            if ($estCreation) {
+                $this->verifierSimilariteSaufConfirmation($commande);
+            }
 
-                if ($estCreation) {
-                    $client->setSaisiPar($identifiantLegacy);
-                    $client->setSaisiLe(new \DateTimeImmutable());
-                } else {
-                    $client->setModifiePar($identifiantLegacy);
-                    $client->setModifieLe(new \DateTimeImmutable());
-                }
+            $identifiantLegacy = IdentifiantLegacyTronque::pour(
+                $utilisateur,
+                self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
+            );
 
-                $client->setNom($commande->nom);
-                $client->setNumeroIfu($commande->numeroIfu);
-                $client->setTelephone($commande->telephone);
-                $client->setEmail($commande->email);
-                $client->setCodeClient($commande->codeClient);
+            $anciennesValeurs = null;
+            if (!$estCreation) {
+                // Revue finale de branche M2 (finding Important I-2) :
+                // capture AVANT toute mutation.
+                $anciennesValeurs = [
+                    'nom' => $client->getNom(),
+                    'numeroIfu' => $client->getNumeroIfu(),
+                    'telephone' => $client->getTelephone(),
+                    'email' => $client->getEmail(),
+                    'codeClient' => $client->getCodeClient(),
+                ];
+            }
 
-                $this->entityManager->persist($client);
-                $this->entityManager->flush();
+            if ($estCreation) {
+                $client->setSaisiPar($identifiantLegacy);
+                $client->setSaisiLe(new \DateTimeImmutable());
+            } else {
+                $client->setModifiePar($identifiantLegacy);
+                $client->setModifieLe(new \DateTimeImmutable());
+            }
 
-                $this->journaliser($client, $estCreation, $utilisateur);
+            $client->setNom($commande->nom);
+            $client->setNumeroIfu($commande->numeroIfu);
+            $client->setTelephone($commande->telephone);
+            $client->setEmail($commande->email);
+            $client->setCodeClient($commande->codeClient);
 
-                return new CreerModifierTiersResultat($client);
-            },
-        );
+            $this->entityManager->persist($client);
+            $this->entityManager->flush();
+
+            $this->journaliser($client, $estCreation, $utilisateur, $anciennesValeurs);
+
+            $connexion->commit();
+
+            return new CreerModifierTiersResultat($client);
+        } catch (SimilariteDetecteeException $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->clear();
+
+            throw $exception;
+        } catch (\Throwable $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->close();
+
+            throw $exception;
+        }
     }
 
     private function verifierSimilariteSaufConfirmation(CreerModifierTiersCommande $commande): void
@@ -115,7 +157,14 @@ final class CreerModifierClientUseCase
         }
     }
 
-    private function journaliser(Client $client, bool $estCreation, string $utilisateur): void
+    /**
+     * @param array<string, mixed>|null $anciennesValeurs revue finale de
+     *                                                     branche M2 (I-2) :
+     *                                                     état AVANT
+     *                                                     mutation ; `null` à
+     *                                                     la création.
+     */
+    private function journaliser(Client $client, bool $estCreation, string $utilisateur, ?array $anciennesValeurs = null): void
     {
         $entree = $this->auditTrail->construire(
             action: $estCreation ? Action::CREATION : Action::MODIFICATION,
@@ -123,6 +172,7 @@ final class CreerModifierClientUseCase
             application: self::APPLICATION,
             entite: 'Client',
             idEntite: $client->getIdClient(),
+            anciennesValeurs: $anciennesValeurs,
             nouvellesValeurs: [
                 'nom' => $client->getNom(),
                 'numeroIfu' => $client->getNumeroIfu(),

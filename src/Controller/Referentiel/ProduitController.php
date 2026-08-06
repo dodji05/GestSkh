@@ -79,6 +79,7 @@ final class ProduitController extends AbstractController
         CreerModifierProduitUseCase $useCase,
         ListerMagasinsUseCase $listerMagasins,
         ProduitRepository $produitRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
         ?string $id = null,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::CREER_MODIFIER_PRODUIT);
@@ -88,6 +89,22 @@ final class ProduitController extends AbstractController
             $produitExistant = $produitRepository->find($id);
 
             if (null === $produitExistant) {
+                throw $this->createNotFoundException(sprintf('Produit %s introuvable.', $id));
+            }
+
+            // Revue finale de branche M2 (finding Important I-1) :
+            // cloisonnement par magasin (CLAUDE.md § « Cloisonnement par
+            // magasin ») — un produit masqué du listing d'un magasinier/
+            // secrétaire ne doit pas rester accessible par URL directe.
+            // `createNotFoundException()` (pas un 403) : cohérent avec le
+            // traitement déjà en place pour un ID inexistant, ne révèle pas
+            // l'existence du produit à qui n'a pas le droit de le voir.
+            /** @var User $utilisateur */
+            $utilisateur = $this->getUser();
+            $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+            $idMagasinProduit = $produitExistant->getMagasin()?->getIdMagasin();
+
+            if (null === $idMagasinProduit || !$perimetre->peutVoirMagasin($idMagasinProduit)) {
                 throw $this->createNotFoundException(sprintf('Produit %s introuvable.', $id));
             }
         }
