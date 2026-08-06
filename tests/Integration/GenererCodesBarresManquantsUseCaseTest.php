@@ -134,6 +134,20 @@ final class GenererCodesBarresManquantsUseCaseTest extends KernelTestCase
         $nouvellesValeurs = json_decode((string) $derniere['NouvellesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
         self::assertNull($anciennesValeurs['codeBarreProduit']);
         self::assertSame($produit->getCodeBarreProduit(), $nouvellesValeurs['codeBarreProduit']);
+
+        // RG-REF-12 : la clé de contrôle n'est pas seulement au bon FORMAT
+        // (regex ci-dessus), elle doit être mathématiquement correcte.
+        // Recalcul INDÉPENDANT dans le test (implémentation propre de
+        // l'algorithme EAN-13, sans appeler GenerateurCodeBarreEan13::
+        // calculerCle() ni aucun autre code de production) — sinon ce test ne
+        // prouverait rien de plus que « le service est cohérent avec
+        // lui-même ».
+        $code = (string) $produit->getCodeBarreProduit();
+        self::assertSame(
+            (int) $code[12],
+            $this->calculerCleEan13Independamment(substr($code, 0, 12)),
+            'La clé de contrôle EAN-13 du code attribué doit être mathématiquement valide (RG-REF-12).',
+        );
     }
 
     /**
@@ -309,5 +323,26 @@ final class GenererCodesBarresManquantsUseCaseTest extends KernelTestCase
         }
 
         return null;
+    }
+
+    /**
+     * Implémentation INDÉPENDANTE (écrite pour ce test, jamais appelée par le
+     * code de production) de l'algorithme de clé de contrôle EAN-13 standard
+     * (norme GS1) : poids alternés 1/3 sur les 12 premiers chiffres (position
+     * 0 = poids 1), clé = (10 - somme mod 10) mod 10. Volontairement écrite
+     * différemment de `GenerateurCodeBarreEan13::calculerCle()` (boucle
+     * `for` sur l'index plutôt que `str_split()`/`foreach`) pour que la
+     * vérification ne soit pas un simple copier-coller du code de prod.
+     */
+    private function calculerCleEan13Independamment(string $corps12Chiffres): int
+    {
+        $somme = 0;
+
+        for ($position = 0; $position < 12; ++$position) {
+            $poids = 0 === $position % 2 ? 1 : 3;
+            $somme += ((int) $corps12Chiffres[$position]) * $poids;
+        }
+
+        return (10 - $somme % 10) % 10;
     }
 }
