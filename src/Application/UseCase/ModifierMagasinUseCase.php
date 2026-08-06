@@ -52,6 +52,17 @@ final class ModifierMagasinUseCase
                     $magasinier = $this->magasinierRepository->find($commande->idMagasinier);
                 }
 
+                // Revue finale de branche M2 (finding Important I-2) :
+                // capture AVANT toute mutation — sinon on capturerait déjà le
+                // nouvel état. `ModifierMagasinUseCase` n'a pas de chemin
+                // CREATION (décision #7 du plan M2) : l'« avant » existe
+                // toujours ici.
+                $anciennesValeurs = [
+                    'nomMagasin' => $magasin->getNomMagasin(),
+                    'estActive' => $magasin->isEstActive(),
+                    'idMagasinier' => $magasin->getMagasinier()?->getIdMagasinier(),
+                ];
+
                 $magasin->setNomMagasin($commande->nomMagasin);
                 $magasin->setEstActive($commande->estActive);
                 $magasin->setMagasinier($magasinier);
@@ -65,6 +76,7 @@ final class ModifierMagasinUseCase
                     application: self::APPLICATION,
                     entite: 'Magasin',
                     idEntite: $magasin->getIdMagasin(),
+                    anciennesValeurs: $anciennesValeurs,
                     nouvellesValeurs: [
                         'nomMagasin' => $magasin->getNomMagasin(),
                         'estActive' => $magasin->isEstActive(),

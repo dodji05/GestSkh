@@ -161,6 +161,45 @@ final class CreerModifierFournisseurUseCaseTest extends KernelTestCase
         self::assertNotNull($resultat->tiers->getIdFournisseur());
     }
 
+    /**
+     * Revue finale de branche M2 (finding Important I-2) : l'entrée d'audit
+     * de la modification doit porter `AnciennesValeurs` (état AVANT
+     * mutation), pas seulement `NouvellesValeurs`.
+     */
+    public function testUneModificationAuditeLesAnciennesValeurs(): void
+    {
+        $fournisseur = $this->creerFournisseurJetable();
+        $nomOrigine = $fournisseur->getNomFournisseur();
+        $observationsOrigine = $fournisseur->getObservations();
+
+        $commande = new CreerModifierTiersCommande(
+            idTiers: $fournisseur->getIdFournisseur(),
+            nom: $nomOrigine,
+            numeroIfu: $fournisseur->getNumeroIfu(),
+            telephone: $fournisseur->getTelephone(),
+            email: null,
+            codeClient: null,
+            observations: 'Observation I-2 après modification',
+        );
+
+        $this->useCase->execute($fournisseur, $commande, 'testeur.uc-m2-03-fournisseur-i2');
+
+        $lignesAudit = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
+            ['Fournisseur', $fournisseur->getIdFournisseur()],
+        );
+        self::assertCount(2, $lignesAudit, 'CREATION (via creerFournisseurJetable) puis MODIFICATION.');
+        self::assertSame('MODIFICATION', $lignesAudit[1]['Action']);
+
+        self::assertNotNull($lignesAudit[1]['AnciennesValeurs'], 'I-2 : AnciennesValeurs ne doit pas être vide en MODIFICATION.');
+        $anciennesValeurs = json_decode((string) $lignesAudit[1]['AnciennesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($nomOrigine, $anciennesValeurs['nomFournisseur']);
+        self::assertSame($observationsOrigine, $anciennesValeurs['observations']);
+
+        $nouvellesValeurs = json_decode((string) $lignesAudit[1]['NouvellesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('Observation I-2 après modification', $nouvellesValeurs['observations']);
+    }
+
     private function nomJetable(): string
     {
         return sprintf('Fournisseur jetable UC-M2-03 %s %02d', substr(uniqid(), -8), $this->compteur++);

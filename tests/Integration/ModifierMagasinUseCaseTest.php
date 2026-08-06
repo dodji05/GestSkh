@@ -86,6 +86,45 @@ final class ModifierMagasinUseCaseTest extends KernelTestCase
         self::assertSame('SYMFONY', $lignesAudit[0]['Application'], 'CLAUDE.md règle 7 : signé SYMFONY.');
     }
 
+    /**
+     * Revue finale de branche M2 (finding Important I-2) : l'entrée d'audit
+     * (toujours MODIFICATION ici — pas de chemin CREATION, décision #7) doit
+     * porter `AnciennesValeurs` (état AVANT mutation), pas seulement
+     * `NouvellesValeurs`.
+     */
+    public function testUneModificationAuditeLesAnciennesValeurs(): void
+    {
+        $magasin = $this->magasinRepository->find('1');
+        self::assertNotNull($magasin, 'Précondition : le magasin 1 doit exister en base.');
+
+        $nomOrigine = $magasin->getNomMagasin();
+        $activeOrigine = $magasin->isEstActive();
+
+        $commande = new ModifierMagasinCommande(
+            idMagasin: '1',
+            nomMagasin: 'Magasin 1 - nom I-2 '.substr(uniqid(), -8),
+            estActive: !$activeOrigine,
+            idMagasinier: null,
+        );
+
+        $this->useCase->execute($magasin, $commande, 'testeur.uc-m2-04-magasin-i2');
+
+        $lignesAudit = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
+            ['Magasin', '1'],
+        );
+        self::assertSame('MODIFICATION', $lignesAudit[array_key_last($lignesAudit)]['Action']);
+
+        $derniere = $lignesAudit[array_key_last($lignesAudit)];
+        self::assertNotNull($derniere['AnciennesValeurs'], 'I-2 : AnciennesValeurs ne doit pas être vide en MODIFICATION.');
+        $anciennesValeurs = json_decode((string) $derniere['AnciennesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($nomOrigine, $anciennesValeurs['nomMagasin']);
+        self::assertSame($activeOrigine, (bool) $anciennesValeurs['estActive']);
+
+        $nouvellesValeurs = json_decode((string) $derniere['NouvellesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($commande->nomMagasin, $nouvellesValeurs['nomMagasin']);
+    }
+
     public function testUnDetachementDuMagasinierMetLeRattachementANull(): void
     {
         $magasin = $this->magasinRepository->find('2');

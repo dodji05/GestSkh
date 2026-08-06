@@ -190,6 +190,45 @@ final class CreerModifierClientUseCaseTest extends KernelTestCase
         self::assertSame('0102030405', $resultat->tiers->getTelephone());
     }
 
+    /**
+     * Revue finale de branche M2 (finding Important I-2) : l'entrée d'audit
+     * de la modification doit porter `AnciennesValeurs` (état AVANT
+     * mutation), pas seulement `NouvellesValeurs`.
+     */
+    public function testUneModificationAuditeLesAnciennesValeurs(): void
+    {
+        $client = $this->creerClientJetable();
+        $nomOrigine = $client->getNom();
+        $telephoneOrigine = $client->getTelephone();
+
+        $commande = new CreerModifierTiersCommande(
+            idTiers: $client->getIdClient(),
+            nom: $nomOrigine,
+            numeroIfu: $client->getNumeroIfu(),
+            telephone: '0999999999',
+            email: $client->getEmail(),
+            codeClient: $client->getCodeClient(),
+            observations: null,
+        );
+
+        $this->useCase->execute($client, $commande, 'testeur.uc-m2-03-client-i2');
+
+        $lignesAudit = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
+            ['Client', $client->getIdClient()],
+        );
+        self::assertCount(2, $lignesAudit, 'CREATION (via creerClientJetable) puis MODIFICATION.');
+        self::assertSame('MODIFICATION', $lignesAudit[1]['Action']);
+
+        self::assertNotNull($lignesAudit[1]['AnciennesValeurs'], 'I-2 : AnciennesValeurs ne doit pas être vide en MODIFICATION.');
+        $anciennesValeurs = json_decode((string) $lignesAudit[1]['AnciennesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($nomOrigine, $anciennesValeurs['nom']);
+        self::assertSame($telephoneOrigine, $anciennesValeurs['telephone']);
+
+        $nouvellesValeurs = json_decode((string) $lignesAudit[1]['NouvellesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('0999999999', $nouvellesValeurs['telephone']);
+    }
+
     private function nomJetable(): string
     {
         return sprintf('Client jetable UC-M2-03 %s %02d', substr(uniqid(), -8), $this->compteur++);

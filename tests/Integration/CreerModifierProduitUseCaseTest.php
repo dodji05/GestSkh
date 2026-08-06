@@ -377,6 +377,51 @@ final class CreerModifierProduitUseCaseTest extends KernelTestCase
         );
     }
 
+    /**
+     * Revue finale de branche M2 (finding Important I-2) :
+     * `docs/Lot1/04_Specification_MouvementStock_Audit_Inventaire.md` exige
+     * `AnciennesValeurs` + `NouvellesValeurs` pour toute action MODIFICATION.
+     * L'entrée d'audit de la modification doit porter l'état AVANT mutation
+     * (référence/libellé/description/code-barre d'origine), distinct du
+     * nouvel état.
+     */
+    public function testUneModificationAuditeLesAnciennesValeurs(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $referenceOrigine = $produit->getReference();
+        $libelleOrigine = $produit->getLibelle();
+        $descriptionOrigine = $produit->getDescription();
+        $codeBarreOrigine = $produit->getCodeBarreProduit();
+
+        $commande = new CreerModifierProduitCommande(
+            idProduit: $produit->getIdProduit(),
+            reference: $referenceOrigine,
+            libelle: 'Libellé après modification I-2',
+            description: 'Description après modification I-2',
+            idMagasin: null,
+        );
+
+        $this->useCase->execute($produit, $commande, 'testeur.uc-m2-01-i2');
+
+        $lignesAudit = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? ORDER BY IDAudit ASC',
+            ['Produit', $produit->getIdProduit()],
+        );
+        self::assertCount(2, $lignesAudit, 'CREATION (via creerProduitJetable) puis MODIFICATION.');
+        self::assertSame('MODIFICATION', $lignesAudit[1]['Action']);
+
+        self::assertNotNull($lignesAudit[1]['AnciennesValeurs'], 'I-2 : AnciennesValeurs ne doit pas être vide en MODIFICATION.');
+        $anciennesValeurs = json_decode((string) $lignesAudit[1]['AnciennesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($referenceOrigine, $anciennesValeurs['reference']);
+        self::assertSame($libelleOrigine, $anciennesValeurs['libelle']);
+        self::assertSame($descriptionOrigine, $anciennesValeurs['description']);
+        self::assertSame($codeBarreOrigine, $anciennesValeurs['codeBarreProduit']);
+
+        $nouvellesValeurs = json_decode((string) $lignesAudit[1]['NouvellesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('Libellé après modification I-2', $nouvellesValeurs['libelle']);
+        self::assertSame('Description après modification I-2', $nouvellesValeurs['description']);
+    }
+
     private function referenceJetable(): string
     {
         return sprintf('T2%s%02d', substr(uniqid(), -12), $this->compteurReferences++);
