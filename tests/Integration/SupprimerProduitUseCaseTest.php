@@ -36,10 +36,13 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * chaque test s'exécute dans une transaction DBAL ouverte par setUp() et
  * annulée par tearDown().
  *
- * Vérification exhaustive (les cinq tables une à une, cas de concurrence) hors
- * périmètre : Tâche 9. Ce test couvre le cas nominal et un seul représentant
- * du blocage RG-REF-06 (via MouvementStock, le plus simple à amorcer sans
- * dépendre d'en-têtes de documents).
+ * Couverture des cinq tables de RG-REF-06 (Tâche 9, revue de tâche 3 :
+ * seul MouvementStock était initialement prouvé bloquant individuellement) :
+ * chacune des cinq — LigneCde, LigneBL, LigneEntreStock, LigneInventaire,
+ * MouvementStock — a son propre test l'isolant (les quatre autres comptages
+ * à zéro), plus un test de comptage CUMULÉ sur plusieurs tables à la fois.
+ * Cas de concurrence sur la génération de code-barre : hors périmètre de ce
+ * fichier (Tâche 5/10, `AttributeurCodeBarreUnique`).
  */
 final class SupprimerProduitUseCaseTest extends KernelTestCase
 {
