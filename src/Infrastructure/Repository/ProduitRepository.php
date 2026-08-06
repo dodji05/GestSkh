@@ -95,6 +95,24 @@ class ProduitRepository extends ServiceEntityRepository
     }
 
     /**
+     * UC-M3-01 (Tâche 2, pas celle-ci) : produits du magasin choisi dans le
+     * formulaire de saisie d'entrée de stock — peuple le sélecteur de
+     * produits restreint à ce magasin. Pendant de `trouverLibellesParMagasin`
+     * mais retourne les ENTITÉS complètes, pas seulement les libellés.
+     *
+     * @return list<Produit>
+     */
+    public function trouverParMagasin(Magasin $magasin): array
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.magasin = :magasin')
+            ->setParameter('magasin', $magasin)
+            ->orderBy('p.reference', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * RG-REF-01 : unicité de la référence sur l'ensemble de la base — la
      * comparaison se fait sur la valeur exacte, l'appelant décide si le
      * résultat trouvé est le produit qu'il modifie déjà (auquel cas ce n'est

@@ -218,6 +218,10 @@ final class PermissionVoterTest extends TestCase
         yield 'MODIFIER_ANNULER_ENTREE_STOCK × Secrétaire (—)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_SECRETAIRE'], false];
         yield 'MODIFIER_ANNULER_ENTREE_STOCK × Admin (●)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_ADMIN'], true];
 
+        yield 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS × Magasinier (●)' => [Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS, ['ROLE_MAGASINIER'], true];
+        yield 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS × Secrétaire (●)' => [Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS, ['ROLE_SECRETAIRE'], true];
+        yield 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS × Admin (●)' => [Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS, ['ROLE_ADMIN'], true];
+
         // Ventes.
         yield 'CREER_COMMANDE × Magasinier (—)' => [Permission::CREER_COMMANDE, ['ROLE_MAGASINIER'], false];
         yield 'CREER_COMMANDE × Secrétaire (●)' => [Permission::CREER_COMMANDE, ['ROLE_SECRETAIRE'], true];

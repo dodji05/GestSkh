@@ -52,4 +52,14 @@ enum Permission: string
      * pré-existante).
      */
     case GENERER_CODES_BARRES = 'GENERER_CODES_BARRES';
+
+    /**
+     * UC-M3-03 : consultation de l'historique des approvisionnements — aucun
+     * cas existant ne convient (`SAISIR_ENTREE_STOCK` et
+     * `MODIFIER_ANNULER_ENTREE_STOCK` sont réservées magasinier/admin, alors
+     * que la consultation est ouverte aux trois rôles, docs/Lot3/10_Securite.md
+     * §2, ligne « Consulter l'historique »). Même patron que
+     * `TRANSFERER_PRODUIT`/`GENERER_CODES_BARRES` ci-dessus.
+     */
+    case CONSULTER_HISTORIQUE_APPROVISIONNEMENTS = 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS';
 }

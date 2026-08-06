@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\LigneEntreStock;
 use App\Domain\Entity\Produit;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -28,5 +29,22 @@ class LigneEntreStockRepository extends ServiceEntityRepository
             ->setParameter('produit', $produit)
             ->getQuery()
             ->getSingleScalarResult();
+    }
+
+    /**
+     * Lignes d'une entrée de stock donnée — nécessaire à la Tâche 3 pour
+     * supprimer les lignes avant l'en-tête (contrainte FK réelle `NO ACTION`
+     * sur `LigneEntreStock.IDEntréeStock`, aucun `ON DELETE CASCADE` à
+     * disposition ici contrairement à LigneCde/LigneBL).
+     *
+     * @return list<LigneEntreStock>
+     */
+    public function trouverParEntree(EntreeStock $entreeStock): array
+    {
+        return $this->createQueryBuilder('l')
+            ->andWhere('l.entreeStock = :entreeStock')
+            ->setParameter('entreeStock', $entreeStock)
+            ->getQuery()
+            ->getResult();
     }
 }

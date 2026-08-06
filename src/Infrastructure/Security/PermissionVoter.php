@@ -77,6 +77,10 @@ final class PermissionVoter extends Voter
         Permission::CREER_SAISIR_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::VALIDER_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::ANNULER_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
+
+        // Tout rôle authentifié (docs/Lot3/10_Securite.md §2, ligne
+        // « Consulter l'historique ») — magasinier, secrétaire ou admin.
+        Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS->value => ['ROLE_MAGASINIER', 'ROLE_SECRETAIRE', 'ROLE_ADMIN'],
     ];
 
     public function __construct(
