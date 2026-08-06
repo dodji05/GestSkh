@@ -1,0 +1,81 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Clients et fournisseurs{% endblock %}
+
+{% block body %}
+    <h1>Clients et fournisseurs</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <h2>Clients</h2>
+
+    <p><a class="btn btn-primary" href="{{ path('tiers_client_nouveau') }}">Nouveau client</a></p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Nom</th>
+                <th>IFU</th>
+                <th>Téléphone</th>
+                <th>Email</th>
+                <th>Code client</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for client in clients %}
+                <tr>
+                    <td>{{ client.nom }}</td>
+                    <td>{{ client.numeroIfu }}</td>
+                    <td>{{ client.telephone }}</td>
+                    <td>{{ client.email }}</td>
+                    <td>{{ client.codeClient }}</td>
+                    <td>
+                        <a href="{{ path('tiers_client_modifier', { id: client.idClient }) }}">Modifier</a>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">Aucun client.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>Fournisseurs</h2>
+
+    <p><a class="btn btn-primary" href="{{ path('tiers_fournisseur_nouveau') }}">Nouveau fournisseur</a></p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Nom</th>
+                <th>IFU</th>
+                <th>Téléphone</th>
+                <th>Observations</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fournisseur in fournisseurs %}
+                <tr>
+                    <td>{{ fournisseur.nomFournisseur }}</td>
+                    <td>{{ fournisseur.numeroIfu }}</td>
+                    <td>{{ fournisseur.telephone }}</td>
+                    <td>{{ fournisseur.observations }}</td>
+                    <td>
+                        <a href="{{ path('tiers_fournisseur_modifier', { id: fournisseur.idFournisseur }) }}">Modifier</a>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucun fournisseur.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
