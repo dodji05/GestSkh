@@ -231,6 +231,43 @@ final class CreerModifierProduitUseCaseTest extends KernelTestCase
     }
 
     /**
+     * Décision #2 : même si une commande de modification porte malgré tout
+     * un `idMagasin` différent de celui du produit (le formulaire réel ne
+     * l'expose jamais, mais rien ne garantit qu'un appelant futur du use
+     * case respecte cette convention), le magasin du produit ne doit
+     * JAMAIS changer en modification — seule la création lit `idMagasin`.
+     * Complète `testUneModificationNominaleNAuditePasLeMagasinEtNeReinitialisePasLeStock`,
+     * qui n'exerçait le cas qu'avec `idMagasin: null` et ne pouvait donc pas
+     * prouver qu'une valeur non nulle serait, elle aussi, ignorée.
+     */
+    public function testModifierUnProduitAvecUnIdMagasinDifferentNeChangePasSonMagasin(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $magasinOrigine = $produit->getMagasin()?->getIdMagasin();
+        self::assertSame($this->magasin1->getIdMagasin(), $magasinOrigine);
+
+        $commande = new CreerModifierProduitCommande(
+            idProduit: $produit->getIdProduit(),
+            reference: $produit->getReference(),
+            libelle: 'Libellé modifié, magasin usurpé',
+            description: null,
+            idMagasin: $this->magasin2->getIdMagasin(),
+        );
+
+        $resultat = $this->useCase->execute($produit, $commande, 'testeur.uc-m2-01');
+
+        self::assertSame(
+            $magasinOrigine,
+            $resultat->produit->getMagasin()?->getIdMagasin(),
+            'Décision #2 : le magasin ne doit jamais changer via le formulaire de modification, même si idMagasin est renseigné.',
+        );
+
+        $ligneProduit = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertNotFalse($ligneProduit);
+        self::assertSame($magasinOrigine, (string) $ligneProduit['IDMagasin']);
+    }
+
+    /**
      * RG-REF-02 : un libellé de plus de 40 caractères est TRONQUÉ (pas
      * refusé) — `libelleTronque` du résultat le signale, et la valeur
      * persistée est effectivement coupée à 40 caractères exactement.
