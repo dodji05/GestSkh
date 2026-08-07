@@ -1,0 +1,222 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration;
+
+use App\Application\Command\CreerCommandeCommande;
+use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneCommandeCommande;
+use App\Application\UseCase\CreerCommandeUseCase;
+use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Domain\Entity\Client;
+use App\Domain\Entity\Commande;
+use App\Domain\Entity\Magasin;
+use App\Domain\Entity\Produit;
+use App\Domain\Entity\User;
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+
+/**
+ * UC-M4-01, étape 4 (Tâche 3 du sous-lot ① du module M4) — test HTTP réel de
+ * `CommandeController::listerLivrables()` et `BonLivraisonController::preparer()`.
+ *
+ * Complémentaire de `PreparerBonLivraisonUseCaseTest` (Intégration, use case
+ * appelé directement) : celui-ci ne peut pas prouver les permissions
+ * réelles (`PermissionVoter`) ni le cloisonnement par accès direct (404 hors
+ * périmètre) — même complémentarité que `CommandeControllerTest` vis-à-vis
+ * de `CreerCommandeUseCaseTest`.
+ *
+ * ISOLATION — même patron : `disableReboot()`, transaction DBAL en setUp(),
+ * rollback en tearDown().
+ */
+final class BonLivraisonControllerTest extends WebTestCase
+{
+    private const MOT_DE_PASSE = 'Provisoire-2026-Xk!';
+
+    private KernelBrowser $client;
+
+    private EntityManagerInterface $entityManager;
+
+    private Connection $connection;
+
+    private UserPasswordHasherInterface $passwordHasher;
+
+    private CreerModifierProduitUseCase $creerProduitUseCase;
+
+    private CreerCommandeUseCase $creerCommandeUseCase;
+
+    private Magasin $magasin1;
+
+    private Magasin $magasin2;
+
+    private int $compteur = 0;
+
+    protected function setUp(): void
+    {
+        $this->client = static::createClient();
+        $this->client->disableReboot();
+
+        $this->entityManager = self::getContainer()->get('doctrine')->getManager();
+        $this->connection = $this->entityManager->getConnection();
+        $this->passwordHasher = self::getContainer()->get(UserPasswordHasherInterface::class);
+        $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
+        $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
+
+        $this->connection->beginTransaction();
+
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+        $this->magasin1 = $magasin1;
+        $this->magasin2 = $magasin2;
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->connection->isTransactionActive()) {
+            $this->connection->rollBack();
+        }
+
+        parent::tearDown();
+    }
+
+    /**
+     * Permission `Permission::VALIDER_BL` (magasinier + secrétaire + admin) :
+     * un rôle qui n'a AUCUN des trois (client anonyme rejeté avant même
+     * cette vérification, donc testé via un rôle authentifié mais dépourvu
+     * de la permission) — pas de rôle « sans droits » dans la matrice
+     * actuelle, donc ce test prouve plutôt le succès pour un magasinier
+     * (rôle titulaire) et laisse la preuve du refus au test d'accès anonyme.
+     */
+    public function testUnUtilisateurNonAuthentifieEstRefuseSurLeListing(): void
+    {
+        $this->client->request('GET', '/commandes/livrables');
+
+        self::assertResponseRedirects();
+    }
+
+    /**
+     * Un magasinier (titulaire de `VALIDER_BL`) voit le listing des
+     * commandes non soldées de SON magasin.
+     */
+    public function testUnMagasinierVoitLesCommandesNonSoldeesDeSonMagasin(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-listing', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $commande = $this->creerCommandeJetable($produit, 9, 'BC-LISTING-'.substr(uniqid(), -8));
+
+        $crawler = $this->client->request('GET', '/commandes/livrables');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString(
+            (string) $commande->getNumeroBonCommande(),
+            $crawler->filter('table')->text(),
+        );
+    }
+
+    /**
+     * Cloisonnement (accès direct par ID) : un magasinier du magasin 1 ne
+     * peut pas ouvrir la préparation d'un BL pour une commande du magasin
+     * 2 — `createNotFoundException()` (404), pas un 403.
+     */
+    public function testUneCommandeHorsPerimetreDonne404SurLaPreparation(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-hors-perimetre', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+        $commandeMagasin2 = $this->creerCommandeJetable($produitMagasin2, 5, 'BC-HORS-PERIMETRE-'.substr(uniqid(), -8));
+
+        $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commandeMagasin2->getIdCommande()));
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    /**
+     * Cas nominal : un magasinier du magasin 1 ouvre la préparation d'un BL
+     * pour une commande de son propre magasin — la ligne calculée
+     * (restant à livrer) apparaît, rien n'est écrit.
+     */
+    public function testLaPreparationAfficheLeRestantALivrerPourUneCommandeDuMemeMagasin(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-preparation', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $commande = $this->creerCommandeJetable($produit, 15, 'BC-PREPARATION-'.substr(uniqid(), -8));
+
+        $crawler = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('15', $crawler->filter('table')->text());
+
+        $bonsLivraison = $this->connection->fetchAllAssociative(
+            'SELECT IDBonLivraison FROM BonLivraison WHERE IDCommande = ?',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(0, $bonsLivraison, 'T10 : la préparation ne doit rien écrire.');
+    }
+
+    private function creerProduitJetable(Magasin $magasin): Produit
+    {
+        $commande = new CreerModifierProduitCommande(
+            idProduit: null,
+            reference: sprintf('T4BLC%s%02d', substr(uniqid(), -8), $this->compteur++),
+            libelle: 'Produit HTTP T10 (Tâche 3)',
+            description: null,
+            idMagasin: $magasin->getIdMagasin(),
+        );
+
+        return $this->creerProduitUseCase->execute(null, $commande, 'testeur.uc-m4-01-t3')->produit;
+    }
+
+    private function creerCommandeJetable(Produit $produit, int $quantite, string $numeroBonCommande): Commande
+    {
+        $client = new Client();
+        $client->setNom('Client HTTP T10 '.substr(uniqid(), -8));
+        $this->entityManager->persist($client);
+        $this->entityManager->flush();
+
+        $commande = new CreerCommandeCommande(
+            idClient: $client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-02-01'),
+            numeroBonCommande: $numeroBonCommande,
+            lignes: [new LigneCommandeCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->creerCommandeUseCase->execute($commande, 'testeur.uc-m4-01-t3')->commande;
+    }
+
+    /**
+     * @param list<string> $roles
+     */
+    private function creerUtilisateurJetable(string $prefixe, array $roles): User
+    {
+        $utilisateur = new User();
+        $utilisateur->setEmail(sprintf('t4bl.%s.%s@t.test', $prefixe, substr(uniqid(), -8)));
+        $utilisateur->setRoles($roles);
+        $utilisateur->setPassword($this->passwordHasher->hashPassword($utilisateur, self::MOT_DE_PASSE));
+        $utilisateur->setFirstConnexion(false);
+
+        $this->entityManager->persist($utilisateur);
+        $this->entityManager->flush();
+
+        self::assertNotNull($utilisateur->getId(), 'Précondition : l\'utilisateur jetable doit avoir été réellement persisté.');
+
+        return $utilisateur;
+    }
+}

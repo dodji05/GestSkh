@@ -13,6 +13,7 @@ use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
+use App\Domain\Service\EtatCommandeCalculateur;
 use App\Domain\Service\PerimetreMagasin;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\ClientRepository;
@@ -27,6 +28,11 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * UC-M4-01, étapes 1-3 — création d'un bon de commande (Cas 1, `ALC`).
+ * Porte aussi `listerLivrables()` (étape 4, T10 — Tâche 3) : listing des
+ * commandes non soldées, lecture seule, ajouté ici plutôt que dans un
+ * contrôleur séparé pour rester à côté de `Commande` (même entité), à la
+ * différence de la préparation/validation du BL elle-même
+ * (`BonLivraisonController`, nouvelle entité).
  * Aucune logique métier ici (CLAUDE.md règle 3) : extraction des champs de
  * la requête, contrôle d'accès et rendu sont tout ce que ce contrôleur fait.
  * Les règles RG-VTE (client/lignes obligatoires, quantité, cohérence
@@ -159,6 +165,40 @@ final class CommandeController extends AbstractController
             'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
             'produits' => $this->produitsSelectionnables($request, $perimetre, $produitRepository),
             'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+        ]);
+    }
+
+    /**
+     * UC-M4-01, étape 4 (T10, LECTURE SEULE) — listing des commandes non
+     * soldées visibles par l'utilisateur, point d'entrée vers la
+     * préparation d'un BL (`BonLivraisonController::preparer()`).
+     *
+     * Permission `Permission::VALIDER_BL` (magasinier + secrétaire + admin) :
+     * celui qui peut valider un BL doit pouvoir voir quelles commandes en
+     * attendent un — pas `CREER_COMMANDE` (secrétaire + admin uniquement,
+     * exclurait à tort le magasinier de ce listing alors que c'est
+     * précisément lui qui livre).
+     *
+     * Cloisonnement déjà appliqué par
+     * `EtatCommandeCalculateur::commandesNonSoldeesVisiblesPar()` →
+     * `CommandeRepository::listerNonSolderesVisiblesPar()` (Tâche 1) : rien
+     * à filtrer ici, même patron que `ProduitController::liste()`.
+     */
+    #[Route('/commandes/livrables', name: 'commande_livrables', methods: ['GET'])]
+    public function listerLivrables(
+        EtatCommandeCalculateur $etatCommandeCalculateur,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::VALIDER_BL);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $commandes = $etatCommandeCalculateur->commandesNonSoldeesVisiblesPar($perimetre);
+
+        return $this->render('vente/commandes/liste.html.twig', [
+            'commandes' => $commandes,
         ]);
     }
 

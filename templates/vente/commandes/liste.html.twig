@@ -1,0 +1,42 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Commandes à livrer{% endblock %}
+
+{% block body %}
+    <h1>Commandes à livrer</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° de bon de commande</th>
+                <th>Date</th>
+                <th>Client</th>
+                <th>Magasin</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for commande in commandes %}
+                <tr>
+                    <td>{{ commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                    <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
+                    <td>
+                        <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}">Préparer le BL</a>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucune commande à livrer.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

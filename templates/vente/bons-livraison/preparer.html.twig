@@ -1,0 +1,50 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Préparer le bon de livraison{% endblock %}
+
+{% block body %}
+    <h1>Préparer le bon de livraison</h1>
+
+    <p>
+        Commande n° {{ resultat.commande.numeroBonCommande ?? '—' }}
+        du {{ resultat.commande.dateCommande ? resultat.commande.dateCommande|date('d/m/Y') : '—' }}
+        {% if resultat.commande.client %} — {{ resultat.commande.client.nom }}{% endif %}
+    </p>
+
+    {% if resultat.estVide %}
+        <div class="alert alert-info">Cette commande n'a plus rien à livrer.</div>
+    {% else %}
+        {#
+            Prévisualisation en LECTURE SEULE (T10, Tâche 3) : ce gabarit
+            n'affiche que le calcul de PreparerBonLivraisonUseCase, aucun
+            formulaire de soumission ici — la Tâche 4 (validation, écriture
+            du BL) porte le mandat de fusionner préparation + validation
+            dans un seul écran si elle le juge cohérent (voir le rapport de
+            Tâche 3, décision documentée pour la Tâche 4).
+        #}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Référence</th>
+                    <th>Libellé</th>
+                    <th>Quantité commandée</th>
+                    <th>Déjà livrée</th>
+                    <th>Restant à livrer</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ligne in resultat.lignes %}
+                    <tr>
+                        <td>{{ ligne.reference }}</td>
+                        <td>{{ ligne.libelle }}</td>
+                        <td>{{ ligne.quantiteCommandee }}</td>
+                        <td>{{ ligne.quantiteDejaLivree }}</td>
+                        <td>{{ ligne.restantALivrer }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
+    <p><a href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
+{% endblock %}
