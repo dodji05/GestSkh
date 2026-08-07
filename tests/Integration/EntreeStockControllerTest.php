@@ -358,6 +358,219 @@ final class EntreeStockControllerTest extends WebTestCase
         self::assertStringContainsString('id_magasin='.$magasin1->getIdMagasin(), (string) $lien->attr('href'));
     }
 
+    /**
+     * UC-M3-03 (Tâche 7) : filtre par fournisseur — même patron que
+     * `TransfertProduitControllerTest::testHistoriqueFiltreParMagasin` (M2).
+     * Seul le filtre `ref_livraison` était testé jusqu'ici (Tâche 4) ; le
+     * brief demande explicitement fournisseur/magasin/période.
+     */
+    public function testHistoriqueFiltreParFournisseurAfficheLEntreeCorrespondante(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $admin = $this->creerUtilisateurJetable('t7-histo-fourn', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produit = $this->creerProduitJetable($magasin1);
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        $crawler = $this->client->request('GET', '/entrees-stock', ['id_fournisseur' => $entree->getFournisseur()?->getIdFournisseur()]);
+        self::assertResponseIsSuccessful();
+
+        self::assertStringContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+            'L\'entrée filtrée par fournisseur doit apparaître dans le tableau d\'historique.',
+        );
+    }
+
+    /**
+     * UC-M3-03 (Tâche 7) : filtre par magasin.
+     */
+    public function testHistoriqueFiltreParMagasinAfficheLEntreeCorrespondante(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $admin = $this->creerUtilisateurJetable('t7-histo-magasin', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produit = $this->creerProduitJetable($magasin1);
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        // Filtré par le magasin de l'entrée : elle apparaît.
+        $crawler = $this->client->request('GET', '/entrees-stock', ['id_magasin' => $magasin1->getIdMagasin()]);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+        );
+
+        // Filtré par un AUTRE magasin : elle n'apparaît plus.
+        $crawler = $this->client->request('GET', '/entrees-stock', ['id_magasin' => $magasin2->getIdMagasin()]);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+            'Un filtre sur un autre magasin doit exclure l\'entrée.',
+        );
+    }
+
+    /**
+     * UC-M3-03 (Tâche 7) : filtre par période — même patron que
+     * `TransfertProduitControllerTest::testHistoriqueFiltreParPeriodeExclutUnTransfertAnterieur`
+     * (M2) : une date de début postérieure à la date d'appro exclut l'entrée.
+     */
+    public function testHistoriqueFiltreParPeriodeExclutUneEntreeAnterieure(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $admin = $this->creerUtilisateurJetable('t7-histo-periode', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produit = $this->creerProduitJetable($magasin1);
+        // creerEntreeStockJetable() saisit avec dateAppro = 2026-02-01.
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        // date_debut avant la date d'appro : l'entrée apparaît.
+        $crawler = $this->client->request('GET', '/entrees-stock', ['date_debut' => '2026-01-01']);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+        );
+
+        // date_debut après la date d'appro : l'entrée est exclue.
+        $crawler = $this->client->request('GET', '/entrees-stock', ['date_debut' => '2026-03-01']);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+            'Un filtre "depuis le 2026-03-01" doit exclure une entrée saisie le 2026-02-01.',
+        );
+
+        // date_fin avant la date d'appro : l'entrée est exclue également.
+        $crawler = $this->client->request('GET', '/entrees-stock', ['date_fin' => '2026-01-15']);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+            'Un filtre "jusqu\'au 2026-01-15" doit exclure une entrée saisie le 2026-02-01.',
+        );
+    }
+
+    /**
+     * Permissions M1 (docs/Lot3/10_Securite.md §2) — Tâche 7 : la matrice
+     * réserve `SAISIR_ENTREE_STOCK` à magasinier/admin (`PermissionVoter`) ;
+     * un secrétaire authentifié doit être refusé (403) sur le formulaire de
+     * saisie, comme `ProduitControllerTest::testUnMagasinierEstRefuseSurLeFormulaireDeCreation`
+     * le fait pour `CREER_MODIFIER_PRODUIT`.
+     */
+    public function testUnSecretaireEstRefuseSurLeFormulaireDeSaisie(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('t7-403-saisie', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+
+        $this->client->request('GET', '/entrees-stock/nouveau');
+
+        self::assertResponseStatusCodeSame(403, 'SAISIR_ENTREE_STOCK est réservée à magasinier/admin.');
+    }
+
+    /**
+     * Permissions M1 — Tâche 7 : `MODIFIER_ANNULER_ENTREE_STOCK` est elle
+     * aussi réservée à magasinier/admin — un secrétaire (qui A accès à
+     * `CONSULTER_HISTORIQUE_APPROVISIONNEMENTS` et donc à `afficher()`, cf.
+     * docblock de cette action) doit être refusé sur `modifier()` (GET) et
+     * `annuler()` (POST), pas seulement redirigé.
+     */
+    public function testUnSecretaireEstRefuseSurModifierEtAnnulerUneEntree(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $produit = $this->creerProduitJetable($magasin1);
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        $secretaire = $this->creerUtilisateurJetable('t7-403-modif', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+
+        $this->client->request('GET', '/entrees-stock/'.$entree->getIdEntreeStock().'/modifier');
+        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée à un secrétaire (GET modifier).');
+
+        $this->client->request(
+            'POST',
+            '/entrees-stock/'.$entree->getIdEntreeStock().'/annuler',
+            ['_csrf_token' => 'peu-importe'],
+        );
+        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée à un secrétaire (POST annuler).');
+    }
+
+    /**
+     * Permissions M1 — Tâche 7 : `CONSULTER_HISTORIQUE_APPROVISIONNEMENTS`
+     * autorise à la fois magasinier et secrétaire (`PermissionVoter`). Le
+     * magasinier était déjà prouvé indirectement (Tâche 4,
+     * `testHistoriqueAvecFiltreRefLivraisonAfficheLEntreeCorrespondante`) ;
+     * ce test couvre explicitement les DEUX rôles sur le même écran, dans le
+     * même test, pour que l'intention de la matrice soit lisible d'un coup
+     * d'œil.
+     */
+    public function testUnMagasinierEtUnSecretaireAccedentTousDeuxALHistorique(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-histo-ok-mag', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($magasinier);
+        $this->client->request('GET', '/entrees-stock');
+        self::assertResponseIsSuccessful('Un magasinier doit avoir accès à CONSULTER_HISTORIQUE_APPROVISIONNEMENTS.');
+
+        $secretaire = $this->creerUtilisateurJetable('t7-histo-ok-sec', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
+        $this->client->request('GET', '/entrees-stock');
+        self::assertResponseIsSuccessful('Une secrétaire doit avoir accès à CONSULTER_HISTORIQUE_APPROVISIONNEMENTS.');
+    }
+
+    /**
+     * Cloisonnement (décision #8) — Tâche 7 : preuve en conditions HTTP
+     * réelles que l'écran d'historique (pas seulement l'accès direct par ID,
+     * déjà couvert Tâche 4) n'affiche jamais les entrées d'un autre magasin
+     * à un magasinier, même sans filtre explicite.
+     */
+    public function testUnMagasinierNeVoitQueLesEntreesDeSonMagasinDansLHistorique(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $produitMagasin1 = $this->creerProduitJetable($magasin1);
+        $entreeMagasin1 = $this->creerEntreeStockJetable($magasin1, $produitMagasin1);
+
+        $produitMagasin2 = $this->creerProduitJetable($magasin2);
+        $entreeMagasin2 = $this->creerEntreeStockJetable($magasin2, $produitMagasin2);
+
+        $magasinierMagasin1 = $this->creerUtilisateurJetable('t7-histo-cloison', ['ROLE_MAGASINIER']);
+        $magasinierMagasin1->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin1);
+
+        $crawler = $this->client->request('GET', '/entrees-stock');
+        self::assertResponseIsSuccessful();
+
+        $texteTableau = $crawler->filter('table')->last()->text();
+        self::assertStringContainsString(
+            (string) $entreeMagasin1->getRefLivraison(),
+            $texteTableau,
+            'L\'entrée du propre magasin du magasinier doit apparaître.',
+        );
+        self::assertStringNotContainsString(
+            (string) $entreeMagasin2->getRefLivraison(),
+            $texteTableau,
+            'Cloisonnement (décision #8) : une entrée d\'un autre magasin ne doit jamais apparaître dans l\'historique.',
+        );
+    }
+
     private function creerEntreeStockJetable(Magasin $magasin, Produit $produit): EntreeStock
     {
         $fournisseur = new Fournisseur();
