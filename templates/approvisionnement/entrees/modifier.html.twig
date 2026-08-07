@@ -1,0 +1,73 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Modifier l'entrée de stock {{ entreeStock.refLivraison }}{% endblock %}
+
+{% block body %}
+    <h1>Modifier l'entrée de stock {{ entreeStock.refLivraison }}</h1>
+
+    <p>Magasin : <strong>{{ magasin ? magasin.nomMagasin : entreeStock.idMagasin }}</strong> (non modifiable — CLAUDE.md, le magasin d'un mouvement vient toujours du produit).</p>
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    <p>
+        Cette modification annule intégralement l'entrée actuelle (restockage inverse) puis en recrée une nouvelle
+        avec les valeurs ci-dessous, dans une seule opération. Voir le récapitulatif :
+        <a href="{{ path('entree_stock_afficher', { id: entreeStock.idEntreeStock }) }}">retour au récapitulatif</a>.
+    </p>
+
+    <form method="post">
+        <label for="selectFournisseur">Fournisseur</label>
+        <select name="id_fournisseur" id="selectFournisseur" class="form-control" required>
+            <option value="">— Sélectionner —</option>
+            {% for fournisseur in fournisseurs %}
+                {% set idFournisseurSelectionne = commande ? commande.idFournisseur : (entreeStock.fournisseur ? entreeStock.fournisseur.idFournisseur : null) %}
+                <option value="{{ fournisseur.idFournisseur }}" {{ idFournisseurSelectionne == fournisseur.idFournisseur ? 'selected' : '' }}>{{ fournisseur.nomFournisseur }}</option>
+            {% endfor %}
+        </select>
+
+        <label for="inputRefLivraison">Référence de livraison</label>
+        <input type="text" name="ref_livraison" id="inputRefLivraison" class="form-control" maxlength="50" value="{{ commande ? commande.refLivraison : entreeStock.refLivraison }}" required>
+
+        <label for="inputDateAppro">Date d'approvisionnement</label>
+        <input type="date" name="date_appro" id="inputDateAppro" class="form-control" value="{{ commande and commande.dateAppro ? commande.dateAppro|date('Y-m-d') : (entreeStock.dateAppro ? entreeStock.dateAppro|date('Y-m-d') : '') }}" required>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th>Quantité</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for i in 0..(nombreLignes - 1) %}
+                    {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
+                    <tr>
+                        <td>
+                            <select name="lignes[{{ i }}][id_produit]" class="form-control">
+                                <option value="">—</option>
+                                {% for produit in produits %}
+                                    <option value="{{ produit.idProduit }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-modifier-' ~ entreeStock.idEntreeStock) }}">
+
+        <button class="btn btn-primary" type="submit">Enregistrer les modifications</button>
+    </form>
+{% endblock %}

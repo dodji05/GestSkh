@@ -1,0 +1,60 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Entrée de stock {{ entreeStock.refLivraison }}{% endblock %}
+
+{% block body %}
+    <h1>Entrée de stock {{ entreeStock.refLivraison }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <table class="table">
+        <tbody>
+            <tr>
+                <th>Référence de livraison</th>
+                <td>{{ entreeStock.refLivraison }}</td>
+            </tr>
+            <tr>
+                <th>Fournisseur</th>
+                <td>{{ entreeStock.fournisseur ? entreeStock.fournisseur.nomFournisseur : '—' }}</td>
+            </tr>
+            <tr>
+                <th>Magasin</th>
+                <td>{{ magasin ? magasin.nomMagasin : entreeStock.idMagasin }}</td>
+            </tr>
+            <tr>
+                <th>Date d'approvisionnement</th>
+                <td>{{ entreeStock.dateAppro ? entreeStock.dateAppro|date('Y-m-d') : '—' }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Quantité</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignes %}
+                <tr>
+                    <td>{{ ligne.reference }}</td>
+                    <td>{{ ligne.libelle }}</td>
+                    <td>{{ ligne.quantite }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <a href="{{ path('entree_stock_modifier', { id: entreeStock.idEntreeStock }) }}" class="btn btn-primary">Modifier</a>
+
+    <form method="post" action="{{ path('entree_stock_annuler', { id: entreeStock.idEntreeStock }) }}" onsubmit="return confirm('Confirmer l\'annulation de cette entrée de stock ? Le stock sera restocké en sens inverse, et l\'entrée définitivement supprimée.');">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-annuler-' ~ entreeStock.idEntreeStock) }}">
+        <button type="submit" class="btn btn-danger">Annuler cette entrée</button>
+    </form>
+{% endblock %}
