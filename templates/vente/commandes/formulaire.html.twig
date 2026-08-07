@@ -49,6 +49,15 @@
             {% endfor %}
         </select>
 
+        {# SFD UC-M4-01, étape 1 : « Sélection du client, date, n° de bon de
+           commande (celui du client) » — date et numéro sont des SAISIES,
+           pas des valeurs auto-générées (contrairement aux Cas 2/3). #}
+        <label for="inputDateCommande">Date de la commande</label>
+        <input type="date" name="date_commande" id="inputDateCommande" class="form-control" value="{{ commande and commande.dateCommande ? commande.dateCommande|date('Y-m-d') : '' }}" required>
+
+        <label for="inputNumeroBonCommande">N° de bon de commande (celui du client)</label>
+        <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control" maxlength="50" value="{{ commande ? commande.numeroBonCommande : '' }}" required>
+
         <table class="table">
             <thead>
                 <tr>

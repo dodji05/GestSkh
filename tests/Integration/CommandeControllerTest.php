@@ -118,6 +118,8 @@ final class CommandeControllerTest extends WebTestCase
         $this->client->request('POST', '/commandes/nouveau', [
             'id_client' => $client->getIdClient(),
             'commun' => '0',
+            'date_commande' => '2026-01-20',
+            'numero_bon_commande' => 'BC-CLIENT-PERIMETRE',
             'lignes' => [
                 0 => ['id_produit' => $produitMagasin2->getIdProduit(), 'quantite' => '5'],
             ],
@@ -162,6 +164,8 @@ final class CommandeControllerTest extends WebTestCase
         $this->client->request('POST', '/commandes/nouveau', [
             'id_client' => $client->getIdClient(),
             'commun' => '0',
+            'date_commande' => '2026-01-20',
+            'numero_bon_commande' => 'BC-CLIENT-HTTP-NOMINAL',
             'lignes' => [
                 0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '7'],
             ],
@@ -177,9 +181,56 @@ final class CommandeControllerTest extends WebTestCase
         self::assertNotFalse($commande, 'La commande doit avoir été insérée.');
         self::assertSame('ALC', $commande['type']);
         self::assertSame($this->magasin1->getIdMagasin(), (string) $commande['IDMagasin']);
+        // Correctif (revue Tâche 2, finding Important) : la date et le
+        // numéro SOUMIS via le formulaire HTTP doivent être ceux persistés.
+        self::assertSame('2026-01-20', substr((string) $commande['DateCommande'], 0, 10));
+        self::assertSame('BC-CLIENT-HTTP-NOMINAL', $commande['NuméroBonCommande']);
 
         $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('0', (string) $stock, 'Une commande ne doit jamais faire bouger le stock.');
+    }
+
+    /**
+     * Correctif (revue Tâche 2, finding Important) : `dateCommande`/
+     * `numeroBonCommande` portent `Assert\NotBlank` — un POST sans ces deux
+     * champs réaffiche le formulaire avec les messages dédiés, rien n'est
+     * écrit.
+     */
+    public function testUneSoumissionSansDateNiNumeroDeBonDeCommandeEstRefusee(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('secretaire-sans-date', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $crawler = $this->client->request('GET', '/commandes/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $crawler = $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '',
+            'numero_bon_commande' => '',
+            'lignes' => [
+                0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '7'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas de redirection.');
+        self::assertStringContainsString('Veuillez indiquer la date de la commande.', $crawler->filter('.alert-danger')->text());
+        self::assertStringContainsString('Veuillez saisir le numéro de bon de commande.', $crawler->filter('.alert-danger')->text());
+
+        $commandes = $this->connection->fetchAllAssociative(
+            'SELECT IDCommande FROM Commande WHERE IDClient = ?',
+            [$client->getIdClient()],
+        );
+        self::assertCount(0, $commandes, 'Rien ne doit avoir été écrit.');
     }
 
     private function creerClientJetable(): Client

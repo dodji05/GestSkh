@@ -22,6 +22,8 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Validator\ConstraintViolationListInterface;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * UC-M4-01, étapes 1-3 — création d'un bon de commande (Cas 1, `ALC`).
@@ -71,6 +73,7 @@ final class CommandeController extends AbstractController
     #[Route('/commandes/nouveau', name: 'commande_nouveau', methods: ['GET', 'POST'])]
     public function nouveau(
         Request $request,
+        ValidatorInterface $validator,
         CreerCommandeUseCase $useCase,
         ClientRepository $clientRepository,
         ProduitRepository $produitRepository,
@@ -117,26 +120,36 @@ final class CommandeController extends AbstractController
                 idClient: $this->valeurOuNull($request, 'id_client'),
                 idMagasin: null,
                 commun: $commun,
+                dateCommande: $this->dateOuNull($request, 'date_commande'),
+                numeroBonCommande: $this->valeurOuNull($request, 'numero_bon_commande'),
                 lignes: $lignes,
             );
 
-            // RG-VTE-01 (lignes vides) est levée par le use case — pas de
-            // contrainte `Assert` dédiée sur le DTO (même décision que
-            // `SaisirEntreeStockCommande`), le message exact vient donc
+            // `dateCommande`/`numeroBonCommande` portent `Assert\NotBlank`
+            // (revue du finding Important de Tâche 2, round de fix) : le
+            // validateur Symfony les vérifie ICI, avant tout appel au use
+            // case — même patron que `EntreeStockController::formulaire()`.
+            // RG-VTE-01 (lignes vides) reste, elle, levée par le use case :
+            // pas de contrainte `Assert` dédiée sur le DTO (même décision
+            // que `SaisirEntreeStockCommande`), le message exact vient donc
             // toujours de `LigneRequiseException::pourCommande()`.
-            try {
-                $useCase->execute($commande, $utilisateur->getUserIdentifier());
+            $erreurs = $this->extraireMessages($validator->validate($commande));
 
-                $this->addFlash('success', 'Bon de commande enregistré.');
+            if ([] === $erreurs) {
+                try {
+                    $useCase->execute($commande, $utilisateur->getUserIdentifier());
 
-                return $this->redirectToRoute('commande_nouveau');
-            } catch (
-                ClientObligatoireException|
-                LigneRequiseException|
-                QuantiteInvalideException|
-                ProduitMagasinIncompatibleException $exception
-            ) {
-                $erreurs = [$exception->getMessage()];
+                    $this->addFlash('success', 'Bon de commande enregistré.');
+
+                    return $this->redirectToRoute('commande_nouveau');
+                } catch (
+                    ClientObligatoireException|
+                    LigneRequiseException|
+                    QuantiteInvalideException|
+                    ProduitMagasinIncompatibleException $exception
+                ) {
+                    $erreurs = [$exception->getMessage()];
+                }
             }
         }
 
@@ -202,5 +215,37 @@ final class CommandeController extends AbstractController
         $valeur = $request->request->get($champ);
 
         return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+
+    /**
+     * Même patron que `EntreeStockController::dateOuNull()` (M3) : un
+     * `<input type="date">` vide ou mal formé donne `null`, à charge de
+     * `Assert\NotBlank` (sur `CreerCommandeCommande::$dateCommande`) de
+     * produire le refus — pas une erreur 500 sur un format inattendu.
+     */
+    private function dateOuNull(Request $request, string $champ): ?\DateTimeImmutable
+    {
+        $valeur = $this->valeurOuNull($request, $champ);
+
+        if (null === $valeur) {
+            return null;
+        }
+
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $valeur);
+
+        return false !== $date ? $date : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function extraireMessages(ConstraintViolationListInterface $violations): array
+    {
+        $messages = [];
+        foreach ($violations as $violation) {
+            $messages[] = (string) $violation->getMessage();
+        }
+
+        return $messages;
     }
 }

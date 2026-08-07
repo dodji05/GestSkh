@@ -99,6 +99,8 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
             idClient: $this->client->getIdClient(),
             idMagasin: null,
             commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
             lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '25')],
         );
 
@@ -140,6 +142,44 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
     }
 
     /**
+     * Correctif (revue Tâche 2, finding Important) : SFD UC-M4-01, étape 1
+     * — la date et le numéro de bon de commande sont des SAISIES de
+     * l'utilisateur (celui du client), pas des valeurs auto-générées par le
+     * système. Ce test prouve que ce sont bien les valeurs SOUMISES qui
+     * sont persistées — une date délibérément éloignée d'aujourd'hui (pour
+     * ne laisser aucune ambiguïté avec `new \DateTimeImmutable()`, la date
+     * système), et un numéro fixe et vérifiable.
+     */
+    public function testLaDateEtLeNumeroDeBonDeCommandeSoumisSontPersistesTelsQuels(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $numeroBonCommande = 'BC-CLIENT-'.substr(uniqid(), -10);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2020-03-02'),
+            numeroBonCommande: $numeroBonCommande,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '2')],
+        );
+
+        $resultat = $this->useCase->execute($commande, 'testeur.uc-m4-01');
+
+        self::assertSame('2020-03-02', $resultat->commande->getDateCommande()?->format('Y-m-d'), 'La date persistée doit être celle SOUMISE, pas la date système.');
+        self::assertSame($numeroBonCommande, $resultat->commande->getNumeroBonCommande(), 'Le numéro persisté doit être celui SOUMIS.');
+
+        $ligneEnBase = $this->connection->fetchAssociative(
+            'SELECT DateCommande, `NuméroBonCommande` FROM Commande WHERE IDCommande = ?',
+            [$resultat->commande->getIdCommande()],
+        );
+        self::assertNotFalse($ligneEnBase);
+        self::assertSame('2020-03-02', substr((string) $ligneEnBase['DateCommande'], 0, 10), 'DateCommande en base doit être la date soumise, pas aujourd\'hui.');
+        self::assertSame($numeroBonCommande, $ligneEnBase['NuméroBonCommande']);
+        self::assertNotSame((new \DateTimeImmutable())->format('Y-m-d'), $ligneEnBase['DateCommande'], 'Ne doit pas être la date système du jour de l\'exécution du test.');
+    }
+
+    /**
      * RG-VTE-01 : client manquant, message exact, aucune écriture.
      */
     public function testUneCreationSansClientEstRefusee(): void
@@ -150,6 +190,8 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
             idClient: null,
             idMagasin: null,
             commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
             lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '5')],
         );
 
@@ -175,6 +217,8 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
             idClient: $this->client->getIdClient(),
             idMagasin: null,
             commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
             lignes: [],
         );
 
@@ -204,6 +248,8 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
             idClient: $this->client->getIdClient(),
             idMagasin: null,
             commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
             lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '0')],
         );
 
@@ -235,6 +281,8 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
             idClient: $this->client->getIdClient(),
             idMagasin: null,
             commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
             lignes: [
                 new LigneCommandeCommande(idProduit: $produitMagasin1->getIdProduit(), quantite: '3'),
                 new LigneCommandeCommande(idProduit: $produitMagasin2->getIdProduit(), quantite: '4'),
@@ -271,6 +319,8 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
             idClient: $this->client->getIdClient(),
             idMagasin: null,
             commun: true,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
             lignes: [
                 new LigneCommandeCommande(idProduit: $produitMagasin1->getIdProduit(), quantite: '3'),
                 new LigneCommandeCommande(idProduit: $produitMagasin2->getIdProduit(), quantite: '4'),

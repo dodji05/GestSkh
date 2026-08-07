@@ -189,7 +189,18 @@ final class CreerCommandeUseCase
         $commandeEntite->setClient($client);
         $commandeEntite->setIdMagasin($magasin->getIdMagasin());
         $commandeEntite->setCommun($commun);
-        $commandeEntite->setDateCommande($maintenant);
+        // Correctif (revue Tâche 2, finding Important) : `DateCommande` est
+        // une SAISIE de l'étape 1 du SFD (« Sélection du client, date, n° de
+        // bon de commande »), pas la date système — à la différence de
+        // `SaisiLe`/`ModifiéLe` ci-dessous, qui restent, eux, calculés au
+        // moment de l'écriture. `Assert\NotBlank` sur
+        // `CreerCommandeCommande::$dateCommande` garantit qu'elle n'est
+        // jamais `null` à ce stade.
+        $commandeEntite->setDateCommande($commande->dateCommande);
+        // Même correctif : le numéro RÉEL du bon de commande fourni par le
+        // client (pas le numéro provisoire auto-généré des Cas 2/3,
+        // RG-VTE-06/07, hors périmètre de ce sous-lot `ALC`).
+        $commandeEntite->setNumeroBonCommande($commande->numeroBonCommande);
         $commandeEntite->setSaisiPar($identifiantLegacy);
         $commandeEntite->setSaisiLe($maintenant);
         // `ModifiéPar` est NOT NULL (Commande.php) : aucune modification n'a
@@ -301,12 +312,18 @@ final class CreerCommandeUseCase
             application: self::APPLICATION,
             entite: 'Commande',
             idEntite: $commandeEntite->getIdCommande(),
-            numDocument: $commandeEntite->getIdCommande(),
+            // Correctif (revue Tâche 2) : `NuméroBonCommande` (numéro RÉEL
+            // fourni par le client) est désormais toujours renseigné à la
+            // création — même patron que `EntreeStock.RefLivraison` comme
+            // `numDocument`, plus parlant que l'IDCommande technique.
+            numDocument: $commandeEntite->getNumeroBonCommande(),
             idMagasin: $commandeEntite->getIdMagasin(),
             nouvellesValeurs: [
                 'idClient' => $commandeEntite->getClient()?->getIdClient(),
                 'type' => $commandeEntite->getType(),
                 'commun' => $commandeEntite->isCommun(),
+                'dateCommande' => $commandeEntite->getDateCommande()?->format('Y-m-d'),
+                'numeroBonCommande' => $commandeEntite->getNumeroBonCommande(),
                 'lignes' => $lignesAudit,
             ],
         );
