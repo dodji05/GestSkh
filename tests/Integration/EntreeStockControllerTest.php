@@ -363,8 +363,14 @@ final class EntreeStockControllerTest extends WebTestCase
      * `TransfertProduitControllerTest::testHistoriqueFiltreParMagasin` (M2).
      * Seul le filtre `ref_livraison` était testé jusqu'ici (Tâche 4) ; le
      * brief demande explicitement fournisseur/magasin/période.
+     *
+     * Revue Tâche 7 (finding Important) : inclusion ET exclusion, comme les
+     * filtres `id_magasin`/période ci-dessous — une SECONDE entrée, avec un
+     * fournisseur DIFFÉRENT, doit disparaître du résultat filtré sur le
+     * premier fournisseur. Sans ce second cas, un `id_fournisseur` devenu
+     * no-op (jointure/andWhere cassé) resterait indétectable.
      */
-    public function testHistoriqueFiltreParFournisseurAfficheLEntreeCorrespondante(): void
+    public function testHistoriqueFiltreParFournisseurAfficheLEntreeCorrespondanteEtExclutLesAutres(): void
     {
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
@@ -372,16 +378,28 @@ final class EntreeStockControllerTest extends WebTestCase
         $admin = $this->creerUtilisateurJetable('t7-histo-fourn', ['ROLE_ADMIN']);
         $this->client->loginUser($admin);
 
-        $produit = $this->creerProduitJetable($magasin1);
-        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+        $produit1 = $this->creerProduitJetable($magasin1);
+        $entree1 = $this->creerEntreeStockJetable($magasin1, $produit1);
 
-        $crawler = $this->client->request('GET', '/entrees-stock', ['id_fournisseur' => $entree->getFournisseur()?->getIdFournisseur()]);
+        // Seconde entrée, fournisseur DIFFÉRENT (creerEntreeStockJetable()
+        // crée systématiquement un nouveau fournisseur jetable à chaque
+        // appel — les deux entrées ont donc bien des fournisseurs distincts).
+        $produit2 = $this->creerProduitJetable($magasin1);
+        $entree2 = $this->creerEntreeStockJetable($magasin1, $produit2);
+
+        $crawler = $this->client->request('GET', '/entrees-stock', ['id_fournisseur' => $entree1->getFournisseur()?->getIdFournisseur()]);
         self::assertResponseIsSuccessful();
 
+        $texteTableau = $crawler->filter('table')->last()->text();
         self::assertStringContainsString(
-            (string) $entree->getRefLivraison(),
-            $crawler->filter('table')->last()->text(),
-            'L\'entrée filtrée par fournisseur doit apparaître dans le tableau d\'historique.',
+            (string) $entree1->getRefLivraison(),
+            $texteTableau,
+            'L\'entrée filtrée par son propre fournisseur doit apparaître dans le tableau d\'historique.',
+        );
+        self::assertStringNotContainsString(
+            (string) $entree2->getRefLivraison(),
+            $texteTableau,
+            'Une entrée d\'un AUTRE fournisseur doit être exclue par le filtre id_fournisseur.',
         );
     }
 
