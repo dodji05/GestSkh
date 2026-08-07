@@ -1,0 +1,304 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration;
+
+use App\Application\Command\CreerCommandeCommande;
+use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneCommandeCommande;
+use App\Application\UseCase\CreerCommandeUseCase;
+use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Domain\Entity\Client;
+use App\Domain\Entity\Magasin;
+use App\Domain\Entity\Produit;
+use App\Domain\Exception\ClientObligatoireException;
+use App\Domain\Exception\LigneRequiseException;
+use App\Domain\Exception\ProduitMagasinIncompatibleException;
+use App\Domain\Exception\QuantiteInvalideException;
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+
+/**
+ * UC-M4-01, étapes 1-3 (Tâche 2 du sous-lot ① du module M4) — création d'un
+ * bon de commande `ALC`, contre la vraie base et la vraie table `AuditLog`.
+ *
+ * ISOLATION — même patron que `SaisirEntreeStockUseCaseTest` (M3) : chaque
+ * test s'exécute dans une transaction DBAL ouverte par setUp() et annulée
+ * par tearDown().
+ *
+ * Couverture de base uniquement (cas nominal, RG-VTE-01/02/04, aucun
+ * mouvement de stock) — la Tâche 5 dédiée approfondit la matrice RG-VTE.
+ */
+final class CreerCommandeUseCaseTest extends KernelTestCase
+{
+    private EntityManagerInterface $entityManager;
+
+    private Connection $connection;
+
+    private CreerCommandeUseCase $useCase;
+
+    private CreerModifierProduitUseCase $creerProduitUseCase;
+
+    private Magasin $magasin1;
+
+    private Magasin $magasin2;
+
+    private Client $client;
+
+    private int $compteur = 0;
+
+    protected function setUp(): void
+    {
+        self::bootKernel();
+        $this->entityManager = self::getContainer()->get('doctrine')->getManager();
+        $this->connection = $this->entityManager->getConnection();
+        $this->useCase = self::getContainer()->get(CreerCommandeUseCase::class);
+        $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
+
+        $this->connection->beginTransaction();
+
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+        $this->magasin1 = $magasin1;
+        $this->magasin2 = $magasin2;
+
+        $client = new Client();
+        $client->setNom('Client de test UC-M4-01');
+        $this->entityManager->persist($client);
+        $this->entityManager->flush();
+        $this->client = $client;
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->connection->isTransactionActive()) {
+            $this->connection->rollBack();
+        }
+
+        parent::tearDown();
+    }
+
+    /**
+     * Cas nominal : le magasin du document est dérivé du produit de la
+     * PREMIÈRE ligne (décision #1bis), la commande et sa ligne sont
+     * enregistrées, et AUCUN mouvement de stock n'est généré (invariant
+     * CLAUDE.md — une commande ne modifie jamais le stock).
+     */
+    public function testUneCreationNominaleEnregistreLaCommandeEtSaLigneSansMouvementDeStock(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $stockAvant = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('0', (string) $stockAvant);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '25')],
+        );
+
+        $resultat = $this->useCase->execute($commande, 'testeur.uc-m4-01');
+
+        self::assertNotNull($resultat->commande->getIdCommande());
+        self::assertSame('ALC', $resultat->commande->getType());
+        self::assertSame($this->magasin1->getIdMagasin(), $resultat->commande->getIdMagasin(), 'Décision #1bis : magasin dérivé du produit de la première ligne.');
+        self::assertFalse($resultat->commande->isEstTraitee());
+        self::assertFalse($resultat->commande->isEstCompleted());
+        self::assertFalse($resultat->commande->isEstRegularise());
+
+        $ligne = $this->connection->fetchAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ?',
+            [$resultat->commande->getIdCommande()],
+        );
+        self::assertNotFalse($ligne, 'La ligne doit avoir été insérée.');
+        self::assertSame('25', (string) $ligne['Quantité']);
+        self::assertSame($produit->getReference(), $ligne['Référence'], 'Référence figée au moment de la saisie.');
+        self::assertSame($produit->getLibelle(), $ligne['LibProd'], 'Libellé figé au moment de la saisie.');
+
+        // Invariant CLAUDE.md : une commande ne modifie JAMAIS le stock.
+        $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('0', (string) $stockApres, 'Une commande ne doit jamais faire bouger le stock.');
+
+        $mouvements = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE IDProduit = ?',
+            [$produit->getIdProduit()],
+        );
+        self::assertCount(0, $mouvements, 'Aucun mouvement de stock ne doit être généré par une commande.');
+
+        $auditsCommande = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ?',
+            ['Commande', $resultat->commande->getIdCommande()],
+        );
+        self::assertCount(1, $auditsCommande, 'Exactement une entrée CREATION doit être produite sur Commande.');
+        self::assertSame('CREATION', $auditsCommande[0]['Action']);
+        self::assertSame('SYMFONY', $auditsCommande[0]['Application']);
+    }
+
+    /**
+     * RG-VTE-01 : client manquant, message exact, aucune écriture.
+     */
+    public function testUneCreationSansClientEstRefusee(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $commande = new CreerCommandeCommande(
+            idClient: null,
+            idMagasin: null,
+            commun: false,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '5')],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m4-01');
+            self::fail('ClientObligatoireException attendue.');
+        } catch (ClientObligatoireException $exception) {
+            self::assertSame('Veuillez sélectionner un client.', $exception->getMessage());
+        }
+
+        $auditsCommande = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'Commande' AND Utilisateur = 'testeur.uc-m4-01'",
+        );
+        self::assertCount(0, $auditsCommande, 'RG-VTE-01 refusée : aucune écriture d\'audit ne doit avoir été produite.');
+    }
+
+    /**
+     * RG-VTE-01 : aucune ligne, message exact, aucune écriture.
+     */
+    public function testUneCreationSansAucuneLigneEstRefusee(): void
+    {
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            lignes: [],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m4-01');
+            self::fail('LigneRequiseException attendue.');
+        } catch (LigneRequiseException $exception) {
+            self::assertSame('Le bon de commande doit comporter au moins une ligne.', $exception->getMessage());
+        }
+
+        $commandes = $this->connection->fetchAllAssociative(
+            'SELECT IDCommande FROM Commande WHERE IDClient = ?',
+            [$this->client->getIdClient()],
+        );
+        self::assertCount(0, $commandes, 'RG-VTE-01 refusée : aucune commande ne doit avoir été insérée.');
+    }
+
+    /**
+     * RG-VTE-02 : une quantité nulle sur une ligne est refusée, message
+     * exact, aucune écriture.
+     */
+    public function testUneQuantiteNulleEstRefusee(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '0')],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m4-01');
+            self::fail('QuantiteInvalideException attendue.');
+        } catch (QuantiteInvalideException $exception) {
+            self::assertSame('La quantité commandée doit être supérieure à zéro.', $exception->getMessage());
+        }
+
+        $commandes = $this->connection->fetchAllAssociative(
+            'SELECT IDCommande FROM Commande WHERE IDClient = ?',
+            [$this->client->getIdClient()],
+        );
+        self::assertCount(0, $commandes, 'RG-VTE-02 refusée : aucune commande ne doit avoir été insérée.');
+    }
+
+    /**
+     * RG-VTE-04 : une ligne APRÈS la première portant un produit d'un AUTRE
+     * magasin que celui déterminé par la première ligne est refusée
+     * (`commun` non coché), message exact, rien n'est écrit (tout ou rien).
+     */
+    public function testUneLigneDUnAutreMagasinEstRefuseeSansCommun(): void
+    {
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            lignes: [
+                new LigneCommandeCommande(idProduit: $produitMagasin1->getIdProduit(), quantite: '3'),
+                new LigneCommandeCommande(idProduit: $produitMagasin2->getIdProduit(), quantite: '4'),
+            ],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m4-01');
+            self::fail('ProduitMagasinIncompatibleException attendue.');
+        } catch (ProduitMagasinIncompatibleException $exception) {
+            self::assertSame(
+                sprintf('Ce produit appartient au magasin %s. Cochez "document commun" pour mélanger les magasins.', $this->magasin1->getNomMagasin()),
+                $exception->getMessage(),
+            );
+        }
+
+        $commandes = $this->connection->fetchAllAssociative(
+            'SELECT IDCommande FROM Commande WHERE IDClient = ?',
+            [$this->client->getIdClient()],
+        );
+        self::assertCount(0, $commandes, 'RG-VTE-04 refusée : rien ne doit avoir été inséré (tout ou rien).');
+    }
+
+    /**
+     * RG-VTE-04 (négatif) : `commun` coché autorise une ligne d'un AUTRE
+     * magasin que celui déterminé par la première ligne.
+     */
+    public function testUneLigneDUnAutreMagasinEstAcceptéeAvecCommun(): void
+    {
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: true,
+            lignes: [
+                new LigneCommandeCommande(idProduit: $produitMagasin1->getIdProduit(), quantite: '3'),
+                new LigneCommandeCommande(idProduit: $produitMagasin2->getIdProduit(), quantite: '4'),
+            ],
+        );
+
+        $resultat = $this->useCase->execute($commande, 'testeur.uc-m4-01');
+
+        self::assertTrue($resultat->commande->isCommun());
+        self::assertSame($this->magasin1->getIdMagasin(), $resultat->commande->getIdMagasin(), 'Le magasin du document reste celui de la première ligne, même avec commun coché.');
+
+        $lignes = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ?',
+            [$resultat->commande->getIdCommande()],
+        );
+        self::assertCount(2, $lignes, 'Les deux lignes, de magasins différents, doivent être enregistrées.');
+    }
+
+    private function creerProduitJetable(Magasin $magasin): Produit
+    {
+        $commande = new CreerModifierProduitCommande(
+            idProduit: null,
+            reference: sprintf('T4P%s%02d', substr(uniqid(), -10), $this->compteur++),
+            libelle: 'Produit jetable UC-M4-01',
+            description: null,
+            idMagasin: $magasin->getIdMagasin(),
+        );
+
+        return $this->creerProduitUseCase->execute(null, $commande, 'testeur.uc-m4-01')->produit;
+    }
+}

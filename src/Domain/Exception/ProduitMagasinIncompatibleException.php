@@ -36,4 +36,23 @@ final class ProduitMagasinIncompatibleException extends \DomainException
             $magasin->getNomMagasin() ?? '?',
         ));
     }
+
+    /**
+     * UC-M4-01 (Tâche 2) : défense en profondeur pour un `idProduit`
+     * inconnu (produit supprimé entre le chargement du formulaire et la
+     * soumission, ou requête forgée) porté par la PREMIÈRE ligne du bon de
+     * commande — celle qui détermine le magasin du document (décision
+     * #1bis). `pourVente(Magasin $magasin)` ne convient pas ici : il n'y a,
+     * par construction, encore AUCUN magasin déterminé à ce stade (c'est
+     * précisément ce que la résolution de la première ligne échoue à
+     * produire). Même famille de défaut que `pourVente()` (référence produit
+     * incohérente sur le document) — regroupée dans la même classe
+     * d'exception plutôt qu'une nouvelle, RG-VTE-04 n'ayant pas de message
+     * dédié pour ce cas précis dans la matrice (CLAUDE.md règle 8 : signalé
+     * plutôt qu'inventé silencieusement).
+     */
+    public static function produitIntrouvable(): self
+    {
+        return new self('Produit introuvable.');
+    }
 }

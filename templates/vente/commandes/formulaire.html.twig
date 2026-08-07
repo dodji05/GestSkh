@@ -1,0 +1,82 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Nouveau bon de commande{% endblock %}
+
+{% set communSelectionne = app.request.query.get('commun') == '1' %}
+
+{% block body %}
+    <h1>Nouveau bon de commande</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    {# Décision #1bis : aucun sélecteur de magasin — le magasin du document
+       est calculé par le use case à partir du produit de la première ligne.
+       Cocher « commun » élargit le sélecteur de produits ci-dessous à tous
+       les magasins visibles : formulaire GET auto-soumis au changement,
+       même patron que le sélecteur de magasin de
+       EntreeStockController::formulaire() (M3) — la valeur choisie ici est
+       reportée en champ caché dans le formulaire de SOUMISSION (POST)
+       ci-dessous. #}
+    <form method="get" id="formOptionCommun">
+        <label for="checkboxCommun">
+            <input type="checkbox" name="commun" id="checkboxCommun" value="1" {{ communSelectionne ? 'checked' : '' }} onchange="this.form.submit()">
+            Document commun (mélange de magasins autorisé)
+        </label>
+    </form>
+
+    <form method="post">
+        <input type="hidden" name="commun" value="{{ communSelectionne ? '1' : '0' }}">
+
+        <label for="selectClient">Client</label>
+        <select name="id_client" id="selectClient" class="form-control" required>
+            <option value="">— Sélectionner —</option>
+            {% for client in clients %}
+                <option value="{{ client.idClient }}" {{ commande and commande.idClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
+            {% endfor %}
+        </select>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th>Quantité</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for i in 0..(nombreLignes - 1) %}
+                    <tr>
+                        <td>
+                            <select name="lignes[{{ i }}][id_produit]" class="form-control">
+                                <option value="">—</option>
+                                {% for produit in produits %}
+                                    <option value="{{ produit.idProduit }}">{{ produit.reference }} — {{ produit.libelle }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="form-control">
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
+
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+    </form>
+{% endblock %}
