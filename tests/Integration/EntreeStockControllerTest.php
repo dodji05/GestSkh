@@ -332,6 +332,32 @@ final class EntreeStockControllerTest extends WebTestCase
         self::assertFalse($entree, 'Aucune entrée ne doit avoir été écrite en base — le refus doit être total, avant tout accès au use case.');
     }
 
+    /**
+     * A1 (docs/Lot2/05_SFD, lien vers la création de produit) : une fois un
+     * magasin choisi, le formulaire propose un lien « Créer un produit dans
+     * ce magasin » pointant vers `produit_nouveau` avec le même
+     * `id_magasin` — testé ici plutôt que reporté à la Tâche 7, le contrôle
+     * est trivial et déjà accessible via le patron GET existant
+     * (`testLeRechargementGetDuMagasinFiltreLaListeDeProduits`).
+     */
+    public function testUnLienDeCreationDeProduitEstProposeUneFoisLeMagasinChoisi(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('a1-lien-produit', ['ROLE_MAGASINIER']);
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        $magasinier->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $crawler = $this->client->request('GET', '/entrees-stock/nouveau', ['id_magasin' => $magasin1->getIdMagasin()]);
+        self::assertResponseIsSuccessful();
+
+        $lien = $crawler->filter('a:contains("Créer un produit dans ce magasin")');
+        self::assertGreaterThan(0, $lien->count(), 'A1 : le lien de création de produit doit être présent une fois le magasin sélectionné.');
+        self::assertStringContainsString('/produits/nouveau', (string) $lien->attr('href'));
+        self::assertStringContainsString('id_magasin='.$magasin1->getIdMagasin(), (string) $lien->attr('href'));
+    }
+
     private function creerEntreeStockJetable(Magasin $magasin, Produit $produit): EntreeStock
     {
         $fournisseur = new Fournisseur();

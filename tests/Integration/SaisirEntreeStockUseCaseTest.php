@@ -14,6 +14,7 @@ use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
+use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\RefLivraisonDejaUtiliseeException;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -296,6 +297,110 @@ final class SaisirEntreeStockUseCaseTest extends KernelTestCase
 
         $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('10', (string) $stock);
+    }
+
+    /**
+     * RG-APP-04 : une quantité nulle (après agrégation, décision #3) est
+     * refusée avec le message exact de la matrice des règles, et rien n'est
+     * écrit — ni l'entrée, ni la ligne, ni le mouvement, ni le stock. Ce
+     * contrôle est propre à `SaisirEntreeStockUseCase::executeCoeur()`
+     * (`QuantiteInvalideException::pourEntreeStock()`, distincte du message
+     * générique `GestionnaireStock::validerQuantite()`) : jusqu'ici aucun
+     * test ne l'exerçait, ni via l'agrégation ni directement.
+     */
+    public function testUneQuantiteNulleEstRefusee(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-01-15'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: '0')],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m3-01');
+            self::fail('QuantiteInvalideException attendue.');
+        } catch (QuantiteInvalideException $exception) {
+            self::assertSame('La quantité reçue doit être supérieure à zéro.', $exception->getMessage());
+        }
+
+        $entree = $this->connection->fetchAssociative(
+            'SELECT `IDEntréeStock` FROM `EntréeStock` WHERE RefLivraison = ?',
+            [$refLivraison],
+        );
+        self::assertFalse($entree, 'RG-APP-04 refusée : aucune entrée ne doit avoir été insérée.');
+
+        $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('0', (string) $stock, 'Le stock du produit ne doit pas avoir bougé.');
+    }
+
+    /**
+     * E3 : une exception survenant EN COURS de la boucle de lignes (donc
+     * après que la première ligne a déjà été validée, sa `LigneEntreStock`
+     * persistée en mémoire, et l'`EntreeStock` déjà flushée en base sur la
+     * connexion transactionnelle) doit entraîner un rollback INTÉGRAL —
+     * aucune trace de l'entrée, d'aucune ligne, d'aucun mouvement, ni de
+     * changement de stock, pour AUCUN des deux produits. Les tests
+     * RG-APP-03/05 existants échouent tous AVANT toute écriture ; celui-ci
+     * est le seul à prouver le rollback d'une écriture déjà flushée
+     * (`EntreeStock`) au moment de l'échec.
+     */
+    public function testUnEchecEnCoursDeBoucleEntraineUnRollbackIntegral(): void
+    {
+        $produitValide = $this->creerProduitJetable($this->magasin1);
+        $produitQuantiteInvalide = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-01-15'),
+            lignes: [
+                new LigneEntreeStockCommande(idProduit: $produitValide->getIdProduit(), quantite: '15'),
+                new LigneEntreeStockCommande(idProduit: $produitQuantiteInvalide->getIdProduit(), quantite: '0'),
+            ],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m3-01');
+            self::fail('QuantiteInvalideException attendue (deuxième ligne).');
+        } catch (QuantiteInvalideException) {
+            // Attendu — l'objet du test est l'état de la base après coup.
+        }
+
+        $entree = $this->connection->fetchAssociative(
+            'SELECT `IDEntréeStock` FROM `EntréeStock` WHERE RefLivraison = ?',
+            [$refLivraison],
+        );
+        self::assertFalse($entree, 'E3 : l\'EntreeStock, pourtant déjà flushée avant l\'échec, doit avoir été annulée par le rollback.');
+
+        foreach ([$produitValide, $produitQuantiteInvalide] as $produit) {
+            $lignes = $this->connection->fetchAllAssociative(
+                'SELECT * FROM LigneEntreStock le INNER JOIN `EntréeStock` es ON es.`IDEntréeStock` = le.`IDEntréeStock` WHERE es.RefLivraison = ? AND le.IDProduit = ?',
+                [$refLivraison, $produit->getIdProduit()],
+            );
+            self::assertCount(0, $lignes, 'E3 : aucune LigneEntreStock ne doit subsister, y compris pour la ligne valide.');
+
+            $mouvements = $this->connection->fetchAllAssociative(
+                'SELECT * FROM MouvementStock WHERE IDProduit = ? AND NumDocumentSource = ?',
+                [$produit->getIdProduit(), $refLivraison],
+            );
+            self::assertCount(0, $mouvements, 'E3 : aucun MouvementStock ne doit avoir été écrit, y compris pour la ligne valide.');
+
+            $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+            self::assertSame('0', (string) $stock, 'E3 : le stock ne doit pas avoir bougé, y compris pour la ligne valide.');
+        }
+
+        $auditsEntree = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND NumDocument = ?',
+            ['EntreeStock', $refLivraison],
+        );
+        self::assertCount(0, $auditsEntree, 'E3 : aucune écriture d\'audit CREATION ne doit subsister.');
     }
 
     private function refLivraisonJetable(): string
