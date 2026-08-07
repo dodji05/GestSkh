@@ -130,11 +130,17 @@ final class EntreeStockControllerTest extends WebTestCase
      */
     public function testUnMagasinierSaisitUneEntreeDeStockDeBoutEnBout(): void
     {
-        $magasinier = $this->creerUtilisateurJetable('bout-en-bout', ['ROLE_MAGASINIER']);
-        $this->client->loginUser($magasinier);
-
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        // Revue Tâche 4 (finding Critical) : la soumission est désormais
+        // bloquée (403) si `id_magasin` est hors du périmètre de
+        // l'utilisateur — ce magasinier doit donc être explicitement
+        // rattaché au magasin 1 pour que ce parcours nominal reste valide.
+        $magasinier = $this->creerUtilisateurJetable('bout-en-bout', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
 
         $produit = $this->creerProduitJetable($magasin1);
 
@@ -270,6 +276,60 @@ final class EntreeStockControllerTest extends WebTestCase
             $selecteur->text(),
             'Un magasin hors périmètre ne doit même pas apparaître dans le sélecteur.',
         );
+    }
+
+    /**
+     * Revue Tâche 4 (finding Critical) : le sélecteur restreint du gabarit
+     * n'empêche qu'une sélection via l'UI — un magasinier du magasin 1 qui
+     * forge directement un POST avec `id_magasin=2` (et un produit RÉEL du
+     * magasin 2, pour passer RG-APP-05 côté use case) ne doit PAS pouvoir
+     * faire créer l'entrée dans le magasin 2 : refus 403, et surtout AUCUNE
+     * écriture en base (ni `EntréeStock`, ni `LigneEntreStock`, ni
+     * `MouvementStock`/`Stock`).
+     */
+    public function testUnMagasinierNePeutPasForgerUnPostPourCreerUneEntreeDansUnAutreMagasin(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $produitMagasin2 = $this->creerProduitJetable($magasin2);
+
+        $magasinierMagasin1 = $this->creerUtilisateurJetable('t4-idor-ecriture', ['ROLE_MAGASINIER']);
+        $magasinierMagasin1->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin1);
+
+        // Crawle une page réellement accessible (magasin 1) pour obtenir un
+        // jeton CSRF `submit` valide, puis forge le POST à la main avec
+        // `id_magasin=2` — reproduit exactement le scénario du reviewer :
+        // seul le champ caché est falsifié, tout le reste (jeton CSRF,
+        // produit réel du magasin ciblé) est légitime.
+        $crawler = $this->client->request('GET', '/entrees-stock/nouveau');
+        self::assertResponseIsSuccessful();
+        $jetonCsrf = (string) $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $refLivraison = 'T4IDOR'.substr(uniqid(), -10);
+
+        $this->client->request('POST', '/entrees-stock/nouveau', [
+            '_csrf_token' => $jetonCsrf,
+            'id_magasin' => $magasin2->getIdMagasin(),
+            'id_fournisseur' => '',
+            'ref_livraison' => $refLivraison,
+            'date_appro' => '2026-02-01',
+            'lignes' => [
+                0 => ['id_produit' => $produitMagasin2->getIdProduit(), 'quantite' => '7'],
+            ],
+        ]);
+
+        self::assertResponseStatusCodeSame(403, 'Un id_magasin hors périmètre doit être refusé (403), pas silencieusement accepté.');
+
+        $entree = $this->connection->fetchAssociative(
+            'SELECT `IDEntréeStock` FROM `EntréeStock` WHERE RefLivraison = ?',
+            [$refLivraison],
+        );
+        self::assertFalse($entree, 'Aucune entrée ne doit avoir été écrite en base — le refus doit être total, avant tout accès au use case.');
     }
 
     private function creerEntreeStockJetable(Magasin $magasin, Produit $produit): EntreeStock

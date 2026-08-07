@@ -111,6 +111,26 @@ final class EntreeStockController extends AbstractController
                 throw $this->createAccessDeniedException('Jeton CSRF invalide.');
             }
 
+            // Revue Tâche 4 (finding Critical) : le sélecteur restreint côté
+            // gabarit (`magasinsVisiblesPar()`) n'empêche qu'une sélection
+            // via l'UI — un POST forgé directement (`id_magasin` d'un autre
+            // magasin, avec des produits réellement rattachés à CE magasin
+            // pour passer RG-APP-05) atteignait quand même
+            // `SaisirEntreeStockUseCase::execute()`, qui ne connaît que la
+            // cohérence produit/magasin de la commande, jamais l'identité de
+            // l'utilisateur qui soumet. Contrôle d'accès en ÉCRITURE, donc
+            // `createAccessDeniedException()` (403) plutôt que
+            // `createNotFoundException()` (404, réservé aux accès directs
+            // par ID d'une ressource EXISTANTE sur `afficher`/`annuler`/
+            // `modifier` — ici il n'y a aucune entrée dont l'existence
+            // serait confirmée/infirmée, seulement une tentative d'écrire
+            // dans un magasin hors périmètre). Contrôle posé dans le
+            // CONTRÔLEUR, pas dans le use case (CLAUDE.md règle 3) — même
+            // patron que `verifierPerimetre()` sur les trois autres actions.
+            if (null !== $idMagasinSelectionne && !$perimetre->peutVoirMagasin($idMagasinSelectionne)) {
+                throw $this->createAccessDeniedException('Magasin non autorisé.');
+            }
+
             $commande = new SaisirEntreeStockCommande(
                 idMagasin: $idMagasinSelectionne,
                 idFournisseur: $this->valeurOuNull($request, 'id_fournisseur'),
