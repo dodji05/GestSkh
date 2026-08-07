@@ -66,7 +66,22 @@ final class EntreeStockController extends AbstractController
 
         $erreurs = [];
         $commande = null;
-        $idMagasinSelectionne = $this->valeurOuNull($request, 'id_magasin');
+
+        // Revue Tâche 2 (finding Critical) : `id_magasin` n'a pas la même
+        // source selon la requête. Le formulaire de SÉLECTION du magasin est
+        // en `method="get"` (auto-submit au `onchange`, pour recharger la
+        // liste de produits restreinte au magasin choisi SANS perdre la
+        // saisie déjà tapée dans le formulaire de soumission) : Symfony ne
+        // peuple `$request->request` que pour POST/PUT/PATCH, un GET doit
+        // donc lire `$request->query`. Le formulaire de SOUMISSION, lui, est
+        // en `method="post"` et transmet `id_magasin` via un champ caché du
+        // même corps POST que `ref_livraison`/les lignes : il doit rester lu
+        // via `$request->request`, comme n'importe quel autre champ du
+        // formulaire de soumission (`valeurOuNull()`, déjà utilisé plus bas
+        // pour `id_fournisseur`/`ref_livraison`/`date_appro`/les lignes).
+        $idMagasinSelectionne = $request->isMethod('POST')
+            ? $this->valeurOuNull($request, 'id_magasin')
+            : $this->valeurOuNullQuery($request, 'id_magasin');
 
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('submit', (string) $request->request->get('_csrf_token'))) {
@@ -157,6 +172,17 @@ final class EntreeStockController extends AbstractController
     private function valeurOuNull(Request $request, string $champ): ?string
     {
         $valeur = $request->request->get($champ);
+
+        return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+
+    /**
+     * Même patron que `TransfertProduitController::valeurOuNullQuery()` :
+     * lecture d'un paramètre de query string (GET), jamais du corps POST.
+     */
+    private function valeurOuNullQuery(Request $request, string $champ): ?string
+    {
+        $valeur = $request->query->get($champ);
 
         return null === $valeur || '' === $valeur ? null : (string) $valeur;
     }
