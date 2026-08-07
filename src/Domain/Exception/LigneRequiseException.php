@@ -20,4 +20,28 @@ final class LigneRequiseException extends \DomainException
     {
         return new self('Une entrée doit comporter au moins une ligne.');
     }
+
+    /**
+     * RG-VTE-01 (colonne "Portée" de la matrice, lignes) : un bon de commande
+     * doit comporter au moins une ligne — message dédié fourni par la
+     * matrice pour ce cas (brief Tâche 1 M4), contrairement à
+     * `pourEntreeStock()` qui avait dû en dériver un.
+     */
+    public static function pourCommande(): self
+    {
+        return new self('Le bon de commande doit comporter au moins une ligne.');
+    }
+
+    /**
+     * Cas non couvert par un message dédié de la matrice : toutes les lignes
+     * d'un bon de livraison filtrées à zéro (ex. quantités toutes nulles ou
+     * négatives retirées avant validation). Aucune règle RG-VTE ne porte ce
+     * texte précis — message dérivé, cohérent avec `pourEntreeStock()` (même
+     * décision de documentation que celle-ci, CLAUDE.md règle 8 : signalé
+     * plutôt qu'inventé silencieusement).
+     */
+    public static function pourBonLivraison(): self
+    {
+        return new self('Un bon de livraison doit comporter au moins une ligne.');
+    }
 }

@@ -21,4 +21,19 @@ final class ProduitMagasinIncompatibleException extends \DomainException
             $magasin->getNomMagasin() ?? '?',
         ));
     }
+
+    /**
+     * RG-VTE-04 : un produit d'un magasin ne peut pas figurer sur un document
+     * de vente d'un autre magasin, sauf document marqué « commun » (CLAUDE.md
+     * § Cloisonnement par magasin) — message distinct de `pour()` (M3,
+     * RG-APP-05) qui invite explicitement à cocher la case « document
+     * commun », option qui n'existe pas côté entrée de stock.
+     */
+    public static function pourVente(Magasin $magasin): self
+    {
+        return new self(sprintf(
+            'Ce produit appartient au magasin %s. Cochez "document commun" pour mélanger les magasins.',
+            $magasin->getNomMagasin() ?? '?',
+        ));
+    }
 }

@@ -24,4 +24,17 @@ final class QuantiteInvalideException extends \DomainException
     {
         return new self('La quantité reçue doit être supérieure à zéro.');
     }
+
+    /**
+     * RG-VTE-02 : la quantité commandée d'une ligne de bon de commande doit
+     * être un entier strictement positif — message dédié (matrice des règles
+     * 07), distinct de `doitEtreStrictementPositive()` et de
+     * `pourEntreeStock()`, même patron (levée par le use case avant
+     * `GestionnaireStock`, une commande ne mouvemente d'ailleurs jamais le
+     * stock — CLAUDE.md « Invariants du stock »).
+     */
+    public static function pourCommande(): self
+    {
+        return new self('La quantité commandée doit être supérieure à zéro.');
+    }
 }
