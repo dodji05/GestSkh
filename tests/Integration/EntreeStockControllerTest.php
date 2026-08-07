@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Tests\Integration;
 
 use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\SaisirEntreeStockUseCase;
+use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
@@ -44,6 +48,8 @@ final class EntreeStockControllerTest extends WebTestCase
 
     private CreerModifierProduitUseCase $creerProduitUseCase;
 
+    private SaisirEntreeStockUseCase $saisirEntreeStockUseCase;
+
     private int $compteur = 0;
 
     protected function setUp(): void
@@ -55,6 +61,7 @@ final class EntreeStockControllerTest extends WebTestCase
         $this->connection = $this->entityManager->getConnection();
         $this->passwordHasher = self::getContainer()->get(UserPasswordHasherInterface::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
+        $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
 
         $this->connection->beginTransaction();
     }
@@ -161,6 +168,126 @@ final class EntreeStockControllerTest extends WebTestCase
 
         $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('12', (string) $stock, 'GestionnaireStock doit avoir réellement fait bouger le stock.');
+    }
+
+    /**
+     * UC-M3-03 (Tâche 4) : l'écran d'historique, avec au moins un filtre
+     * (référence de livraison), retrouve bien l'entrée saisie.
+     */
+    public function testHistoriqueAvecFiltreRefLivraisonAfficheLEntreeCorrespondante(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $magasinier = $this->creerUtilisateurJetable('t4-histo', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($magasin1);
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        $crawler = $this->client->request('GET', '/entrees-stock', ['ref_livraison' => $entree->getRefLivraison()]);
+        self::assertResponseIsSuccessful();
+
+        self::assertStringContainsString(
+            (string) $entree->getRefLivraison(),
+            $crawler->filter('table')->last()->text(),
+            'L\'entrée filtrée par sa référence de livraison doit apparaître dans le tableau d\'historique.',
+        );
+    }
+
+    /**
+     * Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : un
+     * magasinier du magasin 1 ne doit PAS pouvoir accéder à
+     * `afficher`/`annuler`/`modifier` d'une entrée du magasin 2, même en
+     * devinant/énumérant son `id` — réponse 404 (IDOR), jamais 403 (qui
+     * confirmerait l'existence de l'entrée).
+     */
+    public function testUnMagasinierNePeutPasAccederAUneEntreeDunAutreMagasin(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $produitMagasin2 = $this->creerProduitJetable($magasin2);
+        $entreeMagasin2 = $this->creerEntreeStockJetable($magasin2, $produitMagasin2);
+
+        $magasinierMagasin1 = $this->creerUtilisateurJetable('t4-idor', ['ROLE_MAGASINIER']);
+        $magasinierMagasin1->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin1);
+
+        $this->client->request('GET', '/entrees-stock/'.$entreeMagasin2->getIdEntreeStock());
+        self::assertResponseStatusCodeSame(404, 'afficher() : une entrée hors périmètre doit renvoyer 404, pas 403.');
+
+        $this->client->request('GET', '/entrees-stock/'.$entreeMagasin2->getIdEntreeStock().'/modifier');
+        self::assertResponseStatusCodeSame(404, 'modifier() (GET) : une entrée hors périmètre doit renvoyer 404, pas 403.');
+
+        // Le contrôle de périmètre est volontairement placé AVANT la
+        // vérification CSRF (cf. docblock de `annuler()`) : même sans jeton
+        // valide (que ce magasinier ne pourrait de toute façon jamais
+        // obtenir, n'ayant accès à aucune page rattachée à cette entrée),
+        // la réponse doit rester 404, pas 403 (Jeton CSRF invalide).
+        $this->client->request(
+            'POST',
+            '/entrees-stock/'.$entreeMagasin2->getIdEntreeStock().'/annuler',
+            ['_csrf_token' => 'peu-importe'],
+        );
+        self::assertResponseStatusCodeSame(404, 'annuler() : une entrée hors périmètre doit renvoyer 404, pas 403.');
+    }
+
+    /**
+     * Cloisonnement — décision #8 : le sélecteur de magasin du formulaire de
+     * saisie d'une entrée de stock ne doit lister QUE le magasin de
+     * l'utilisateur connecté, pour qu'un magasinier ne puisse même pas
+     * TENTER de sélectionner un autre magasin.
+     */
+    public function testUnMagasinierNeVoitQueSonMagasinDansLeSelecteurDuFormulaire(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $magasinier = $this->creerUtilisateurJetable('t4-selecteur', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $crawler = $this->client->request('GET', '/entrees-stock/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $selecteur = $crawler->filter('#selectMagasinChoix');
+        self::assertStringContainsString(
+            (string) $magasin1->getNomMagasin(),
+            $selecteur->text(),
+            'Le magasin de l\'utilisateur doit rester sélectionnable.',
+        );
+        self::assertStringNotContainsString(
+            (string) $magasin2->getNomMagasin(),
+            $selecteur->text(),
+            'Un magasin hors périmètre ne doit même pas apparaître dans le sélecteur.',
+        );
+    }
+
+    private function creerEntreeStockJetable(Magasin $magasin, Produit $produit): EntreeStock
+    {
+        $fournisseur = new Fournisseur();
+        $fournisseur->setNomFournisseur('Fournisseur jetable T4 '.substr(uniqid(), -10));
+        $this->entityManager->persist($fournisseur);
+        $this->entityManager->flush();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $magasin->getIdMagasin(),
+            idFournisseur: $fournisseur->getIdFournisseur(),
+            refLivraison: 'T4CTL'.substr(uniqid(), -10),
+            dateAppro: new \DateTimeImmutable('2026-02-01'),
+            lignes: [new LigneEntreeStockCommande(idProduit: (string) $produit->getIdProduit(), quantite: '5')],
+        );
+
+        return $this->saisirEntreeStockUseCase->execute($commande, 'testeur.uc-m3-03-http')->entreeStock;
     }
 
     private function creerProduitJetable(Magasin $magasin): Produit

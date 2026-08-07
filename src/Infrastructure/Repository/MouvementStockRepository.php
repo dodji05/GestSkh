@@ -40,4 +40,25 @@ class MouvementStockRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleScalarResult();
     }
+
+    /**
+     * UC-M3-03 (Tâche 4) : mouvements de stock générés par un document
+     * source donné — utilisé pour afficher les mouvements `ENTREE_STOCK`
+     * rattachés à une entrée de stock (`SaisirEntreeStockUseCase` les crée
+     * avec `typeDocumentSource: 'ENTREE_STOCK'` et
+     * `idDocumentSource: $entreeStock->getIdEntreeStock()`).
+     *
+     * @return list<MouvementStock>
+     */
+    public function trouverParDocumentSource(string $typeDocumentSource, string $idDocumentSource): array
+    {
+        return $this->createQueryBuilder('m')
+            ->andWhere('m.typeDocumentSource = :typeDocumentSource')
+            ->andWhere('m.idDocumentSource = :idDocumentSource')
+            ->setParameter('typeDocumentSource', $typeDocumentSource)
+            ->setParameter('idDocumentSource', $idDocumentSource)
+            ->orderBy('m.idMouvement', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
 }

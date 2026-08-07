@@ -16,10 +16,13 @@ use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\RefLivraisonDejaUtiliseeException;
+use App\Domain\Service\PerimetreMagasin;
+use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\EntreeStockRepository;
 use App\Infrastructure\Repository\FournisseurRepository;
 use App\Infrastructure\Repository\LigneEntreStockRepository;
 use App\Infrastructure\Repository\MagasinRepository;
+use App\Infrastructure\Repository\MouvementStockRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -45,6 +48,16 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * `ProduitController` (son docblock détaille le `TypeError` que provoquerait
  * `Permission`, un enum backed, passé à l'attribut). `denyAccessUnlessGranted()`
  * avec l'INSTANCE de l'enum est l'usage réel attendu.
+ *
+ * Tâche 4 (UC-M3-03, historique) a aussi câblé `PerimetreMagasinResolver`
+ * (M1/M2) RÉTROACTIVEMENT sur les quatre actions déjà en place
+ * (`formulaire`, `afficher`, `annuler`, `modifier`) : la revue de la Tâche 3
+ * avait confirmé qu'aucun cloisonnement par magasin n'était câblé nulle part
+ * dans ce contrôleur (gap déjà présent depuis la Tâche 2). `verifierPerimetre()`
+ * applique le patron IDOR de `ProduitController::formulaire()` (finding I-1,
+ * revue finale M2) sur les trois accès directs par identifiant ;
+ * `magasinsVisiblesPar()` restreint les sélecteurs de magasin (`formulaire()`,
+ * `historique()`) au même patron que `ProduitRepository::listerVisiblesPar()`.
  */
 final class EntreeStockController extends AbstractController
 {
@@ -66,8 +79,13 @@ final class EntreeStockController extends AbstractController
         MagasinRepository $magasinRepository,
         FournisseurRepository $fournisseurRepository,
         ProduitRepository $produitRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::SAISIR_ENTREE_STOCK);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
         $erreurs = [];
         $commande = null;
@@ -129,7 +147,7 @@ final class EntreeStockController extends AbstractController
         return $this->render('approvisionnement/entrees/formulaire.html.twig', [
             'commande' => $commande,
             'erreurs' => $erreurs,
-            'magasins' => $magasinRepository->findBy([], ['nomMagasin' => 'ASC']),
+            'magasins' => $this->magasinsVisiblesPar($perimetre, $magasinRepository),
             'fournisseurs' => $fournisseurRepository->findBy([], ['nomFournisseur' => 'ASC']),
             'produits' => $magasin instanceof Magasin ? $produitRepository->trouverParMagasin($magasin) : [],
             'idMagasinSelectionne' => $idMagasinSelectionne,
@@ -147,15 +165,42 @@ final class EntreeStockController extends AbstractController
      * écran... permettant de charger une entrée existante, d'afficher un
      * récapitulatif... de choisir Modifier ou Annuler ») est fait par le
      * gabarit, pas par ce contrôleur.
+     *
+     * Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : accès
+     * direct par identifiant, même patron que
+     * `ProduitController::formulaire()` (finding I-1, revue finale M2) —
+     * `createNotFoundException()` (PAS un 403, qui confirmerait l'existence
+     * de l'entrée à un utilisateur qui n'a pas le droit de la voir) si
+     * l'entrée est hors périmètre.
+     *
+     * UC-M3-03 (Tâche 4) : ce récapitulatif porte aussi les mouvements de
+     * stock générés par l'entrée (`ENTREE_STOCK`), point d'entrée « détail »
+     * référencé par l'écran d'historique.
      */
     #[Route('/entrees-stock/{id}', name: 'entree_stock_afficher', methods: ['GET'], requirements: ['id' => '\d+'])]
     public function afficher(
         string $id,
         EntreeStockRepository $entreeStockRepository,
         LigneEntreStockRepository $ligneEntreStockRepository,
+        MouvementStockRepository $mouvementStockRepository,
         MagasinRepository $magasinRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
-        $this->denyAccessUnlessGranted(Permission::MODIFIER_ANNULER_ENTREE_STOCK);
+        // UC-M3-03 (Tâche 4) : ce récapitulatif est maintenant AUSSI le point
+        // d'entrée « détail » de l'historique (SFD : « accès au détail des
+        // lignes et aux mouvements générés »), atteignable par
+        // `ROLE_SECRETAIRE` (titulaire de
+        // `CONSULTER_HISTORIQUE_APPROVISIONNEMENTS` mais PAS de
+        // `MODIFIER_ANNULER_ENTREE_STOCK`, cf. `PermissionVoter`). Un seul
+        // `denyAccessUnlessGranted()` sur `MODIFIER_ANNULER_ENTREE_STOCK`
+        // exclurait donc à tort la secrétaire de la consultation en lecture
+        // seule — elle n'a accès ni à « Modifier » ni à « Annuler » (le
+        // gabarit `afficher.html.twig` reste à cloisonner par bouton si
+        // besoin, pas par cette porte d'entrée), seulement au récapitulatif.
+        if (!$this->isGranted(Permission::MODIFIER_ANNULER_ENTREE_STOCK)
+            && !$this->isGranted(Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS)) {
+            throw $this->createAccessDeniedException();
+        }
 
         $entreeStock = $entreeStockRepository->find($id);
 
@@ -163,9 +208,12 @@ final class EntreeStockController extends AbstractController
             throw $this->createNotFoundException('Entrée de stock introuvable.');
         }
 
+        $this->verifierPerimetre($entreeStock, $perimetreMagasinResolver);
+
         return $this->render('approvisionnement/entrees/afficher.html.twig', [
             'entreeStock' => $entreeStock,
             'lignes' => $ligneEntreStockRepository->trouverParEntree($entreeStock),
+            'mouvements' => $mouvementStockRepository->trouverParDocumentSource('ENTREE_STOCK', (string) $entreeStock->getIdEntreeStock()),
             'magasin' => $magasinRepository->find($entreeStock->getIdMagasin()),
         ]);
     }
@@ -183,17 +231,29 @@ final class EntreeStockController extends AbstractController
         Request $request,
         EntreeStockRepository $entreeStockRepository,
         ModifierAnnulerEntreeStockUseCase $useCase,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::MODIFIER_ANNULER_ENTREE_STOCK);
-
-        if (!$this->isCsrfTokenValid('entree-stock-annuler-'.$id, (string) $request->request->get('_csrf_token'))) {
-            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
-        }
 
         $entreeStock = $entreeStockRepository->find($id);
 
         if (!$entreeStock instanceof EntreeStock) {
             throw $this->createNotFoundException('Entrée de stock introuvable.');
+        }
+
+        // Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : sans
+        // ce contrôle, un magasinier du magasin B pourrait annuler une
+        // entrée du magasin A en devinant/énumérant l'`id` (IDOR). Placé
+        // AVANT la vérification CSRF — même ordre que
+        // `ProduitController::supprimer()` (charger, vérifier
+        // l'existence/le périmètre, PUIS le jeton) — pour qu'une entrée hors
+        // périmètre réponde 404 même si l'appelant ne connaît/ne peut pas
+        // fournir de jeton CSRF valide pour cet `id` (il n'a jamais pu
+        // charger la page qui l'aurait généré).
+        $this->verifierPerimetre($entreeStock, $perimetreMagasinResolver);
+
+        if (!$this->isCsrfTokenValid('entree-stock-annuler-'.$id, (string) $request->request->get('_csrf_token'))) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
         }
 
         try {
@@ -243,6 +303,7 @@ final class EntreeStockController extends AbstractController
         MagasinRepository $magasinRepository,
         FournisseurRepository $fournisseurRepository,
         ProduitRepository $produitRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::MODIFIER_ANNULER_ENTREE_STOCK);
 
@@ -251,6 +312,11 @@ final class EntreeStockController extends AbstractController
         if (!$entreeStock instanceof EntreeStock) {
             throw $this->createNotFoundException('Entrée de stock introuvable.');
         }
+
+        // Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : même
+        // contrôle que `afficher()`/`annuler()`, avant tout traitement
+        // (GET comme POST).
+        $this->verifierPerimetre($entreeStock, $perimetreMagasinResolver);
 
         $magasin = $magasinRepository->find($entreeStock->getIdMagasin());
 
@@ -318,6 +384,158 @@ final class EntreeStockController extends AbstractController
             'produits' => $magasin instanceof Magasin ? $produitRepository->trouverParMagasin($magasin) : [],
             'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
         ]);
+    }
+
+    /**
+     * UC-M3-03 (Tâche 4) — historique des entrées de stock : recherche par
+     * fournisseur, magasin, période, référence de livraison (tous filtres
+     * optionnels, combinables). Même patron d'écran que
+     * `TransfertProduitController::historique()` (M2, Tâche 4) : filtres via
+     * `$request->query` (GET), dates au format `YYYY-MM-DD` interprétées
+     * comme début/fin de journée.
+     *
+     * Détail (lignes + mouvements générés) : chaque ligne renvoie vers
+     * `entree_stock_afficher` — pas de doublon d'écran ici, décision de
+     * l'implémenteur documentée dans le rapport de tâche (brief : « le
+     * listing courant et l'historique de recherche peuvent être le même
+     * écran... » ne s'applique pas directement ici puisque `formulaire()`
+     * ne liste rien ; c'est `afficher()`, déjà l'écran de détail T22/T21,
+     * qui joue ce rôle).
+     *
+     * Cloisonnement (décision #8) : `EntreeStockRepository::rechercherHistorique()`
+     * filtre par `$perimetre` (non-administrateur → uniquement les
+     * `idsMagasinsVisibles`), même patron que
+     * `ProduitRepository::listerVisiblesPar()`. Le sélecteur de magasin du
+     * formulaire de filtre est lui aussi restreint (`magasinsVisiblesPar()`)
+     * pour qu'un magasinier ne puisse même pas TENTER de filtrer sur un
+     * autre magasin.
+     */
+    #[Route('/entrees-stock', name: 'entree_stock_historique', methods: ['GET'])]
+    public function historique(
+        Request $request,
+        EntreeStockRepository $entreeStockRepository,
+        MagasinRepository $magasinRepository,
+        FournisseurRepository $fournisseurRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $idFournisseurFiltre = $this->valeurOuNullQuery($request, 'id_fournisseur');
+        $idMagasinFiltre = $this->valeurOuNullQuery($request, 'id_magasin');
+        $refLivraisonFiltre = $this->valeurOuNullQuery($request, 'ref_livraison');
+        $filtreDateDebut = (string) $request->query->get('date_debut', '');
+        $filtreDateFin = (string) $request->query->get('date_fin', '');
+
+        $fournisseur = null !== $idFournisseurFiltre ? $fournisseurRepository->find($idFournisseurFiltre) : null;
+        $magasin = null !== $idMagasinFiltre ? $magasinRepository->find($idMagasinFiltre) : null;
+
+        $entrees = $entreeStockRepository->rechercherHistorique(
+            fournisseur: $fournisseur,
+            magasin: $magasin,
+            dateDebut: $this->parseDateDebutDeJournee($filtreDateDebut),
+            dateFin: $this->parseFinDeJournee($filtreDateFin),
+            refLivraison: $refLivraisonFiltre,
+            perimetre: $perimetre,
+        );
+
+        $magasinsVisibles = $this->magasinsVisiblesPar($perimetre, $magasinRepository);
+
+        $magasinsParId = [];
+        foreach ($magasinsVisibles as $magasinVisible) {
+            $magasinsParId[(string) $magasinVisible->getIdMagasin()] = $magasinVisible;
+        }
+
+        return $this->render('approvisionnement/entrees/historique.html.twig', [
+            'entrees' => $entrees,
+            'magasins' => $magasinsVisibles,
+            'magasinsParId' => $magasinsParId,
+            'fournisseurs' => $fournisseurRepository->findBy([], ['nomFournisseur' => 'ASC']),
+            'filtreIdFournisseur' => $idFournisseurFiltre,
+            'filtreIdMagasin' => $idMagasinFiltre,
+            'filtreRefLivraison' => $refLivraisonFiltre,
+            'filtreDateDebut' => $filtreDateDebut,
+            'filtreDateFin' => $filtreDateFin,
+        ]);
+    }
+
+    /**
+     * Cloisonnement (décision #8, câblage rétroactif sur les actions
+     * existantes de la Tâche 2/3 — gap confirmé par la revue de Tâche 3) :
+     * même patron que `ProduitController::formulaire()` (finding I-1, revue
+     * finale M2) — `createNotFoundException()`, jamais un 403, pour ne pas
+     * confirmer l'existence de l'entrée à un utilisateur hors périmètre.
+     */
+    private function verifierPerimetre(EntreeStock $entreeStock, PerimetreMagasinResolver $perimetreMagasinResolver): void
+    {
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        if (!$perimetre->peutVoirMagasin((string) $entreeStock->getIdMagasin())) {
+            throw $this->createNotFoundException('Entrée de stock introuvable.');
+        }
+    }
+
+    /**
+     * Liste des magasins sélectionnables dans un formulaire (création ou
+     * filtre d'historique) : tous pour un administrateur, uniquement ceux du
+     * périmètre sinon — pour qu'un magasinier/une secrétaire ne puisse même
+     * pas TENTER de sélectionner un autre magasin.
+     *
+     * @return list<Magasin>
+     */
+    private function magasinsVisiblesPar(PerimetreMagasin $perimetre, MagasinRepository $magasinRepository): array
+    {
+        if ($perimetre->estAdministrateur) {
+            return $magasinRepository->findBy([], ['nomMagasin' => 'ASC']);
+        }
+
+        if ([] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        return $magasinRepository->findBy(['idMagasin' => $perimetre->idsMagasinsVisibles], ['nomMagasin' => 'ASC']);
+    }
+
+    /**
+     * `date_debut` (format `YYYY-MM-DD`, `<input type="date">`) interprété
+     * comme le tout début de la journée (00:00:00) — filtre inclusif. Même
+     * patron que `TransfertProduitController::parseDateDebutDeJournee()`.
+     */
+    private function parseDateDebutDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 00:00:00');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
+     * `date_fin` interprété comme la toute fin de la journée (23:59:59) —
+     * sans cela, une date de fin filtrerait à tort tout ce qui a été
+     * enregistré APRÈS minuit ce jour-là. Même patron que
+     * `TransfertProduitController::parseFinDeJournee()`.
+     */
+    private function parseFinDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 23:59:59');
+        } catch (\Exception) {
+            return null;
+        }
     }
 
     /**

@@ -7,6 +7,7 @@ namespace App\Infrastructure\Repository;
 use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
+use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -33,10 +34,18 @@ class EntreeStockRepository extends ServiceEntityRepository
     }
 
     /**
-     * UC-M3-03 (Tâche 4, pas celle-ci) : historique des entrées de stock,
-     * filtres tous optionnels. Pas de cloisonnement par magasin câblé ici —
-     * la Tâche 4 s'en charge en filtrant en amont ou en passant les magasins
-     * visibles via `$magasin`.
+     * UC-M3-03 (Tâche 4) : historique des entrées de stock, filtres tous
+     * optionnels.
+     *
+     * Cloisonnement (décision #8) : `$perimetre`, quand fourni et non
+     * administrateur, restreint le résultat aux `idsMagasinsVisibles` —
+     * même patron que `ProduitRepository::listerVisiblesPar()` (retour
+     * anticipé `[]` si l'utilisateur n'a aucun magasin visible, `IN` sinon).
+     * `$magasin` (filtre explicite choisi par l'utilisateur, potentiellement
+     * `null`) reste une condition `AND` séparée : si un magasinier tentait
+     * malgré tout de filtrer sur un magasin hors de son périmètre (bypass de
+     * la liste déroulante restreinte côté contrôleur), les deux conditions
+     * se contrediraient et ne renverraient aucune ligne — pas de fuite.
      *
      * `EntreeStock.IDMagasin` est une FK logique (bigint, sans relation
      * Doctrine réelle — Dictionnaire A.5) : le filtre compare directement la
@@ -51,9 +60,19 @@ class EntreeStockRepository extends ServiceEntityRepository
         ?\DateTimeImmutable $dateDebut,
         ?\DateTimeImmutable $dateFin,
         ?string $refLivraison,
+        ?PerimetreMagasin $perimetre = null,
     ): array {
+        if (null !== $perimetre && !$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
         $qb = $this->createQueryBuilder('e')
             ->orderBy('e.dateAppro', 'DESC');
+
+        if (null !== $perimetre && !$perimetre->estAdministrateur) {
+            $qb->andWhere('e.idMagasin IN (:idsMagasinsVisibles)')
+                ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
 
         if (null !== $fournisseur) {
             $qb->andWhere('e.fournisseur = :fournisseur')

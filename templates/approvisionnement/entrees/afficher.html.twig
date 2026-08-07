@@ -51,10 +51,42 @@
         </tbody>
     </table>
 
-    <a href="{{ path('entree_stock_modifier', { id: entreeStock.idEntreeStock }) }}" class="btn btn-primary">Modifier</a>
+    <h2>Mouvements de stock générés</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Produit</th>
+                <th>Sens</th>
+                <th>Quantité</th>
+                <th>Stock avant</th>
+                <th>Stock après</th>
+                <th>Saisi le</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for mouvement in mouvements %}
+                <tr>
+                    <td>{{ mouvement.produit ? mouvement.produit.reference : '—' }}</td>
+                    <td>{{ mouvement.sens }}</td>
+                    <td>{{ mouvement.quantite }}</td>
+                    <td>{{ mouvement.stockAvant }}</td>
+                    <td>{{ mouvement.stockApres }}</td>
+                    <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">Aucun mouvement de stock rattaché.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
 
-    <form method="post" action="{{ path('entree_stock_annuler', { id: entreeStock.idEntreeStock }) }}" onsubmit="return confirm('Confirmer l\'annulation de cette entrée de stock ? Le stock sera restocké en sens inverse, et l\'entrée définitivement supprimée.');">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-annuler-' ~ entreeStock.idEntreeStock) }}">
-        <button type="submit" class="btn btn-danger">Annuler cette entrée</button>
-    </form>
+    {% if is_granted('MODIFIER_ANNULER_ENTREE_STOCK') %}
+        <a href="{{ path('entree_stock_modifier', { id: entreeStock.idEntreeStock }) }}" class="btn btn-primary">Modifier</a>
+
+        <form method="post" action="{{ path('entree_stock_annuler', { id: entreeStock.idEntreeStock }) }}" onsubmit="return confirm('Confirmer l\'annulation de cette entrée de stock ? Le stock sera restocké en sens inverse, et l\'entrée définitivement supprimée.');">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-annuler-' ~ entreeStock.idEntreeStock) }}">
+            <button type="submit" class="btn btn-danger">Annuler cette entrée</button>
+        </form>
+    {% endif %}
 {% endblock %}
