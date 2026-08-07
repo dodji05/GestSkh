@@ -275,6 +275,215 @@ final class ModifierAnnulerEntreeStockUseCaseTest extends KernelTestCase
         self::assertSame('4', (string) $stock, 'Le stock ne doit pas avoir bougé davantage.');
     }
 
+    /**
+     * T21 (complément Tâche 6) — mêmes vérifications que
+     * `testUneModificationRecreeLEntreeAvecLesNouvellesValeurs`, mais avec
+     * DEUX lignes (deux produits) plutôt qu'une seule, pour prouver que le
+     * mécanisme scale, et avec la vérification EXPLICITE de la continuité de
+     * `IDDocumentSource`/`NumDocumentSource` à travers la suppression : les
+     * mouvements `ANNULATION_APPROVISIONNEMENT` doivent porter
+     * `IDDocumentSource = ancienId` (l'entrée disparue) et les mouvements
+     * `APPROVISIONNEMENT` de la recréation `IDDocumentSource = nouvelId` —
+     * ce que ni `testUneModificationRecreeLEntreeAvecLesNouvellesValeurs`
+     * (une seule ligne, ne vérifie pas le mouvement d'annulation) ni T22
+     * (pas de recréation) ne couvrent.
+     */
+    public function testUneModificationAvecPlusieursLignesRecreeTousLesMouvementsEtLIdentifiantDeDocumentSource(): void
+    {
+        $produitA = $this->creerProduitJetable($this->magasin1);
+        $produitB = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $commandeInitiale = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-01-15'),
+            lignes: [
+                new LigneEntreeStockCommande(idProduit: $produitA->getIdProduit(), quantite: '7'),
+                new LigneEntreeStockCommande(idProduit: $produitB->getIdProduit(), quantite: '9'),
+            ],
+        );
+        $entreeStock = $this->saisirUseCase->execute($commandeInitiale, 'testeur.uc-m3-02')->entreeStock;
+        $ancienId = $entreeStock->getIdEntreeStock();
+
+        $nouvellesValeurs = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-02-01'),
+            lignes: [
+                new LigneEntreeStockCommande(idProduit: $produitA->getIdProduit(), quantite: '3'),
+                new LigneEntreeStockCommande(idProduit: $produitB->getIdProduit(), quantite: '12'),
+            ],
+        );
+
+        $resultat = $this->useCase->execute($entreeStock, $nouvellesValeurs, 'testeur.uc-m3-02');
+        $nouvelId = $resultat->nouvelleEntreeStock?->getIdEntreeStock();
+        self::assertNotNull($nouvelId);
+        self::assertNotSame($ancienId, $nouvelId);
+
+        $nouvellesLignes = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneEntreStock WHERE `IDEntréeStock` = ?',
+            [$nouvelId],
+        );
+        self::assertCount(2, $nouvellesLignes, 'Les DEUX lignes de la recréation doivent être présentes.');
+
+        // Un mouvement ANNULATION_APPROVISIONNEMENT par ancienne ligne,
+        // rattaché à l'ANCIENNE entrée (IDDocumentSource = ancienId), avec la
+        // référence de livraison capturée AVANT suppression (NumDocumentSource).
+        foreach ([['produit' => $produitA, 'quantite' => '7'], ['produit' => $produitB, 'quantite' => '9']] as $attendu) {
+            $mouvementsAnnulation = $this->connection->fetchAllAssociative(
+                'SELECT * FROM MouvementStock WHERE IDProduit = ? AND TypeMouvement = ? AND IDDocumentSource = ?',
+                [$attendu['produit']->getIdProduit(), 'ANNULATION_APPROVISIONNEMENT', $ancienId],
+            );
+            self::assertCount(
+                1,
+                $mouvementsAnnulation,
+                sprintf('Un mouvement ANNULATION_APPROVISIONNEMENT rattaché à l\'ANCIENNE entrée (%s) est attendu pour %s.', $ancienId, $attendu['produit']->getReference()),
+            );
+            self::assertSame($attendu['quantite'], (string) $mouvementsAnnulation[0]['Quantité']);
+            self::assertSame('S', $mouvementsAnnulation[0]['Sens']);
+            self::assertSame(
+                $refLivraison,
+                $mouvementsAnnulation[0]['NumDocumentSource'],
+                'NumDocumentSource doit survivre à la suppression du document (CLAUDE.md).',
+            );
+        }
+
+        // Un mouvement APPROVISIONNEMENT par nouvelle ligne, rattaché à la
+        // NOUVELLE entrée (IDDocumentSource = nouvelId) — la même
+        // NumDocumentSource (RefLivraison réutilisée) prouve la continuité à
+        // travers la suppression/recréation.
+        foreach ([['produit' => $produitA, 'quantite' => '3'], ['produit' => $produitB, 'quantite' => '12']] as $attendu) {
+            $mouvementsAppro = $this->connection->fetchAllAssociative(
+                'SELECT * FROM MouvementStock WHERE IDProduit = ? AND TypeMouvement = ? AND IDDocumentSource = ?',
+                [$attendu['produit']->getIdProduit(), 'APPROVISIONNEMENT', $nouvelId],
+            );
+            self::assertCount(
+                1,
+                $mouvementsAppro,
+                sprintf('Un mouvement APPROVISIONNEMENT rattaché à la NOUVELLE entrée (%s) est attendu pour %s.', $nouvelId, $attendu['produit']->getReference()),
+            );
+            self::assertSame($attendu['quantite'], (string) $mouvementsAppro[0]['Quantité']);
+            self::assertSame('E', $mouvementsAppro[0]['Sens']);
+            self::assertSame($refLivraison, $mouvementsAppro[0]['NumDocumentSource']);
+        }
+
+        // Stock net par produit : 0 initial + ancienne quantité - ancienne
+        // quantité (annulation) + nouvelle quantité (recréation).
+        $stockA = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produitA->getIdProduit()]);
+        self::assertSame('3', (string) $stockA);
+        $stockB = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produitB->getIdProduit()]);
+        self::assertSame('12', (string) $stockB);
+    }
+
+    /**
+     * Snapshot d'audit `SUPPRESSION` (Tâche 6) — le brief exige une
+     * vérification du contenu JSON COMPLET (en-tête + TOUTES les lignes), pas
+     * seulement de sa présence (`testUneAnnulationPureRestockeEtSupprimeLEntree`
+     * ne vérifie qu'un `assertStringContainsString` sur la RefLivraison). Ici
+     * on décode le JSON et on vérifie chaque champ de l'en-tête et les DEUX
+     * lignes de l'entrée, snapshotées AVANT la suppression physique.
+     */
+    public function testLeSnapshotDauditSuppressionContientLenTeteEtToutesLesLignesEnJson(): void
+    {
+        $produitA = $this->creerProduitJetable($this->magasin1);
+        $produitB = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-03-10'),
+            lignes: [
+                new LigneEntreeStockCommande(idProduit: $produitA->getIdProduit(), quantite: '5'),
+                new LigneEntreeStockCommande(idProduit: $produitB->getIdProduit(), quantite: '8'),
+            ],
+        );
+        $entreeStock = $this->saisirUseCase->execute($commande, 'testeur.uc-m3-02')->entreeStock;
+        $idEntree = $entreeStock->getIdEntreeStock();
+
+        $this->useCase->execute($entreeStock, null, 'testeur.uc-m3-02');
+
+        $audit = $this->connection->fetchAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? AND Action = ?',
+            ['EntreeStock', $idEntree, 'SUPPRESSION'],
+        );
+        self::assertNotFalse($audit, 'Un audit SUPPRESSION doit exister.');
+        self::assertSame('testeur.uc-m3-02', $audit['Utilisateur']);
+        self::assertSame('SYMFONY', $audit['Application']);
+        self::assertSame($refLivraison, $audit['NumDocument'], 'Le numéro de document doit être capturé dans l\'audit lui-même.');
+        self::assertSame($this->magasin1->getIdMagasin(), (string) $audit['IDMagasin']);
+
+        $snapshot = json_decode((string) $audit['AnciennesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($snapshot);
+
+        self::assertSame($this->fournisseur->getIdFournisseur(), (string) $snapshot['idFournisseur'], 'En-tête : fournisseur.');
+        self::assertSame($refLivraison, $snapshot['refLivraison'], 'En-tête : RefLivraison.');
+        self::assertSame('2026-03-10', $snapshot['dateAppro'], 'En-tête : date d\'approvisionnement.');
+        self::assertSame($this->magasin1->getIdMagasin(), (string) $snapshot['idMagasin'], 'En-tête : magasin.');
+
+        self::assertIsArray($snapshot['lignes']);
+        self::assertCount(2, $snapshot['lignes'], 'Le snapshot doit capturer TOUTES les lignes, pas seulement la première.');
+
+        $lignesParProduit = [];
+        foreach ($snapshot['lignes'] as $ligne) {
+            $lignesParProduit[(string) $ligne['idProduit']] = $ligne;
+        }
+
+        self::assertArrayHasKey((string) $produitA->getIdProduit(), $lignesParProduit);
+        self::assertSame('5', (string) $lignesParProduit[(string) $produitA->getIdProduit()]['quantite']);
+        self::assertSame($produitA->getReference(), $lignesParProduit[(string) $produitA->getIdProduit()]['reference']);
+
+        self::assertArrayHasKey((string) $produitB->getIdProduit(), $lignesParProduit);
+        self::assertSame('8', (string) $lignesParProduit[(string) $produitB->getIdProduit()]['quantite']);
+        self::assertSame($produitB->getReference(), $lignesParProduit[(string) $produitB->getIdProduit()]['reference']);
+    }
+
+    /**
+     * RG-APP-07 (complément Tâche 6) — le refus doit laisser l'entrée
+     * INTACTE, pas seulement présente : ses lignes doivent elles aussi être
+     * encore là, avec leurs quantités d'origine, ce que
+     * `testUneAnnulationEstRefuseeSiLeStockNeSuffitPlus` ne vérifie pas
+     * (il s'arrête à la présence de l'en-tête).
+     */
+    public function testUneAnnulationRefuseeNeToucheAucuneLigneDeLEntree(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $entreeStock = $this->saisirEntree($produit, $refLivraison, '10');
+        $idEntree = $entreeStock->getIdEntreeStock();
+
+        $this->gestionnaireStock->enregistrerMouvements([
+            new DemandeMouvement(
+                produit: $produit,
+                sens: 'S',
+                quantite: '6',
+                typeMouvement: 'LIVRAISON',
+                origine: 'TEST',
+                application: 'SYMFONY',
+                typeDocumentSource: 'BON_LIVRAISON',
+            ),
+        ]);
+
+        try {
+            $this->useCase->execute($entreeStock, null, 'testeur.uc-m3-02');
+            self::fail('AnnulationEntreeImpossibleException attendue.');
+        } catch (AnnulationEntreeImpossibleException) {
+            // Attendu — c'est l'état final qui nous intéresse ici.
+        }
+
+        $lignesEncore = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneEntreStock WHERE `IDEntréeStock` = ?',
+            [$idEntree],
+        );
+        self::assertCount(1, $lignesEncore, 'La ligne de l\'entrée refusée ne doit pas avoir bougé.');
+        self::assertSame('10', (string) $lignesEncore[0]['Quantité'], 'La quantité d\'origine doit être inchangée.');
+    }
+
     private function saisirEntree(Produit $produit, string $refLivraison, string $quantite): EntreeStock
     {
         $commande = new SaisirEntreeStockCommande(
