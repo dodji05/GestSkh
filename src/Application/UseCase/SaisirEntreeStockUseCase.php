@@ -1,0 +1,292 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\UseCase;
+
+use App\Application\Command\SaisirEntreeStockCommande;
+use App\Application\Result\SaisirEntreeStockResultat;
+use App\Domain\Entity\EntreeStock;
+use App\Domain\Entity\LigneEntreStock;
+use App\Domain\Entity\Magasin;
+use App\Domain\Entity\Produit;
+use App\Domain\Exception\MagasinObligatoireException;
+use App\Domain\Exception\ProduitMagasinIncompatibleException;
+use App\Domain\Exception\QuantiteInvalideException;
+use App\Domain\Exception\RefLivraisonDejaUtiliseeException;
+use App\Domain\Service\DemandeMouvement;
+use App\Domain\Service\GestionnaireStock;
+use App\Infrastructure\Audit\Action;
+use App\Infrastructure\Audit\AuditTrail;
+use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
+use App\Infrastructure\Repository\EntreeStockRepository;
+use App\Infrastructure\Repository\FournisseurRepository;
+use App\Infrastructure\Repository\MagasinRepository;
+use App\Infrastructure\Repository\ProduitRepository;
+use Doctrine\ORM\EntityManagerInterface;
+
+/**
+ * UC-M3-01 — saisie d'une entrée de stock (docs/Lot2/05_SFD, §UC-M3-01).
+ * Premier use case du projet où saisir un document métier fait réellement
+ * bouger `Stock`/`MouvementStock` via `GestionnaireStock` (CLAUDE.md règle 4).
+ *
+ * Contrôle de permission (`Permission::SAISIR_ENTREE_STOCK`) fait par le
+ * contrôleur, jamais ici (CLAUDE.md règle 3 — même philosophie que
+ * `CreerModifierProduitUseCase`).
+ *
+ * Revue du plan (Tâche 2) : transaction gérée MANUELLEMENT ici plutôt que via
+ * `EntityManagerInterface::wrapInTransaction()` — même patron et même
+ * justification que `CreerModifierProduitUseCase::execute()` (relire son
+ * docblock pour le détail complet). `wrapInTransaction()` ferme
+ * systématiquement l'EntityManager (`close()` dans son `finally`) sur TOUTE
+ * exception, y compris les refus métier ATTENDUS de ce use case
+ * (RG-APP-02/03/04/05) : le contrôleur doit pouvoir réafficher le formulaire
+ * dans la MÊME requête après un tel refus, ce qui suppose de recharger la
+ * liste des produits du magasin choisi (`ProduitRepository::trouverParMagasin()`)
+ * — un accès EntityManager après le `catch`, exactement le scénario qui
+ * provoquait un `EntityManagerClosed` (500) avant la correction de M2 Tâche
+ * 4/correction finale. `entityManager->clear()` détache les entités gérées
+ * sans fermer l'EntityManager ; une erreur véritablement inattendue garde,
+ * elle, la fermeture complète (protection standard de Doctrine).
+ */
+final class SaisirEntreeStockUseCase
+{
+    /** CLAUDE.md règle 7 : toute écriture Symfony est signée SYMFONY. */
+    private const APPLICATION = 'SYMFONY';
+
+    /** Origine du mouvement : saisie manuelle d'une entrée de stock. */
+    private const ORIGINE_MOUVEMENT = 'SAISIE';
+
+    /**
+     * Structure figée : `EntréeStock.SaisiPar` est VARCHAR(40) — même
+     * convention que `CreerModifierProduitUseCase` (voir
+     * `IdentifiantLegacyTronque` pour le détail complet, applicable à tout
+     * le projet).
+     */
+    private const IDENTIFIANT_LEGACY_LONGUEUR_MAX = 40;
+
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly MagasinRepository $magasinRepository,
+        private readonly ProduitRepository $produitRepository,
+        private readonly FournisseurRepository $fournisseurRepository,
+        private readonly EntreeStockRepository $entreeStockRepository,
+        private readonly GestionnaireStock $gestionnaireStock,
+        private readonly AuditTrail $auditTrail,
+    ) {
+    }
+
+    /**
+     * @throws MagasinObligatoireException        RG-APP-02, magasin manquant
+     * @throws RefLivraisonDejaUtiliseeException   RG-APP-03, référence de
+     *                                             livraison déjà utilisée
+     * @throws ProduitMagasinIncompatibleException RG-APP-05, produit hors du
+     *                                             magasin de l'entrée (ou
+     *                                             identifiant de produit
+     *                                             inconnu — défense en
+     *                                             profondeur contre un
+     *                                             formulaire trafiqué, le
+     *                                             sélecteur réel étant
+     *                                             restreint côté contrôleur)
+     * @throws QuantiteInvalideException           RG-APP-04, quantité
+     *                                             agrégée (décision #3) ≤ 0
+     */
+    public function execute(SaisirEntreeStockCommande $commande, string $utilisateur): SaisirEntreeStockResultat
+    {
+        $connexion = $this->entityManager->getConnection();
+        $connexion->beginTransaction();
+
+        try {
+            $magasin = $this->resoudreMagasinObligatoire($commande->idMagasin);
+
+            $this->verifierRefLivraisonUnique($commande->refLivraison);
+
+            // Décision #3 : agrégation AUTOMATIQUE des lignes portant le même
+            // idProduit (quantités sommées), AVANT toute validation de ligne
+            // — transformation silencieuse, pas de confirmation en deux temps.
+            $quantitesParIdProduit = $this->agregerLignesParProduit($commande->lignes);
+
+            $identifiantLegacy = IdentifiantLegacyTronque::pour(
+                $utilisateur,
+                self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
+            );
+
+            $entreeStock = new EntreeStock();
+            $entreeStock->setFournisseur($this->fournisseurRepository->find($commande->idFournisseur));
+            $entreeStock->setDateAppro($commande->dateAppro);
+            $entreeStock->setRefLivraison($commande->refLivraison);
+            $entreeStock->setIdMagasin($magasin->getIdMagasin());
+            $entreeStock->setSaisiPar($identifiantLegacy);
+            $entreeStock->setSaisiLe(new \DateTimeImmutable());
+
+            $this->entityManager->persist($entreeStock);
+            $this->entityManager->flush();
+
+            $lignesEntreStock = [];
+            foreach ($quantitesParIdProduit as $idProduit => $quantite) {
+                $produit = $this->produitRepository->find($idProduit);
+
+                // RG-APP-05 : un produit hors du magasin de l'entrée (ou
+                // introuvable — même traitement, défense en profondeur) est
+                // refusé. `MouvementStock.IDMagasin` vient toujours du
+                // produit (CLAUDE.md), jamais de l'en-tête du document :
+                // c'est précisément ce que cette vérification protège.
+                if (!$produit instanceof Produit || $produit->getMagasin()?->getIdMagasin() !== $magasin->getIdMagasin()) {
+                    throw ProduitMagasinIncompatibleException::pour($magasin);
+                }
+
+                // RG-APP-04 : validée ICI, sur la quantité APRÈS agrégation,
+                // avec le message exact de la matrice des règles — plutôt
+                // que de dépendre du message générique de
+                // `GestionnaireStock::validerQuantite()`
+                // (`QuantiteInvalideException::doitEtreStrictementPositive()`).
+                if ($quantite <= 0) {
+                    throw QuantiteInvalideException::pourEntreeStock();
+                }
+
+                $ligne = new LigneEntreStock();
+                $ligne->setProduit($produit);
+                // Champs figés au moment de la saisie, même patron que
+                // `LigneCde` (CLAUDE.md, « points d'attention du schéma
+                // legacy ») : PAS une FK vivante, une copie.
+                $ligne->setReference($produit->getReference());
+                $ligne->setLibelle($produit->getLibelle());
+                $ligne->setQuantite($quantite);
+                $ligne->setEntreeStock($entreeStock);
+
+                $this->entityManager->persist($ligne);
+
+                $lignesEntreStock[] = ['produit' => $produit, 'quantite' => $quantite, 'ligne' => $ligne];
+            }
+
+            $this->entityManager->flush();
+
+            $demandes = [];
+            foreach ($lignesEntreStock as $donnees) {
+                /** @var Produit $produit */
+                $produit = $donnees['produit'];
+                /** @var int $quantite */
+                $quantite = $donnees['quantite'];
+                /** @var LigneEntreStock $ligne */
+                $ligne = $donnees['ligne'];
+
+                $demandes[] = new DemandeMouvement(
+                    produit: $produit,
+                    sens: 'E',
+                    quantite: (string) $quantite,
+                    typeMouvement: 'APPROVISIONNEMENT',
+                    origine: self::ORIGINE_MOUVEMENT,
+                    application: self::APPLICATION,
+                    typeDocumentSource: 'ENTREE_STOCK',
+                    idDocumentSource: $entreeStock->getIdEntreeStock(),
+                    idLigneDocumentSource: $ligne->getIdLigneEntreStock(),
+                    numDocumentSource: $entreeStock->getRefLivraison(),
+                    saisiPar: $identifiantLegacy,
+                );
+            }
+
+            // CLAUDE.md règle 4 : GestionnaireStock, seul écrivain de
+            // Stock/MouvementStock — audite lui-même MOUVEMENT_STOCK par
+            // ligne, en plus de la CREATION journalisée ci-dessous sur
+            // l'entrée elle-même (deux écritures d'audit distinctes).
+            $this->gestionnaireStock->enregistrerMouvements($demandes);
+
+            $this->journaliserCreation($entreeStock, $utilisateur, $quantitesParIdProduit);
+
+            $connexion->commit();
+
+            return new SaisirEntreeStockResultat($entreeStock);
+        } catch (
+            MagasinObligatoireException|
+            RefLivraisonDejaUtiliseeException|
+            ProduitMagasinIncompatibleException|
+            QuantiteInvalideException $exception
+        ) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->clear();
+
+            throw $exception;
+        } catch (\Throwable $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->close();
+
+            throw $exception;
+        }
+    }
+
+    private function resoudreMagasinObligatoire(?string $idMagasin): Magasin
+    {
+        if (null === $idMagasin || '' === $idMagasin) {
+            throw MagasinObligatoireException::pourEntreeStock();
+        }
+
+        $magasin = $this->magasinRepository->find($idMagasin);
+
+        if (!$magasin instanceof Magasin) {
+            throw MagasinObligatoireException::pourEntreeStock();
+        }
+
+        return $magasin;
+    }
+
+    private function verifierRefLivraisonUnique(string $refLivraison): void
+    {
+        $existante = $this->entreeStockRepository->rechercherParRefLivraison($refLivraison);
+
+        if (null !== $existante) {
+            throw RefLivraisonDejaUtiliseeException::dejaUtilisee();
+        }
+    }
+
+    /**
+     * Décision #3 : les lignes portant le même `idProduit` sont sommées,
+     * AVANT toute validation de ligne (RG-APP-04/RG-APP-05) — transformation
+     * silencieuse, pas de confirmation en deux temps.
+     *
+     * @param list<\App\Application\Command\LigneEntreeStockCommande> $lignes
+     * @return array<string, int> quantité totale indexée par idProduit,
+     *                            ordre de première apparition préservé
+     */
+    private function agregerLignesParProduit(array $lignes): array
+    {
+        $quantitesParIdProduit = [];
+
+        foreach ($lignes as $ligne) {
+            $quantitesParIdProduit[$ligne->idProduit] =
+                ($quantitesParIdProduit[$ligne->idProduit] ?? 0) + (int) $ligne->quantite;
+        }
+
+        return $quantitesParIdProduit;
+    }
+
+    /**
+     * @param array<string, int> $quantitesParIdProduit
+     */
+    private function journaliserCreation(EntreeStock $entreeStock, string $utilisateur, array $quantitesParIdProduit): void
+    {
+        $entree = $this->auditTrail->construire(
+            action: Action::CREATION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'EntreeStock',
+            idEntite: $entreeStock->getIdEntreeStock(),
+            numDocument: $entreeStock->getRefLivraison(),
+            idMagasin: $entreeStock->getIdMagasin(),
+            nouvellesValeurs: [
+                'idFournisseur' => $entreeStock->getFournisseur()?->getIdFournisseur(),
+                'refLivraison' => $entreeStock->getRefLivraison(),
+                'dateAppro' => $entreeStock->getDateAppro()?->format('Y-m-d'),
+                'lignes' => $quantitesParIdProduit,
+            ],
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+}
