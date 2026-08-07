@@ -12,6 +12,8 @@ use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
+use App\Domain\Exception\FournisseurIntrouvableException;
+use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
@@ -136,6 +138,15 @@ final class SaisirEntreeStockUseCaseTest extends KernelTestCase
         self::assertSame('25', (string) $mouvements[0]['Quantité']);
         self::assertSame('SYMFONY', $mouvements[0]['Application'], 'CLAUDE.md règle 7 : signé SYMFONY.');
         self::assertSame($commande->refLivraison, $mouvements[0]['NumDocumentSource']);
+        // I-1 (revue finale M3) : `Origine` doit rester dans le domaine
+        // contractuel MANUEL/AUTO/MIGRATION (docs/Lot3/14_Contrat_Interoperabilite_WinDev.md),
+        // conformément au scénario S1 de la spécification MouvementStock.
+        self::assertSame('MANUEL', $mouvements[0]['Origine']);
+        // I-2 (revue finale M3) : TypeTiers/IDTiers/NomTiers = FOURNISSEUR/{id}/{nom},
+        // scénario S1 (Approvisionnement, T20) de la spécification.
+        self::assertSame('FOURNISSEUR', $mouvements[0]['TypeTiers']);
+        self::assertSame($this->fournisseur->getIdFournisseur(), (string) $mouvements[0]['IDTiers']);
+        self::assertSame($this->fournisseur->getNomFournisseur(), $mouvements[0]['NomTiers']);
 
         $auditsEntree = $this->connection->fetchAllAssociative(
             'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ?',
@@ -401,6 +412,73 @@ final class SaisirEntreeStockUseCaseTest extends KernelTestCase
             ['EntreeStock', $refLivraison],
         );
         self::assertCount(0, $auditsEntree, 'E3 : aucune écriture d\'audit CREATION ne doit subsister.');
+    }
+
+    /**
+     * I-3 (revue finale M3, scénario d'échec T20) : toutes les lignes sont
+     * vides (le contrôleur les a déjà filtrées avant d'atteindre le use
+     * case, `extraireLignes()` ignore silencieusement les lignes vierges) —
+     * `$commande->lignes` arrive donc VIDE ici. AVANT le correctif, cela
+     * créait un en-tête `EntréeStock` orphelin qui consommait définitivement
+     * la RefLivraison. Après le correctif : refus propre, RIEN n'est écrit.
+     */
+    public function testUneSaisieSansAucuneLigneEstRefusee(): void
+    {
+        $refLivraison = $this->refLivraisonJetable();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-01-15'),
+            lignes: [],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m3-01');
+            self::fail('LigneRequiseException attendue.');
+        } catch (LigneRequiseException $exception) {
+            self::assertSame('Une entrée doit comporter au moins une ligne.', $exception->getMessage());
+        }
+
+        $entree = $this->connection->fetchAssociative(
+            'SELECT `IDEntréeStock` FROM `EntréeStock` WHERE RefLivraison = ?',
+            [$refLivraison],
+        );
+        self::assertFalse($entree, 'I-3 : aucun en-tête orphelin ne doit avoir été inséré — la RefLivraison doit rester réutilisable.');
+    }
+
+    /**
+     * M-1 (revue finale M3) : un identifiant de fournisseur non vide mais
+     * inexistant en base (formulaire trafiqué, fournisseur supprimé entre le
+     * chargement du formulaire et la soumission) est refusé au lieu de créer
+     * silencieusement une entrée SANS fournisseur.
+     */
+    public function testUnFournisseurInexistantEstRefuse(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: '999999999',
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-01-15'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: '5')],
+        );
+
+        try {
+            $this->useCase->execute($commande, 'testeur.uc-m3-01');
+            self::fail('FournisseurIntrouvableException attendue.');
+        } catch (FournisseurIntrouvableException $exception) {
+            self::assertSame('Fournisseur, magasin et date sont obligatoires.', $exception->getMessage());
+        }
+
+        $entree = $this->connection->fetchAssociative(
+            'SELECT `IDEntréeStock` FROM `EntréeStock` WHERE RefLivraison = ?',
+            [$refLivraison],
+        );
+        self::assertFalse($entree, 'M-1 : aucune entrée ne doit avoir été insérée.');
     }
 
     private function refLivraisonJetable(): string

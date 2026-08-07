@@ -7,9 +7,12 @@ namespace App\Application\UseCase;
 use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\Result\SaisirEntreeStockResultat;
 use App\Domain\Entity\EntreeStock;
+use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\LigneEntreStock;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
+use App\Domain\Exception\FournisseurIntrouvableException;
+use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
@@ -80,8 +83,17 @@ final class SaisirEntreeStockUseCase
     /** CLAUDE.md règle 7 : toute écriture Symfony est signée SYMFONY. */
     private const APPLICATION = 'SYMFONY';
 
-    /** Origine du mouvement : saisie manuelle d'une entrée de stock. */
-    private const ORIGINE_MOUVEMENT = 'SAISIE';
+    /**
+     * Origine du mouvement : saisie manuelle d'une entrée de stock.
+     * `MouvementStock.Origine` est un domaine FERMÉ (`docs/Lot3/14_Contrat_Interoperabilite_WinDev.md` :
+     * `MANUEL` · `AUTO` · `MIGRATION`), confirmé par le scénario S1
+     * (Approvisionnement, T20) de `docs/Lot1/04_Specification_MouvementStock_Audit_Inventaire.md`,
+     * qui fixe explicitement `Origine = MANUEL` pour ce cas précis. `'SAISIE'`
+     * (finding I-1, revue finale de branche M3) était une valeur inédite,
+     * absente du domaine contractuel — invisible pour WinDev, qui filtre sur
+     * `Origine` en lisant la même table (CLAUDE.md règle 7).
+     */
+    private const ORIGINE_MOUVEMENT = 'MANUEL';
 
     /**
      * Structure figée : `EntréeStock.SaisiPar` est VARCHAR(40) — même
@@ -132,7 +144,9 @@ final class SaisirEntreeStockUseCase
             MagasinObligatoireException|
             RefLivraisonDejaUtiliseeException|
             ProduitMagasinIncompatibleException|
-            QuantiteInvalideException $exception
+            QuantiteInvalideException|
+            FournisseurIntrouvableException|
+            LigneRequiseException $exception
         ) {
             if ($connexion->isTransactionActive()) {
                 $connexion->rollBack();
@@ -166,6 +180,11 @@ final class SaisirEntreeStockUseCase
      *                                             magasin de l'entrée
      * @throws QuantiteInvalideException           RG-APP-04, quantité
      *                                             agrégée (décision #3) ≤ 0
+     * @throws FournisseurIntrouvableException     RG-APP-01, fournisseur
+     *                                             manquant ou inexistant (M-1)
+     * @throws LigneRequiseException               RG-APP-01, aucune ligne
+     *                                             exploitable après
+     *                                             agrégation (finding I-3)
      */
     public function executeCoeur(SaisirEntreeStockCommande $commande, string $utilisateur): SaisirEntreeStockResultat
     {
@@ -180,13 +199,26 @@ final class SaisirEntreeStockUseCase
         // — transformation silencieuse, pas de confirmation en deux temps.
         $quantitesParIdProduit = $this->agregerLignesParProduit($commande->lignes);
 
+        // RG-APP-01 (finding I-3, revue finale M3) : « ...et au moins une
+        // ligne » — le texte complet de la règle, jamais vérifié avant ce
+        // correctif. Contrôle posé ICI, APRÈS l'agrégation mais AVANT toute
+        // écriture (même le premier `flush()` de l'EntreeStock, quelques
+        // lignes plus bas) : sans lui, un formulaire soumis avec toutes ses
+        // lignes vides créait un en-tête orphelin qui consommait
+        // définitivement la RefLivraison (contrainte UNIQUE).
+        if ([] === $quantitesParIdProduit) {
+            throw LigneRequiseException::pourEntreeStock();
+        }
+
+        $fournisseur = $this->resoudreFournisseurObligatoire($commande->idFournisseur);
+
         $identifiantLegacy = IdentifiantLegacyTronque::pour(
             $utilisateur,
             self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
         );
 
         $entreeStock = new EntreeStock();
-        $entreeStock->setFournisseur($this->fournisseurRepository->find($commande->idFournisseur));
+        $entreeStock->setFournisseur($fournisseur);
         $entreeStock->setDateAppro($commande->dateAppro);
         $entreeStock->setRefLivraison($commande->refLivraison);
         $entreeStock->setIdMagasin($magasin->getIdMagasin());
@@ -255,6 +287,17 @@ final class SaisirEntreeStockUseCase
                 idDocumentSource: $entreeStock->getIdEntreeStock(),
                 idLigneDocumentSource: $ligne->getIdLigneEntreStock(),
                 numDocumentSource: $entreeStock->getRefLivraison(),
+                // I-2 (revue finale M3) : scénario S1 (spécification
+                // MouvementStock, T20) impose TypeTiers/IDTiers/NomTiers =
+                // FOURNISSEUR/{id}/{nom au moment T} sur le mouvement
+                // APPROVISIONNEMENT — NomTiers fait partie des « champs à ne
+                // jamais omettre » du contrat WinDev, le nom figé au moment
+                // du mouvement, car après une annulation pure (T22) l'entrée
+                // est physiquement supprimée et le mouvement devient la SEULE
+                // trace exploitable côté stock pour retrouver le fournisseur.
+                typeTiers: 'FOURNISSEUR',
+                idTiers: $fournisseur->getIdFournisseur(),
+                nomTiers: $fournisseur->getNomFournisseur(),
                 saisiPar: $identifiantLegacy,
             );
         }
@@ -297,6 +340,29 @@ final class SaisirEntreeStockUseCase
         }
 
         return $magasin;
+    }
+
+    /**
+     * M-1 (revue finale de branche M3) : `SaisirEntreeStockCommande::$idFournisseur`
+     * n'est vérifié par le validateur Symfony que pour la présence d'une
+     * valeur non vide — un identifiant inexistant en base (`find()` retourne
+     * `null`) traversait silencieusement, créant une entrée SANS fournisseur
+     * alors que RG-APP-01 le rend obligatoire. Même patron que
+     * `resoudreMagasinObligatoire()`.
+     */
+    private function resoudreFournisseurObligatoire(?string $idFournisseur): Fournisseur
+    {
+        if (null === $idFournisseur || '' === $idFournisseur) {
+            throw FournisseurIntrouvableException::pourEntreeStock();
+        }
+
+        $fournisseur = $this->fournisseurRepository->find($idFournisseur);
+
+        if (!$fournisseur instanceof Fournisseur) {
+            throw FournisseurIntrouvableException::pourEntreeStock();
+        }
+
+        return $fournisseur;
     }
 
     private function verifierRefLivraisonUnique(string $refLivraison): void

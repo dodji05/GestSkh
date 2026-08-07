@@ -15,6 +15,7 @@ use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\AnnulationEntreeImpossibleException;
+use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Service\DemandeMouvement;
 use App\Domain\Service\GestionnaireStock;
 use Doctrine\DBAL\Connection;
@@ -138,6 +139,15 @@ final class ModifierAnnulerEntreeStockUseCaseTest extends KernelTestCase
             $mouvementsAnnulation[0]['NumDocumentSource'],
             'NumDocumentSource doit survivre à la suppression du document (CLAUDE.md).',
         );
+        // I-1 (revue finale M3) : `Origine` doit rester dans le domaine
+        // contractuel MANUEL/AUTO/MIGRATION.
+        self::assertSame('MANUEL', $mouvementsAnnulation[0]['Origine']);
+        // I-2 (revue finale M3) : le fournisseur doit être figé sur le
+        // mouvement d'annulation AVANT la suppression physique de l'entrée
+        // — seule trace exploitable côté stock une fois l'entrée disparue.
+        self::assertSame('FOURNISSEUR', $mouvementsAnnulation[0]['TypeTiers']);
+        self::assertSame($this->fournisseur->getIdFournisseur(), (string) $mouvementsAnnulation[0]['IDTiers']);
+        self::assertSame($this->fournisseur->getNomFournisseur(), $mouvementsAnnulation[0]['NomTiers']);
 
         $auditsSuppression = $this->connection->fetchAllAssociative(
             'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? AND Action = ?',
@@ -482,6 +492,77 @@ final class ModifierAnnulerEntreeStockUseCaseTest extends KernelTestCase
         );
         self::assertCount(1, $lignesEncore, 'La ligne de l\'entrée refusée ne doit pas avoir bougé.');
         self::assertSame('10', (string) $lignesEncore[0]['Quantité'], 'La quantité d\'origine doit être inchangée.');
+    }
+
+    /**
+     * I-3 (revue finale M3, scénario d'échec T21, le plus grave) : sur
+     * l'écran de modification, l'utilisateur vide toutes les lignes et
+     * soumet. AVANT le correctif, le use case déroulait intégralement :
+     * RG-APP-07 OK → snapshot → annulation (déstockage RÉEL) → suppression
+     * physique → recréation d'un en-tête SANS AUCUNE LIGNE, transaction
+     * committée, aucune erreur. Après le correctif : `executeCoeur()` (appelé
+     * par l'étape 5, recréation) refuse AVANT toute écriture propre à la
+     * recréation, mais la transaction ENGLOBANTE (snapshot + annulation +
+     * suppression déjà exécutés) doit être intégralement annulée (CLAUDE.md
+     * règle 5, tout ou rien) : l'entrée d'origine, son stock et sa ligne
+     * doivent ressortir INCHANGÉS.
+     */
+    public function testUneModificationSansAucuneLigneEstRefuseeEtNAnnuleRienDefinitivement(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $refLivraison = $this->refLivraisonJetable();
+
+        $entreeStock = $this->saisirEntree($produit, $refLivraison, '25');
+        $idEntree = $entreeStock->getIdEntreeStock();
+
+        $stockApresSaisie = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('25', (string) $stockApresSaisie);
+
+        $nouvellesValeurs = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-02-01'),
+            lignes: [],
+        );
+
+        try {
+            $this->useCase->execute($entreeStock, $nouvellesValeurs, 'testeur.uc-m3-02');
+            self::fail('LigneRequiseException attendue.');
+        } catch (LigneRequiseException $exception) {
+            self::assertSame('Une entrée doit comporter au moins une ligne.', $exception->getMessage());
+        }
+
+        // Rien n'a bougé : ni le stock (pas de déstockage réel), ni
+        // l'entrée d'origine (pas de suppression physique persistée), ni sa
+        // ligne — le rollback de la transaction englobante a tout défait.
+        $stockApresTentative = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('25', (string) $stockApresTentative, 'I-3/T21 : le stock ne doit pas avoir bougé (rollback intégral).');
+
+        $entreeEncore = $this->connection->fetchAssociative(
+            'SELECT `IDEntréeStock` FROM `EntréeStock` WHERE `IDEntréeStock` = ?',
+            [$idEntree],
+        );
+        self::assertNotFalse($entreeEncore, 'I-3/T21 : l\'entrée d\'origine ne doit PAS avoir été supprimée définitivement.');
+
+        $lignesEncore = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneEntreStock WHERE `IDEntréeStock` = ?',
+            [$idEntree],
+        );
+        self::assertCount(1, $lignesEncore, 'I-3/T21 : la ligne d\'origine ne doit pas avoir disparu.');
+        self::assertSame('25', (string) $lignesEncore[0]['Quantité']);
+
+        $mouvementsAnnulation = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE IDProduit = ? AND TypeMouvement = ?',
+            [$produit->getIdProduit(), 'ANNULATION_APPROVISIONNEMENT'],
+        );
+        self::assertCount(0, $mouvementsAnnulation, 'I-3/T21 : aucun mouvement d\'annulation ne doit subsister après rollback.');
+
+        $auditsSuppression = $this->connection->fetchAllAssociative(
+            'SELECT * FROM AuditLog WHERE Entite = ? AND IDEntite = ? AND Action = ?',
+            ['EntreeStock', $idEntree, 'SUPPRESSION'],
+        );
+        self::assertCount(0, $auditsSuppression, 'I-3/T21 : aucun snapshot SUPPRESSION ne doit subsister après rollback.');
     }
 
     private function saisirEntree(Produit $produit, string $refLivraison, string $quantite): EntreeStock

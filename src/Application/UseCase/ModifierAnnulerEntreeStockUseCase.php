@@ -10,6 +10,8 @@ use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\LigneEntreStock;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\AnnulationEntreeImpossibleException;
+use App\Domain\Exception\FournisseurIntrouvableException;
+use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
@@ -65,8 +67,15 @@ final class ModifierAnnulerEntreeStockUseCase
     /** CLAUDE.md règle 7 : toute écriture Symfony est signée SYMFONY. */
     private const APPLICATION = 'SYMFONY';
 
-    /** Origine des mouvements d'annulation (restockage inverse). */
-    private const ORIGINE_MOUVEMENT = 'ANNULATION';
+    /**
+     * Origine des mouvements d'annulation (restockage inverse).
+     * `MouvementStock.Origine` est un domaine FERMÉ (`docs/Lot3/14_Contrat_Interoperabilite_WinDev.md` :
+     * `MANUEL` · `AUTO` · `MIGRATION`) — `'ANNULATION'` (finding I-1, revue
+     * finale de branche M3) en était absent (et faisait 10 caractères,
+     * exactement la limite VARCHAR(10), sans marge). Une annulation déclenchée
+     * par un utilisateur reste une saisie MANUELLE au sens du contrat.
+     */
+    private const ORIGINE_MOUVEMENT = 'MANUEL';
 
     /** Structure figée : `EntréeStock.SaisiPar` est VARCHAR(40). */
     private const IDENTIFIANT_LEGACY_LONGUEUR_MAX = 40;
@@ -91,6 +100,13 @@ final class ModifierAnnulerEntreeStockUseCase
      * @throws RefLivraisonDejaUtiliseeException    RG-APP-03 (T21 seulement)
      * @throws ProduitMagasinIncompatibleException  RG-APP-05 (T21 seulement)
      * @throws QuantiteInvalideException            RG-APP-04 (T21 seulement)
+     * @throws FournisseurIntrouvableException      RG-APP-01, fournisseur
+     *                                               manquant ou inexistant
+     *                                               (T21 seulement, M-1)
+     * @throws LigneRequiseException                RG-APP-01, aucune ligne
+     *                                               exploitable après
+     *                                               agrégation (T21
+     *                                               seulement, finding I-3)
      */
     public function execute(
         EntreeStock $entreeStock,
@@ -128,6 +144,17 @@ final class ModifierAnnulerEntreeStockUseCase
             $idEntreeOrigine = $entreeStock->getIdEntreeStock();
             $numDocumentSourceOrigine = $entreeStock->getRefLivraison();
 
+            // I-2 (revue finale M3) : même raison que `NumDocumentSource` —
+            // le fournisseur doit être figé AVANT la suppression physique
+            // (étape 4), seul moment où `EntreeStock::getFournisseur()` est
+            // encore lisible. `NomTiers` fait partie des « champs à ne jamais
+            // omettre » du contrat WinDev : après cette annulation, le
+            // mouvement ANNULATION_APPROVISIONNEMENT devient la SEULE trace
+            // exploitable côté stock pour retrouver le fournisseur d'origine.
+            $fournisseurOrigine = $entreeStock->getFournisseur();
+            $idFournisseurOrigine = $fournisseurOrigine?->getIdFournisseur();
+            $nomFournisseurOrigine = $fournisseurOrigine?->getNomFournisseur();
+
             // Étape 2 — snapshot complet (en-tête + toutes les lignes) →
             // AuditLog, même patron que SupprimerProduitUseCase : capturé
             // AVANT toute suppression, ce sont les seules valeurs encore
@@ -149,6 +176,9 @@ final class ModifierAnnulerEntreeStockUseCase
                     idDocumentSource: $idEntreeOrigine,
                     idLigneDocumentSource: $ligne->getIdLigneEntreStock(),
                     numDocumentSource: $numDocumentSourceOrigine,
+                    typeTiers: null !== $fournisseurOrigine ? 'FOURNISSEUR' : null,
+                    idTiers: $idFournisseurOrigine,
+                    nomTiers: $nomFournisseurOrigine,
                     saisiPar: $identifiantLegacy,
                 );
             }
@@ -184,7 +214,9 @@ final class ModifierAnnulerEntreeStockUseCase
             MagasinObligatoireException|
             RefLivraisonDejaUtiliseeException|
             ProduitMagasinIncompatibleException|
-            QuantiteInvalideException $exception
+            QuantiteInvalideException|
+            FournisseurIntrouvableException|
+            LigneRequiseException $exception
         ) {
             if ($connexion->isTransactionActive()) {
                 $connexion->rollBack();

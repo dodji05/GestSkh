@@ -12,6 +12,8 @@ use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\User;
 use App\Domain\Exception\AnnulationEntreeImpossibleException;
+use App\Domain\Exception\FournisseurIntrouvableException;
+use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
@@ -155,7 +157,9 @@ final class EntreeStockController extends AbstractController
                     MagasinObligatoireException|
                     RefLivraisonDejaUtiliseeException|
                     ProduitMagasinIncompatibleException|
-                    QuantiteInvalideException $exception
+                    QuantiteInvalideException|
+                    FournisseurIntrouvableException|
+                    LigneRequiseException $exception
                 ) {
                     $erreurs = [$exception->getMessage()];
                 }
@@ -375,7 +379,9 @@ final class EntreeStockController extends AbstractController
                     MagasinObligatoireException|
                     RefLivraisonDejaUtiliseeException|
                     ProduitMagasinIncompatibleException|
-                    QuantiteInvalideException $exception
+                    QuantiteInvalideException|
+                    FournisseurIntrouvableException|
+                    LigneRequiseException $exception
                 ) {
                     // Toute exception ici (y compris RG-APP-07 sur l'annulation
                     // préalable) annule TOUTE la transaction (tout ou rien,
