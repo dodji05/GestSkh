@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Command;
+
+use Symfony\Component\Validator\Constraints as Assert;
+
+/**
+ * DTO de saisie du formulaire UC-M4-02/03 (Cas 3 `VD` : vente directe — le
+ * BL est saisi directement, le BC est auto-généré ET auto-régularisé dans
+ * la même transaction, jamais présenté à la régularisation — CLAUDE.md
+ * « Les trois workflows de vente »). Patron directement inspiré de
+ * `ValiderBonLivraisonCommande` (sous-lot ①), adapté : ici il n'y a pas de
+ * `idCommande` (aucun BC préexistant, à la différence du Cas 1), le BC
+ * étant créé par le use case lui-même à partir de ce même DTO.
+ *
+ * `idClient` : SANS `Assert\NotBlank` — RG-VTE-01 (« Veuillez sélectionner
+ * un client. ») est une règle métier avec message dédié
+ * (`ClientObligatoireException::pourCommande()`), levée par le use case —
+ * même décision que `CreerCommandeCommande::$idClient` (Tâche 1, brief).
+ *
+ * `commun` : nullable, même patron que `CreerCommandeCommande::$commun` —
+ * aucune valeur par défaut PHP imposée au DTO, le use case décide (colonne
+ * nullable en base, `Commande.commun`/`BonLivraison.commun`).
+ *
+ * `numBonLivraison` : `Assert\NotBlank` — un numéro de BL vide n'a pas de
+ * sens fonctionnel ; même décision que `ValiderBonLivraisonCommande::$numBonLivraison`,
+ * contrainte de forme simple qui ne remplace pas RG-VTE-22 (unicité,
+ * `NumeroBonLivraisonExistantException::dejaUtilise()`, levée par le use
+ * case car elle nécessite une lecture base).
+ *
+ * `lignes` : sans contrainte `Assert` — RG-VTE-01 (au moins une ligne) et
+ * RG-VTE-02 (quantité par ligne) restent des règles métier levées par le
+ * use case. Choix documenté (brief Tâche 1) entre
+ * `LigneRequiseException::pourCommande()` et `::pourBonLivraison()` pour ce
+ * cas hybride : **`pourBonLivraison()` retenue**. Justification : le SFD
+ * (UC-M4-02/03, scénario nominal) décrit l'étape 1 comme « Client, date,
+ * lignes LIVRÉES » — l'utilisateur saisit un bon de livraison, jamais un
+ * bon de commande (le BC auto-généré n'a par construction aucune ligne
+ * saisie par l'utilisateur ; ses lignes sont dérivées de celles du BL,
+ * `GenerateurNumeroBonCommandeAuto` ne s'occupant que du numéro). Le
+ * document dont "lignes" absentes casserait la validité fonctionnelle est
+ * donc le BL, pas le BC — message « Un bon de livraison doit comporter au
+ * moins une ligne. » plus juste que son équivalent BC ici.
+ */
+final class ValiderVenteDirecteCommande
+{
+    /**
+     * @param list<LigneVenteDirecteCommande> $lignes
+     */
+    public function __construct(
+        public readonly ?string $idClient,
+        public readonly ?bool $commun,
+        #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
+        public readonly string $numBonLivraison,
+        public readonly array $lignes,
+    ) {
+    }
+}
