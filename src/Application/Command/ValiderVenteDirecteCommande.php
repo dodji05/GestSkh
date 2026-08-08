@@ -30,6 +30,25 @@ use Symfony\Component\Validator\Constraints as Assert;
  * `NumeroBonLivraisonExistantException::dejaUtilise()`, levée par le use
  * case car elle nécessite une lecture base).
  *
+ * `numBonLivraison` : `Assert\Length(max: self::NUM_BON_LIVRAISON_LONGUEUR_MAX)`
+ * (fix I-2, revue finale whole-branch du sous-lot ②) — `BonLivraison.NumBonLivraison`
+ * accepte jusqu'à VARCHAR(50) (Dictionnaire A.3) et ne portait ici AUCUNE
+ * limite de longueur serveur (le `maxlength="50"` du template est
+ * purement client). Or `GenerateurNumeroBonCommandeAuto::genererDepuisBL()`
+ * encapsule ce numéro dans `BC-{d/m/Y}-BL-{numBonLivraison}` —
+ * `Commande.NuméroBonCommande` est VARCHAR(50) (`src/Domain/Entity/Commande.php`),
+ * DONC un `numBonLivraison` de 50 caractères déborderait la colonne cible
+ * (exception 500 en sql_mode strict, troncature silencieuse sinon — ce qui
+ * casserait la correspondance BC↔BL ET l'argument d'unicité documenté dans
+ * le docblock du générateur, qui dérive l'unicité du BC de celle du
+ * numBL). Le préfixe fixe `BC-` (3) + date `d/m/Y` (10) + `-BL-` (4) = 17
+ * caractères ; `NUM_BON_LIVRAISON_LONGUEUR_MAX = 50 - 17 = 33` est donc la
+ * borne MAXIMALE qui garantit que le numéro de BC généré ne dépasse JAMAIS
+ * 50 caractères, quel que soit le numéro de BL saisi — PAS de troncature,
+ * refus en amont à la place. Ce correctif se propage utilement au
+ * sous-lot ③ (Cas 2/`SBC`) qui réutilisera le même générateur avec le même
+ * gabarit de numéro.
+ *
  * `lignes` : sans contrainte `Assert` — RG-VTE-01 (au moins une ligne) et
  * RG-VTE-02 (quantité par ligne) restent des règles métier levées par le
  * use case. Choix documenté (brief Tâche 1) entre
@@ -47,12 +66,24 @@ use Symfony\Component\Validator\Constraints as Assert;
 final class ValiderVenteDirecteCommande
 {
     /**
+     * Fix I-2 : `50` (VARCHAR de `Commande.NuméroBonCommande`) moins `17`
+     * (longueur fixe du gabarit `BC-{d/m/Y}-BL-` produit par
+     * `GenerateurNumeroBonCommandeAuto::genererDepuisBL()`) — voir docblock
+     * de la classe.
+     */
+    private const NUM_BON_LIVRAISON_LONGUEUR_MAX = 33;
+
+    /**
      * @param list<LigneVenteDirecteCommande> $lignes
      */
     public function __construct(
         public readonly ?string $idClient,
         public readonly ?bool $commun,
         #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
+        #[Assert\Length(
+            max: self::NUM_BON_LIVRAISON_LONGUEUR_MAX,
+            maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.',
+        )]
         public readonly string $numBonLivraison,
         public readonly array $lignes,
     ) {
