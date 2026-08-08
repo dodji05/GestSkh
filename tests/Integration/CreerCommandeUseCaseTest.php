@@ -339,6 +339,83 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
         self::assertCount(2, $lignes, 'Les deux lignes, de magasins différents, doivent être enregistrées.');
     }
 
+    /**
+     * T1 — `docs/Lot1/03_Etats_Documents.md` §1.1 : l'état `ENREGISTREE`
+     * d'une commande est défini comme « Ligne Commande + LigneCde présentes ;
+     * aucun BL rattaché ». Ce n'est PAS (encore) une méthode calculée
+     * exposée par le code (aucun `EtatCommandeCalculateur::estEnregistree()`
+     * ni équivalent à ce stade — `EtatCommandeCalculateur` ne porte que
+     * `commandesNonSoldeesVisiblesPar()`, cf. Domain/Service/EtatCommandeCalculateur.php).
+     * Ce test vérifie donc directement, en base, les deux conditions de la
+     * définition documentaire à l'issue d'une création : la commande et sa
+     * ligne existent, et aucun `BonLivraison` ne référence cette commande.
+     */
+    public function testUneCommandeFraichementCreeeEstDansLEtatEnregistree(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '7')],
+        );
+
+        $resultat = $this->useCase->execute($commande, 'testeur.uc-m4-01');
+        $idCommande = $resultat->commande->getIdCommande();
+
+        $commandeEnBase = $this->connection->fetchAssociative(
+            'SELECT IDCommande FROM Commande WHERE IDCommande = ?',
+            [$idCommande],
+        );
+        self::assertNotFalse($commandeEnBase, 'T1 : la Commande doit être présente.');
+
+        $lignesEnBase = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ?',
+            [$idCommande],
+        );
+        self::assertCount(1, $lignesEnBase, 'T1 : la LigneCde doit être présente.');
+
+        $blRattaches = $this->connection->fetchAllAssociative(
+            'SELECT * FROM BonLivraison WHERE IDCommande = ?',
+            [$idCommande],
+        );
+        self::assertCount(0, $blRattaches, 'T1 : aucun BL ne doit être rattaché à une commande fraîchement créée (état ENREGISTREE).');
+    }
+
+    /**
+     * Renforce la vérification "aucun mouvement de stock" du cas nominal en
+     * l'étendant à l'audit : aucune entrée `MOUVEMENT_STOCK` ne doit jamais
+     * être produite par une création de commande (RT1/RT3 — une commande ne
+     * modifie jamais le stock, et `GestionnaireStock` est seul à écrire les
+     * mouvements). Recherche large (par utilisateur de test), pas seulement
+     * sur l'entité `Commande`, pour couvrir aussi une éventuelle entrée
+     * `MouvementStock`/`Produit` orpheline.
+     */
+    public function testUneCreationDeCommandeNeProduitJamaisDAuditMouvementDeStock(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-CLIENT-'.substr(uniqid(), -8),
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '9')],
+        );
+
+        $this->useCase->execute($commande, 'testeur.uc-m4-01');
+
+        $auditsMouvement = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Utilisateur = ? AND Action = 'MOUVEMENT_STOCK'",
+            ['testeur.uc-m4-01'],
+        );
+        self::assertCount(0, $auditsMouvement, 'RT1/RT3 : une création de commande ne doit jamais produire d\'audit MOUVEMENT_STOCK.');
+    }
+
     private function creerProduitJetable(Magasin $magasin): Produit
     {
         $commande = new CreerModifierProduitCommande(
