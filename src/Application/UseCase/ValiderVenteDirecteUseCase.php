@@ -471,8 +471,14 @@ final class ValiderVenteDirecteUseCase
     }
 
     /**
+     * Liste (et NON tableau associatif indexé par produit) : si le
+     * formulaire soumet deux lignes portant le MÊME produit (RG-VTE-01/02/04
+     * ne l'interdisent pas), chaque ligne saisie doit apparaître dans
+     * l'audit sans écraser la précédente — reconstitution d'historique,
+     * docs/Lot3/11_Matrice_Tracabilite.
+     *
      * @param list<array{produit: Produit, quantite: int}> $lignes
-     * @return array<string, int>
+     * @return list<array{idProduit: string, quantite: int}>
      */
     private function lignesAudit(array $lignes): array
     {
@@ -480,7 +486,10 @@ final class ValiderVenteDirecteUseCase
         foreach ($lignes as $donnees) {
             /** @var Produit $produit */
             $produit = $donnees['produit'];
-            $lignesAudit[(string) $produit->getIdProduit()] = $donnees['quantite'];
+            $lignesAudit[] = [
+                'idProduit' => (string) $produit->getIdProduit(),
+                'quantite' => $donnees['quantite'],
+            ];
         }
 
         return $lignesAudit;
