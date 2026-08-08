@@ -266,6 +266,53 @@ final class VenteDirecteControllerTest extends WebTestCase
     }
 
     /**
+     * Fix I-1 (revue finale whole-branch du sous-lot ②) — symétrique
+     * NÉGATIF de `testUnMagasinierNonAdminPeutSoumettreUnDocumentCommunAvecLesDeuxMagasins()` :
+     * un magasinier rattaché au magasin 1 qui soumet, `commun=1`, UNIQUEMENT
+     * des produits du magasin 2 (aucune ligne dans son propre périmètre) est
+     * refusé avec un 403 — le fait que `commun` soit coché ne lève PLUS
+     * totalement le contrôle. Rien n'est écrit.
+     */
+    public function testUnMagasinierNonAdminEstRefuseSiCommunMaisAucuneLigneDansSonPerimetre(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('vd-commun-hors-perimetre', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produitMagasin2A = $this->creerProduitJetable($this->magasin2);
+        $produitMagasin2B = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produitMagasin2A, 10);
+        $this->approvisionnerJetable($produitMagasin2B, 10);
+
+        $crawler = $this->client->request('GET', '/vente-directe/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+        $numBonLivraison = 'BL-VD-COMMUN-HORS-PERIM-'.substr(uniqid(), -8);
+
+        $this->client->request('POST', '/vente-directe/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '1',
+            'num_bon_livraison' => $numBonLivraison,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produitMagasin2A->getIdProduit(), 'quantite' => '3'],
+                1 => ['id_produit' => (string) $produitMagasin2B->getIdProduit(), 'quantite' => '4'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseStatusCodeSame(403, 'Même avec commun=1, un document sans AUCUNE ligne dans le périmètre de l\'utilisateur doit être refusé.');
+
+        $bonsLivraison = $this->connection->fetchAllAssociative(
+            'SELECT IDBonLivraison FROM BonLivraison WHERE NumBonLivraison = ?',
+            [$numBonLivraison],
+        );
+        self::assertCount(0, $bonsLivraison, 'Le cloisonnement refusé : rien ne doit avoir été écrit.');
+    }
+
+    /**
      * E2 (décision #4 du brief Tâche 1) : lien de création de client à la
      * volée réellement présent dans le HTML rendu, pas seulement « la page
      * ne plante pas ».
@@ -361,6 +408,54 @@ final class VenteDirecteControllerTest extends WebTestCase
         self::assertCount(1, $mouvements);
         self::assertSame('LIVRAISON', $mouvements[0]['TypeMouvement']);
         self::assertSame('SYMFONY', $mouvements[0]['Application']);
+    }
+
+    /**
+     * Fix I-2 (revue finale whole-branch du sous-lot ②) : un `numBonLivraison`
+     * dépassant `ValiderVenteDirecteCommande::NUM_BON_LIVRAISON_LONGUEUR_MAX`
+     * (33 — voir docblock du DTO) est refusé par la validation Symfony
+     * (`Assert\Length`) AVANT tout appel au use case — pas de 500, pas de
+     * troncature, rien n'est écrit. Le formulaire est simplement réaffiché
+     * avec le message d'erreur, même patron que les autres refus de
+     * validation de ce contrôleur.
+     */
+    public function testUnNumeroDeBonLivraisonTropLongEstRefuseParLaValidation(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('vd-numbl-trop-long', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+
+        $crawler = $this->client->request('GET', '/vente-directe/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+        // 34 caractères : un de plus que la borne (33) — `BC-{d/m/Y}-BL-{34
+        // caractères}` ferait 51 caractères, un de trop pour
+        // `Commande.NuméroBonCommande` VARCHAR(50).
+        $numBonLivraisonTropLong = str_repeat('9', 34);
+
+        $this->client->request('POST', '/vente-directe/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'num_bon_livraison' => $numBonLivraisonTropLong,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '2'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseIsSuccessful('La validation doit réafficher le formulaire (pas de redirection), pas de 500.');
+
+        $bonsLivraison = $this->connection->fetchAllAssociative(
+            'SELECT IDBonLivraison FROM BonLivraison WHERE NumBonLivraison = ?',
+            [$numBonLivraisonTropLong],
+        );
+        self::assertCount(0, $bonsLivraison, 'Un numéro de BL trop long refusé par la validation : rien ne doit avoir été écrit.');
     }
 
     private function creerClientJetable(): Client

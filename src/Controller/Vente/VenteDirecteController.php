@@ -53,14 +53,25 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * permission créée.
  *
  * Cloisonnement (défense en profondeur, décision #4 du rapport de Tâche 2
- * du sous-lot ①, patron repris ici SANS changement) : un produit soumis
- * (via une requête forgée) hors du périmètre magasin de l'utilisateur
- * non-admin est refusé (`createAccessDeniedException()`, 403) AVANT tout
- * appel au use case — UNIQUEMENT quand `commun` N'EST PAS coché. Quand
- * `commun` EST coché, ce contrôle est LEVÉ : RG-VTE-04 (portée par le use
- * case) autorise déjà explicitement le mélange de produits de plusieurs
- * magasins dans ce cas — même cohérence que le fix I-1 de la revue finale
- * du sous-lot ①, reconduite ici pour un non-admin.
+ * du sous-lot ①) : un produit soumis (via une requête forgée) hors du
+ * périmètre magasin de l'utilisateur non-admin est refusé
+ * (`createAccessDeniedException()`, 403) AVANT tout appel au use case.
+ *
+ * Fix I-1 (revue finale whole-branch du sous-lot ②) : à la différence du
+ * Cas 1 où mouvementer le stock passe TOUJOURS par une `Commande` déjà
+ * visible dans le périmètre de l'utilisateur
+ * (`BonLivraisonController::preparer()` → `CommandeRepository::estVisiblePar()`),
+ * la vente directe crée le document ET mouvemente le stock dans le même
+ * geste — lever TOTALEMENT ce contrôle quand `commun` est coché
+ * permettrait donc à un magasinier non-admin de décrémenter le stock d'un
+ * magasin qu'il ne voit même pas, sur un document qu'il ne reverra jamais
+ * après coup (`estVisiblePar()` renverrait `false`, aucune de ses lignes
+ * n'étant dans son périmètre). Décision actée avec le porteur de projet :
+ * quand `commun` EST coché ET que l'utilisateur n'est PAS administrateur,
+ * RG-VTE-04 (portée par le use case) autorise toujours le mélange de
+ * produits des deux magasins, MAIS au moins une ligne doit porter un
+ * produit du périmètre de l'utilisateur — sinon refus 403, même famille de
+ * contrôle que le cas `!$commun` ci-dessous.
  */
 final class VenteDirecteController extends AbstractController
 {
@@ -104,19 +115,31 @@ final class VenteDirecteController extends AbstractController
             $lignes = $this->extraireLignes($request);
             $commun = $communSelectionne;
 
-            // Cloisonnement (défense en profondeur, décision #4) : mêmes
-            // règles que `CommandeController::nouveau()`, voir docblock de
-            // la classe.
-            if (!$perimetre->estAdministrateur && !$commun) {
+            // Cloisonnement (défense en profondeur, décision #4, fix I-1) :
+            // voir docblock de la classe. Boucle UNIQUE, adaptée au lieu de
+            // dupliquée : quand `!$commun`, comportement inchangé (refus dès
+            // la première ligne hors périmètre) ; quand `$commun`, aucun
+            // refus ligne à ligne mais au moins une ligne DOIT être dans le
+            // périmètre, sinon refus après la boucle.
+            if (!$perimetre->estAdministrateur) {
+                $auMoinsUneLigneDansPerimetre = false;
+
                 foreach ($lignes as $ligne) {
                     $produit = $produitRepository->find($ligne->idProduit);
 
-                    if ($produit instanceof Produit
+                    $ligneDansPerimetre = $produit instanceof Produit
                         && null !== $produit->getMagasin()
-                        && !$perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin())
-                    ) {
+                        && $perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin());
+
+                    if ($ligneDansPerimetre) {
+                        $auMoinsUneLigneDansPerimetre = true;
+                    } elseif (!$commun) {
                         throw $this->createAccessDeniedException('Produit hors périmètre.');
                     }
+                }
+
+                if ($commun && !$auMoinsUneLigneDansPerimetre) {
+                    throw $this->createAccessDeniedException('Produit hors périmètre.');
                 }
             }
 
