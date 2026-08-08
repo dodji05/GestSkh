@@ -53,6 +53,13 @@ final class BonLivraisonController extends AbstractController
      * périmètre — appliqué DÈS l'écriture de cette action (pas de fix a
      * posteriori cette fois, contrairement au gap comblé rétroactivement en
      * M3 Tâche 4).
+     *
+     * Visibilité déléguée à `CommandeRepository::estVisiblePar()` (fix
+     * Critical, round 1 de revue de Tâche 3) : même règle qu'au listing
+     * `CommandeController::listerLivrables()` — un document `commun` doit
+     * rester accessible aux deux magasiniers concernés, pas seulement celui
+     * de `Commande.IDMagasin`. Centraliser cette règle dans le repository
+     * évite la duplication divergente qui causait le bug initial.
      */
     #[Route('/commandes/{id}/preparer-bl', name: 'bon_livraison_preparer', methods: ['GET'], requirements: ['id' => '\d+'])]
     public function preparer(
@@ -73,7 +80,7 @@ final class BonLivraisonController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        if (!$perimetre->peutVoirMagasin((string) $commande->getIdMagasin())) {
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Commande introuvable.');
         }
 

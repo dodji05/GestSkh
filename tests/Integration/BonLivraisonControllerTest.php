@@ -169,6 +169,79 @@ final class BonLivraisonControllerTest extends WebTestCase
         self::assertCount(0, $bonsLivraison, 'T10 : la préparation ne doit rien écrire.');
     }
 
+    /**
+     * Fix Critical (round 1, revue de Tâche 3) : une commande `commun = true`
+     * (au moins une ligne du magasin 1, au moins une ligne du magasin 2)
+     * doit rester visible EN ENTIER par les deux magasiniers concernés — ni
+     * au listing, ni à l'accès direct par ID (`preparer-bl`), pas seulement
+     * par le magasinier du magasin déterminé par la première ligne
+     * (`Commande.IDMagasin`). Avant le fix, `CommandeRepository` filtrait au
+     * niveau SQL sur `IDMagasin` et cachait la commande au second magasinier
+     * — bug confirmé, la Tâche 2 crée réellement ce genre de commandes.
+     */
+    public function testUneCommandeCommuneEstVisibleAuListingParLesDeuxMagasiniersConcernes(): void
+    {
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+        $numeroBonCommande = 'BC-COMMUN-LISTING-'.substr(uniqid(), -8);
+        $commande = $this->creerCommandeCommuneJetable($produitMagasin1, $produitMagasin2, $numeroBonCommande);
+
+        $magasinierMagasin1 = $this->creerUtilisateurJetable('magasinier-commun-listing-m1', ['ROLE_MAGASINIER']);
+        $magasinierMagasin1->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin1);
+
+        $crawler = $this->client->request('GET', '/commandes/livrables');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString(
+            (string) $commande->getNumeroBonCommande(),
+            $crawler->filter('table')->text(),
+            'Le magasinier du magasin 1 doit voir la commande commune au listing.',
+        );
+
+        $magasinierMagasin2 = $this->creerUtilisateurJetable('magasinier-commun-listing-m2', ['ROLE_MAGASINIER']);
+        $magasinierMagasin2->setMagasin($this->magasin2);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin2);
+
+        $crawler = $this->client->request('GET', '/commandes/livrables');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString(
+            (string) $commande->getNumeroBonCommande(),
+            $crawler->filter('table')->text(),
+            'Le magasinier du magasin 2 doit AUSSI voir la commande commune au listing.',
+        );
+    }
+
+    /**
+     * Même fix, pour l'accès direct par ID (`preparer-bl`) : les deux
+     * magasiniers doivent pouvoir ouvrir l'écran de préparation (200), pas
+     * de 404, sur une commande `commun = true` qui les concerne.
+     */
+    public function testUneCommandeCommuneEstAccessibleEnPreparationParLesDeuxMagasiniersConcernes(): void
+    {
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+        $numeroBonCommande = 'BC-COMMUN-PREP-'.substr(uniqid(), -8);
+        $commande = $this->creerCommandeCommuneJetable($produitMagasin1, $produitMagasin2, $numeroBonCommande);
+
+        $magasinierMagasin1 = $this->creerUtilisateurJetable('magasinier-commun-prep-m1', ['ROLE_MAGASINIER']);
+        $magasinierMagasin1->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin1);
+
+        $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+        self::assertResponseIsSuccessful('Le magasinier du magasin 1 doit pouvoir ouvrir la préparation de la commande commune.');
+
+        $magasinierMagasin2 = $this->creerUtilisateurJetable('magasinier-commun-prep-m2', ['ROLE_MAGASINIER']);
+        $magasinierMagasin2->setMagasin($this->magasin2);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierMagasin2);
+
+        $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+        self::assertResponseIsSuccessful('Le magasinier du magasin 2 doit AUSSI pouvoir ouvrir la préparation de la commande commune.');
+    }
+
     private function creerProduitJetable(Magasin $magasin): Produit
     {
         $commande = new CreerModifierProduitCommande(
@@ -196,6 +269,32 @@ final class BonLivraisonControllerTest extends WebTestCase
             dateCommande: new \DateTimeImmutable('2026-02-01'),
             numeroBonCommande: $numeroBonCommande,
             lignes: [new LigneCommandeCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->creerCommandeUseCase->execute($commande, 'testeur.uc-m4-01-t3')->commande;
+    }
+
+    /**
+     * Commande `commun = true` (patron `CreerCommandeUseCaseTest::testUneLigneDUnAutreMagasinEstAcceptéeAvecCommun()`) :
+     * une ligne du magasin 1, une ligne du magasin 2.
+     */
+    private function creerCommandeCommuneJetable(Produit $produitMagasin1, Produit $produitMagasin2, string $numeroBonCommande): Commande
+    {
+        $client = new Client();
+        $client->setNom('Client HTTP T10 Commun '.substr(uniqid(), -8));
+        $this->entityManager->persist($client);
+        $this->entityManager->flush();
+
+        $commande = new CreerCommandeCommande(
+            idClient: $client->getIdClient(),
+            idMagasin: null,
+            commun: true,
+            dateCommande: new \DateTimeImmutable('2026-02-01'),
+            numeroBonCommande: $numeroBonCommande,
+            lignes: [
+                new LigneCommandeCommande(idProduit: (string) $produitMagasin1->getIdProduit(), quantite: '3'),
+                new LigneCommandeCommande(idProduit: (string) $produitMagasin2->getIdProduit(), quantite: '4'),
+            ],
         );
 
         return $this->creerCommandeUseCase->execute($commande, 'testeur.uc-m4-01-t3')->commande;
