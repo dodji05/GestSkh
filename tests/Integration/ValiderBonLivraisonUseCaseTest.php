@@ -23,6 +23,7 @@ use App\Domain\Entity\Produit;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonLivraisonExistantException;
 use App\Domain\Exception\QuantiteLivreeExcedentaireException;
+use App\Domain\Exception\StockInsuffisantException;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -37,9 +38,9 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * de `SaisirEntreeStockUseCaseTest` (M3, sens E).
  *
  * Couverture : cas nominal (mouvement, stock, RefBonLivraison, TypeTiers),
- * RG-VTE-20 (dépassement refusé), RG-VTE-22 (numéro dupliqué), livraison
+ * RG-VTE-20 (dépassement refusé), RG-VTE-21 (stock insuffisant, Tâche 6),
+ * RG-VTE-22 (numéro dupliqué), RG-VTE-25/Décision #4 (lignes nulles), livraison
  * PARTIELLE suivie d'une SECONDE livraison (cumul contrôlé aux deux étapes).
- * La Tâche 6 dédiée approfondira (RG-VTE-25, défenses en profondeur, etc.).
  *
  * ISOLATION — même patron que `SaisirEntreeStockUseCaseTest`/
  * `PreparerBonLivraisonUseCaseTest` : transaction DBAL ouverte en setUp(),
@@ -208,6 +209,70 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
     }
 
     /**
+     * RG-VTE-21 : le stock physiquement disponible est INFÉRIEUR à la
+     * quantité demandée, alors même que la quantité demandée reste dans la
+     * limite commandée (donc RG-VTE-20 ne déclenche pas) — refus par
+     * `GestionnaireStock` (RG-STK-05, seul composant autorisé à écrire
+     * Stock/MouvementStock, réutilisé nativement, pas d'exception dédiée
+     * dans ce use case), message exact de `StockInsuffisantException::pour()`
+     * (matrice RG-VTE-21 : « Stock insuffisant pour {référence} : disponible
+     * {n}, demandé {m}. »). AUCUNE écriture ne doit subsister : ni
+     * BonLivraison, ni LigneBL, ni MouvementStock, ni Stock modifié — la
+     * transaction ouverte par `ValiderBonLivraisonUseCase::execute()` doit
+     * tout annuler, y compris le BonLivraison/LigneBL déjà flush() avant
+     * l'appel à `GestionnaireStock` (cf. `executeCoeur()`).
+     */
+    public function testUnStockInsuffisantEstRefuse(): void
+    {
+        $produit = $this->creerProduitJetable();
+        $this->approvisionnerJetable($produit, 5);
+        $commande = $this->creerCommandeJetable($produit, 20, 'BC-T4-STOCK-'.substr(uniqid(), -8));
+
+        $numBonLivraison = 'BL-T4-STOCK-'.substr(uniqid(), -8);
+        $donnees = new ValiderBonLivraisonCommande(
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $numBonLivraison,
+            // 10 <= 20 commandés (RG-VTE-20 passerait), mais > 5 en stock.
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '10')],
+        );
+
+        $messageAttendu = sprintf(
+            'Stock insuffisant pour %s : disponible %s, demandé %s.',
+            $produit->getReference(),
+            '5',
+            '10',
+        );
+
+        try {
+            $this->useCase->execute($commande, $donnees, 'testeur.uc-m4-01-t4');
+            self::fail('StockInsuffisantException attendue.');
+        } catch (StockInsuffisantException $exception) {
+            self::assertSame($messageAttendu, $exception->getMessage(), 'RG-VTE-21 : message exact de la matrice des règles.');
+        }
+
+        $compterBL = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM BonLivraison WHERE NumBonLivraison = ?',
+            [$numBonLivraison],
+        );
+        self::assertSame(0, $compterBL, 'RG-VTE-21 : aucun BonLivraison ne doit subsister après rollback.');
+
+        $compterLigneBL = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM LigneBL WHERE IDProduit = ?',
+            [$produit->getIdProduit()],
+        );
+        self::assertSame(0, $compterLigneBL, 'RG-VTE-21 : aucune LigneBL ne doit subsister après rollback.');
+
+        $compterMouvements = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM MouvementStock WHERE IDProduit = ? AND TypeDocumentSource = ?',
+            [$produit->getIdProduit(), 'BON_LIVRAISON'],
+        );
+        self::assertSame(0, $compterMouvements, 'RG-VTE-21 : aucun mouvement LIVRAISON ne doit avoir été écrit.');
+
+        $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('5', (string) $stock, 'RG-VTE-21 : le stock ne doit pas bouger.');
+    }
+
+    /**
      * RG-VTE-22 : un numéro de bon de livraison déjà utilisé (par une autre
      * commande) est refusé, message exact.
      */
@@ -350,11 +415,10 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
     }
 
     /**
-     * Alimente le stock du produit AVANT toute livraison — RG-VTE-21 (stock
-     * insuffisant) est hors du périmètre de ce fichier (matrice complète en
-     * Tâche 6) : chaque test approvisionne largement au-delà de ce qu'il
-     * livre pour isoler RG-VTE-20/22 et le cumul, sans jamais heurter
-     * `StockInsuffisantException`.
+     * Alimente le stock du produit AVANT toute livraison. Sauf dans
+     * `testUnStockInsuffisantEstRefuse` (Tâche 6, RG-VTE-21), chaque test
+     * approvisionne largement au-delà de ce qu'il livre pour isoler
+     * RG-VTE-20/22 et le cumul, sans heurter `StockInsuffisantException`.
      */
     private function approvisionnerJetable(Produit $produit, int $quantite): void
     {
