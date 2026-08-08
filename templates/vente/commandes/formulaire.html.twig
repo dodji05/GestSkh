@@ -2,7 +2,12 @@
 
 {% block title %}Nouveau bon de commande{% endblock %}
 
-{% set communSelectionne = app.request.query.get('commun') == '1' %}
+{# I-2 (revue finale sous-lot ①) : `communSelectionne` est calculé par le
+   CONTRÔLEUR (POST sur soumission, query string sinon — même source que
+   celle qui construit `commande`/`erreurs` sur ce rendu) et transmis
+   explicitement à la vue, plutôt que deviné ici depuis `app.request.query`
+   qui est toujours vide sur un POST et ferait donc perdre l'état de la case
+   à chaque réaffichage après un refus. #}
 
 {% block body %}
     <h1>Nouveau bon de commande</h1>
@@ -23,23 +28,26 @@
         </div>
     {% endif %}
 
-    {# Décision #1bis : aucun sélecteur de magasin — le magasin du document
-       est calculé par le use case à partir du produit de la première ligne.
-       Cocher « commun » élargit le sélecteur de produits ci-dessous à tous
-       les magasins visibles : formulaire GET auto-soumis au changement,
-       même patron que le sélecteur de magasin de
-       EntreeStockController::formulaire() (M3) — la valeur choisie ici est
-       reportée en champ caché dans le formulaire de SOUMISSION (POST)
-       ci-dessous. #}
-    <form method="get" id="formOptionCommun">
+    {# Décision #1bis (revue au fix Minor m-4, sous-lot ①) : aucun sélecteur
+       de magasin — le magasin du document est calculé par le use case à
+       partir du produit de la première ligne. Cocher « commun » élargit le
+       sélecteur de produits ci-dessous à tous les magasins visibles — SANS
+       rechargement serveur : la case vit directement dans le formulaire de
+       soumission (POST) et un script (fin de page) affiche/masque les
+       `<option>` déjà chargées selon le magasin de chacune
+       (`data-magasin`). L'ancien mécanisme de rechargement GET détruisait
+       toute la saisie en cours (client, date, n° de BC, lignes) au
+       changement de la case — CLAUDE.md règle 3 : ce script ne fait QUE de
+       l'affichage, aucune décision métier ; le cloisonnement réel reste
+       entièrement contrôlé par le serveur
+       (`CommandeController::nouveau()` + RG-VTE-04 du use case). #}
+    <form method="post" id="formulaireCommande"
+          data-est-administrateur="{{ estAdministrateur ? '1' : '0' }}"
+          data-magasins-visibles="{{ magasinsVisibles|json_encode }}">
         <label for="checkboxCommun">
-            <input type="checkbox" name="commun" id="checkboxCommun" value="1" {{ communSelectionne ? 'checked' : '' }} onchange="this.form.submit()">
+            <input type="checkbox" name="commun" id="checkboxCommun" value="1" {{ communSelectionne ? 'checked' : '' }}>
             Document commun (mélange de magasins autorisé)
         </label>
-    </form>
-
-    <form method="post">
-        <input type="hidden" name="commun" value="{{ communSelectionne ? '1' : '0' }}">
 
         <label for="selectClient">Client</label>
         <select name="id_client" id="selectClient" class="form-control" required>
@@ -69,10 +77,10 @@
                 {% for i in 0..(nombreLignes - 1) %}
                     <tr>
                         <td>
-                            <select name="lignes[{{ i }}][id_produit]" class="form-control">
+                            <select name="lignes[{{ i }}][id_produit]" class="form-control selectProduit">
                                 <option value="">—</option>
                                 {% for produit in produits %}
-                                    <option value="{{ produit.idProduit }}">{{ produit.reference }} — {{ produit.libelle }}</option>
+                                    <option value="{{ produit.idProduit }}" data-magasin="{{ produit.magasin ? produit.magasin.idMagasin : '' }}">{{ produit.reference }} — {{ produit.libelle }}</option>
                                 {% endfor %}
                             </select>
                         </td>
@@ -88,4 +96,54 @@
 
         <button class="btn btn-primary" type="submit">Enregistrer</button>
     </form>
+
+    {# Fix Minor m-4 (revue finale sous-lot ①) : affichage/masquage pur des
+       `<option>` déjà chargées, aucune requête réseau, aucune décision
+       métier (CLAUDE.md règle 3) — le cloisonnement réel reste vérifié
+       côté serveur, ce script ne fait qu'éviter de présenter des produits
+       hors périmètre par défaut, sans jamais bloquer leur soumission (déjà
+       fait par le contrôleur). #}
+    <script>
+        (function () {
+            var formulaire = document.getElementById('formulaireCommande');
+            var checkboxCommun = document.getElementById('checkboxCommun');
+
+            if (!formulaire || !checkboxCommun) {
+                return;
+            }
+
+            var estAdministrateur = '1' === formulaire.dataset.estAdministrateur;
+            var magasinsVisibles = [];
+            try {
+                magasinsVisibles = JSON.parse(formulaire.dataset.magasinsVisibles || '[]');
+            } catch (erreur) {
+                magasinsVisibles = [];
+            }
+
+            function filtrerOptionsProduits() {
+                var communCoche = checkboxCommun.checked;
+
+                formulaire.querySelectorAll('select.selectProduit').forEach(function (select) {
+                    Array.prototype.forEach.call(select.options, function (option) {
+                        if ('' === option.value) {
+                            return;
+                        }
+
+                        var magasinOption = option.dataset.magasin || '';
+                        var visible = estAdministrateur || communCoche || -1 !== magasinsVisibles.indexOf(magasinOption);
+
+                        option.hidden = !visible;
+
+                        if (!visible && option.selected) {
+                            option.selected = false;
+                            select.value = '';
+                        }
+                    });
+                });
+            }
+
+            checkboxCommun.addEventListener('change', filtrerOptionsProduits);
+            filtrerOptionsProduits();
+        })();
+    </script>
 {% endblock %}

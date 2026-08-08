@@ -233,6 +233,98 @@ final class CommandeControllerTest extends WebTestCase
         self::assertCount(0, $commandes, 'Rien ne doit avoir été écrit.');
     }
 
+    /**
+     * Fix I-1 (revue finale sous-lot ①, Important tranché) : une secrétaire
+     * non-admin rattachée au magasin 1 qui coche `commun` DOIT pouvoir créer
+     * un document `commun` avec des lignes des DEUX magasins — le
+     * cloisonnement (défense en profondeur) doit être levé dans ce cas
+     * précis, cohérent avec RG-VTE-04 (use case) qui l'autorise déjà.
+     * Preuve HTTP réelle : succès (redirection), pas 403, et les deux
+     * lignes sont bien persistées.
+     */
+    public function testUneSecretaireNonAdminPeutCreerUnDocumentCommunAvecLesDeuxMagasins(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('secretaire-commun', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+
+        $crawler = $this->client->request('GET', '/commandes/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '1',
+            'date_commande' => '2026-01-20',
+            'numero_bon_commande' => 'BC-CLIENT-COMMUN',
+            'lignes' => [
+                0 => ['id_produit' => $produitMagasin1->getIdProduit(), 'quantite' => '3'],
+                1 => ['id_produit' => $produitMagasin2->getIdProduit(), 'quantite' => '4'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseRedirects('/commandes/nouveau', 302, 'Un document commun avec des produits des deux magasins doit réussir (pas de 403).');
+
+        $commande = $this->connection->fetchAssociative(
+            'SELECT * FROM Commande WHERE IDClient = ?',
+            [$client->getIdClient()],
+        );
+        self::assertNotFalse($commande, 'La commande commune doit avoir été insérée.');
+        self::assertSame(1, (int) $commande['commun'], 'Le flag Commun doit être persisté à 1.');
+
+        $lignes = $this->connection->fetchAllAssociative(
+            'SELECT IDProduit FROM LigneCde WHERE IDCommande = ?',
+            [$commande['IDCommande']],
+        );
+        self::assertCount(2, $lignes, 'Les deux lignes (magasin 1 et magasin 2) doivent avoir été persistées.');
+    }
+
+    /**
+     * Fix I-2 (revue finale sous-lot ①, Important) : un POST refusé (ici
+     * RG-VTE-01, client manquant) avec `commun` coché doit réafficher le
+     * formulaire avec la case TOUJOURS cochée — la source de vérité est la
+     * même soumission POST, pas la query string (vide sur un POST).
+     */
+    public function testUnRefusEnPostAvecCommunCocheReaffricheLaCaseToujoursCochee(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('secretaire-refus-commun', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+
+        $crawler = $this->client->request('GET', '/commandes/nouveau');
+        self::assertResponseIsSuccessful();
+
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        // RG-VTE-01 : pas de client sélectionné → refus, formulaire réaffiché.
+        $crawler = $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => '',
+            'commun' => '1',
+            'date_commande' => '2026-01-20',
+            'numero_bon_commande' => 'BC-CLIENT-REFUS-COMMUN',
+            'lignes' => [
+                0 => ['id_produit' => $produitMagasin1->getIdProduit(), 'quantite' => '3'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas de redirection.');
+
+        $checkbox = $crawler->filter('#checkboxCommun');
+        self::assertCount(1, $checkbox, 'La case commun doit être présente dans le formulaire réaffiché.');
+        self::assertNotNull($checkbox->attr('checked'), 'La case commun doit rester cochée après un refus en POST.');
+    }
+
     private function creerClientJetable(): Client
     {
         $client = new Client();

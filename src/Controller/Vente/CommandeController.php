@@ -14,7 +14,6 @@ use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Service\EtatCommandeCalculateur;
-use App\Domain\Service\PerimetreMagasin;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\ProduitRepository;
@@ -45,23 +44,31 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *
  * **Décision #1bis (revue post-Tâche 1)** : AUCUN sélecteur de magasin sur
  * ce formulaire — contraire à `EntreeStockController::formulaire()` (M3).
- * C'est le SÉLECTEUR DE PRODUITS qui est restreint au périmètre de
- * l'utilisateur (`ProduitRepository::listerVisiblesPar()`, M2/M3) : un
- * non-admin ne voit que les produits de son propre magasin, sauf si
- * `commun` est coché (sélecteur étendu à tous les produits, cohérent avec
- * le sens de ce flag — pas de mécanisme JS de rechargement dynamique, décision
- * #4 de M3 reconduite : garder le formulaire simple, tous les produits
- * (restreints ou non selon `commun`) sont chargés d'entrée).
+ * C'est le SÉLECTEUR DE PRODUITS qui affiche/masque dynamiquement, côté
+ * client (JS), les produits hors du périmètre de l'utilisateur selon l'état
+ * de la case `commun` — le serveur envoie la liste COMPLÈTE des produits
+ * (avec le magasin de chacun en attribut `data-magasin`), sans rechargement
+ * (fix Minor m-4, revue finale sous-lot ① : l'ancien mécanisme de
+ * rechargement GET détruisait la saisie déjà en cours au changement de la
+ * case). L'enforcement réel reste entièrement côté serveur (cloisonnement
+ * ci-dessous + RG-VTE-04 dans le use case) : ce filtrage client n'est qu'un
+ * confort d'affichage, jamais un contrôle de sécurité.
  *
- * **Cloisonnement, décision #4 (documentée dans le rapport de Tâche 2)** :
- * défense en profondeur posée ICI, avant tout appel au use case — même
- * patron EXACT que le fix Critical de `EntreeStockController::formulaire()`
- * (M3 Tâche 4) : un produit soumis (via une requête forgée) hors du
- * périmètre magasin de l'utilisateur non-admin est refusé
- * (`createAccessDeniedException()`, 403) AVANT toute écriture — que
- * `commun` soit coché ou non, ce cloisonnement utilisateur↔magasin est une
- * couche de sécurité SÉPARÉE de la cohérence produit↔document (RG-VTE-04,
- * qui reste entièrement portée par le use case). Choisi plutôt qu'un
+ * **Cloisonnement, décision #4 (documentée dans le rapport de Tâche 2,
+ * corrigée en revue finale sous-lot ① — finding Important I-1)** : défense
+ * en profondeur posée ICI, avant tout appel au use case — même patron EXACT
+ * que le fix Critical de `EntreeStockController::formulaire()` (M3 Tâche
+ * 4) : un produit soumis (via une requête forgée) hors du périmètre
+ * magasin de l'utilisateur non-admin est refusé
+ * (`createAccessDeniedException()`, 403) AVANT toute écriture — UNIQUEMENT
+ * quand `commun` N'EST PAS coché. Quand `commun` EST coché, ce contrôle est
+ * LEVÉ : RG-VTE-04 (portée par le use case) autorise déjà explicitement le
+ * mélange de produits de plusieurs magasins dans ce cas, et le message
+ * d'erreur RG-VTE-04 invite l'utilisateur à cocher cette case — un
+ * non-administrateur DOIT donc pouvoir créer un document `commun` avec des
+ * produits des deux magasins (décision actée avec le porteur de projet).
+ * La cohérence produit↔document (RG-VTE-04) reste entièrement portée par le
+ * use case, c'est une couche de sécurité SÉPARÉE. Choisi plutôt qu'un
  * service d'autorisation injecté dans le use case pour rester cohérent avec
  * TOUS les use cases existants du projet (aucun n'injecte
  * `PerimetreMagasinResolver`) — voir le docblock de
@@ -94,22 +101,38 @@ final class CommandeController extends AbstractController
         $erreurs = [];
         $commande = null;
 
+        // I-2 (revue finale sous-lot ①) : source UNIQUE de l'état de la case
+        // `commun` pour ce rendu — POST sur soumission, query string sinon —
+        // calculée ICI par le contrôleur et transmise explicitement à la vue
+        // (pas laissée à `app.request` côté template, qui ne lit que la
+        // query string et perd donc l'état sur un POST refusé).
+        $communSelectionne = $request->isMethod('POST')
+            ? '1' === (string) $request->request->get('commun', '')
+            : '1' === (string) $request->query->get('commun', '');
+
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('submit', (string) $request->request->get('_csrf_token'))) {
                 throw $this->createAccessDeniedException('Jeton CSRF invalide.');
             }
 
             $lignes = $this->extraireLignes($request);
-            $commun = '1' === (string) $request->request->get('commun', '');
+            // Même valeur EXACTE que `$communSelectionne` sur ce POST (I-1) :
+            // pas une seconde lecture divergente de la requête.
+            $commun = $communSelectionne;
 
-            // Cloisonnement (défense en profondeur, décision #4) : chaque
-            // produit soumis doit appartenir au périmètre de l'utilisateur
-            // non-admin — indépendamment de RG-VTE-04/`commun` (couche de
-            // sécurité séparée, voir docblock de la classe). Contrôle posé
-            // AVANT tout appel au use case, sur les VRAIS produits chargés
-            // en base (pas sur ce que le sélecteur affichait), pour parer
-            // une requête forgée en dehors du périmètre affiché.
-            if (!$perimetre->estAdministrateur) {
+            // Cloisonnement (défense en profondeur, décision #4, corrigée en
+            // revue finale — finding Important I-1) : chaque produit soumis
+            // doit appartenir au périmètre de l'utilisateur non-admin —
+            // UNIQUEMENT quand `commun` N'EST PAS coché. RG-VTE-04 (use
+            // case) autorise explicitement le mélange de magasins quand
+            // `commun` est coché, et son message d'erreur invite justement
+            // l'utilisateur à cocher cette case : un non-administrateur DOIT
+            // pouvoir créer un document `commun` avec des produits des deux
+            // magasins (décision actée avec le porteur de projet). Contrôle
+            // posé AVANT tout appel au use case, sur les VRAIS produits
+            // chargés en base (pas sur ce que le sélecteur affichait), pour
+            // parer une requête forgée en dehors du périmètre affiché.
+            if (!$perimetre->estAdministrateur && !$commun) {
                 foreach ($lignes as $ligne) {
                     $produit = $produitRepository->find($ligne->idProduit);
 
@@ -163,7 +186,10 @@ final class CommandeController extends AbstractController
             'commande' => $commande,
             'erreurs' => $erreurs,
             'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
-            'produits' => $this->produitsSelectionnables($request, $perimetre, $produitRepository),
+            'produits' => $this->produitsSelectionnables($produitRepository),
+            'communSelectionne' => $communSelectionne,
+            'estAdministrateur' => $perimetre->estAdministrateur,
+            'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
             'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
         ]);
     }
@@ -203,27 +229,21 @@ final class CommandeController extends AbstractController
     }
 
     /**
-     * Sélecteur de produits (décision #1bis) : restreint au périmètre de
-     * l'utilisateur non-admin, sauf si `commun` est coché — auquel cas il
-     * s'étend à tous les produits (les deux magasins), cohérent avec le
-     * sens de ce flag. Un administrateur voit toujours tous les produits.
+     * Sélecteur de produits (décision #1bis, revue au fix Minor m-4) : la
+     * liste COMPLÈTE (tous magasins) est toujours envoyée à la vue — c'est
+     * le template qui affiche/masque dynamiquement, en JS et sans requête
+     * serveur, les produits hors périmètre selon l'état de la case `commun`
+     * (`data-magasin` sur chaque `<option>`). Évite le rechargement GET
+     * destructeur de saisie de l'ancien mécanisme. L'enforcement réel reste
+     * entièrement serveur (cloisonnement dans `nouveau()` + RG-VTE-04 dans
+     * le use case) : ce que la vue affiche ou masque n'a aucune valeur de
+     * sécurité.
      *
      * @return list<Produit>
      */
-    private function produitsSelectionnables(
-        Request $request,
-        PerimetreMagasin $perimetre,
-        ProduitRepository $produitRepository,
-    ): array {
-        $commun = $request->isMethod('POST')
-            ? '1' === (string) $request->request->get('commun', '')
-            : '1' === (string) $request->query->get('commun', '');
-
-        if ($perimetre->estAdministrateur || $commun) {
-            return $produitRepository->findBy([], ['reference' => 'ASC']);
-        }
-
-        return $produitRepository->listerVisiblesPar($perimetre);
+    private function produitsSelectionnables(ProduitRepository $produitRepository): array
+    {
+        return $produitRepository->findBy([], ['reference' => 'ASC']);
     }
 
     /**
