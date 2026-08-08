@@ -146,7 +146,26 @@ final class BonLivraisonController extends AbstractController
                     ProduitMagasinIncompatibleException|
                     StockInsuffisantException $exception
                 ) {
+                    // Finding Important (revue de Tâche 4) : `ValiderBonLivraisonUseCase`
+                    // fait `entityManager->clear()` sur ce type d'exception
+                    // métier attendue (patron établi, CLAUDE.md) — la
+                    // `Commande` chargée en tout début de méthode est donc
+                    // désormais DÉTACHÉE de l'EntityManager. La réutiliser
+                    // telle quelle pour ré-exécuter `PreparerBonLivraisonUseCase`
+                    // (qui interroge `LigneCdeRepository`/`LigneBLRepository`
+                    // via des `QueryBuilder` liés à l'entité) n'est pas
+                    // garanti par Doctrine. Même patron que
+                    // `EntreeStockController::modifier()` (M3) après un
+                    // `clear()` similaire : on RECHARGE une entité fraîche
+                    // depuis le repository plutôt que de réutiliser l'objet
+                    // potentiellement détaché.
                     $erreurs = [$exception->getMessage()];
+
+                    $commande = $commandeRepository->find($id);
+
+                    if (!$commande instanceof Commande) {
+                        throw $this->createNotFoundException('Commande introuvable.');
+                    }
                 }
             }
         }

@@ -295,6 +295,88 @@ final class BonLivraisonControllerTest extends WebTestCase
         self::assertSame($numBonLivraison, $bonsLivraison[0]['NumBonLivraison']);
     }
 
+    /**
+     * Finding Important (revue de Tâche 4) : le chemin « refus métier en
+     * POST → réaffichage du formulaire dans la MÊME requête » — la raison
+     * même du choix de route GET+POST fusionnée — n'était exercé par AUCUN
+     * test HTTP. `ValiderBonLivraisonUseCase` fait `entityManager->clear()`
+     * sur l'exception métier attendue (RG-VTE-22 ici), détachant la
+     * `Commande` chargée en tout début de méthode ; le contrôleur
+     * la RECHARGE avant de ré-appeler `PreparerBonLivraisonUseCase::execute()`
+     * pour réafficher l'écran (voir le correctif dans `preparer()`).
+     *
+     * Ce test prouve la réponse RÉELLE : 200 avec le formulaire et le
+     * message RG-VTE-22 exact, PAS un 500 ni une exception non attrapée —
+     * en soumettant un `NumBonLivraison` déjà utilisé par un AUTRE
+     * BonLivraison.
+     */
+    public function testUnRefusMetierEnPostReaffichePeuLeFormulaireSansErreur500(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-refus-metier', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        // Un premier BL, déjà validé, avec un numéro qui sera réutilisé.
+        $produitDejaLivre = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produitDejaLivre, 10);
+        $commandeDejaLivree = $this->creerCommandeJetable($produitDejaLivre, 10, 'BC-REFUS-EXISTANT-'.substr(uniqid(), -8));
+
+        $numBonLivraisonDejaPris = 'BL-REFUS-DUP-'.substr(uniqid(), -8);
+        $crawlerPremier = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commandeDejaLivree->getIdCommande()));
+        self::assertResponseIsSuccessful();
+        $csrfTokenPremier = $crawlerPremier->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commandeDejaLivree->getIdCommande()), [
+            'num_bon_livraison' => $numBonLivraisonDejaPris,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produitDejaLivre->getIdProduit(), 'quantite' => '10'],
+            ],
+            '_csrf_token' => $csrfTokenPremier,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        // Seconde commande, distincte, sur laquelle on tente de réutiliser
+        // le MÊME numéro de BL (RG-VTE-22).
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+        $commande = $this->creerCommandeJetable($produit, 20, 'BC-REFUS-METIER-'.substr(uniqid(), -8));
+
+        $crawler = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+        self::assertResponseIsSuccessful();
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $crawlerPost = $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
+            'num_bon_livraison' => $numBonLivraisonDejaPris,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        // Le cœur du finding : pas de 500, le formulaire est réaffiché avec
+        // le message exact RG-VTE-22 — la preuve que la Commande rechargée
+        // après le clear() de ValiderBonLivraisonUseCase fonctionne
+        // correctement avec PreparerBonLivraisonUseCase.
+        self::assertResponseIsSuccessful('Un refus métier en POST doit réafficher le formulaire (200), jamais un 500.');
+        self::assertStringContainsString(
+            'Ce numéro de bon de livraison existe déjà.',
+            $crawlerPost->filter('body')->text(),
+            'Le message RG-VTE-22 exact doit apparaître sur le formulaire réaffiché.',
+        );
+
+        // Rien n'a été écrit pour la seconde commande : aucun second
+        // BonLivraison, le stock du second produit n'a pas bougé.
+        $bonsLivraisonSeconde = $this->connection->fetchAllAssociative(
+            'SELECT * FROM BonLivraison WHERE IDCommande = ?',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(0, $bonsLivraisonSeconde, 'RG-VTE-22 : aucun BonLivraison ne doit avoir été créé pour la seconde commande.');
+
+        $stockSecondProduit = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('30', (string) $stockSecondProduit, 'Le stock du second produit ne doit pas avoir bougé.');
+    }
+
     private function approvisionnerJetable(Produit $produit, int $quantite): void
     {
         $fournisseur = new \App\Domain\Entity\Fournisseur();
