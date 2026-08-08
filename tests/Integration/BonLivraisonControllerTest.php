@@ -293,6 +293,206 @@ final class BonLivraisonControllerTest extends WebTestCase
         );
         self::assertCount(1, $bonsLivraison);
         self::assertSame($numBonLivraison, $bonsLivraison[0]['NumBonLivraison']);
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT RefBonLivraison FROM Commande WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertNotFalse($commandeApres);
+        self::assertSame($numBonLivraison, $commandeApres['RefBonLivraison'], 'RefBonLivraison doit être mis à jour avec le numéro du BL validé (RG-VTE-27), vérifié en HTTP.');
+    }
+
+    /**
+     * Tâche 7 (brief) : `VALIDER_BL` est accessible aux TROIS rôles de la
+     * matrice — le seul test HTTP existant (`testUnMagasinierValideUnBLParPostEtLeStockDecremente`)
+     * ne prouve le succès que pour un magasinier. Ce test vérifie
+     * POSITIVEMENT (pas de 403) qu'une secrétaire et un administrateur
+     * peuvent, chacun, ouvrir la préparation ET valider un BL par POST.
+     * L'administrateur n'est volontairement PAS rattaché à un magasin
+     * (`setMagasin()`) : il voit les deux magasins via `PerimetreMagasinResolver`
+     * (cf. `PerimetreMagasinResolverTest`), pas par rattachement direct.
+     */
+    public function testUneSecretaireEtUnAdminPeuventAussiValiderUnBL(): void
+    {
+        foreach ([['ROLE_SECRETAIRE', 'secretaire'], ['ROLE_ADMIN', 'admin']] as [$role, $label]) {
+            $utilisateur = $this->creerUtilisateurJetable('valider-bl-'.$label, [$role]);
+            if ('ROLE_ADMIN' !== $role) {
+                $utilisateur->setMagasin($this->magasin1);
+                $this->entityManager->flush();
+            }
+            $this->client->loginUser($utilisateur);
+
+            $produit = $this->creerProduitJetable($this->magasin1);
+            $this->approvisionnerJetable($produit, 10);
+            $commande = $this->creerCommandeJetable($produit, 6, 'BC-VALIDER-BL-'.$label.'-'.substr(uniqid(), -8));
+
+            $crawler = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+            self::assertResponseIsSuccessful(sprintf('VALIDER_BL doit être accessible en lecture pour %s (pas de 403).', $label));
+
+            $numBonLivraison = 'BL-VALIDER-'.$label.'-'.substr(uniqid(), -8);
+            $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+            $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
+                'num_bon_livraison' => $numBonLivraison,
+                'lignes' => [
+                    0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '6'],
+                ],
+                '_csrf_token' => $csrfToken,
+            ]);
+
+            self::assertResponseRedirects('/commandes/livrables', 302, sprintf('VALIDER_BL doit permettre à %s de valider un BL par POST (pas de 403).', $label));
+
+            $bonLivraison = $this->connection->fetchAssociative(
+                'SELECT * FROM BonLivraison WHERE IDCommande = ? AND NumBonLivraison = ?',
+                [$commande->getIdCommande(), $numBonLivraison],
+            );
+            self::assertNotFalse($bonLivraison, sprintf('Le BL validé par %s doit avoir été inséré.', $label));
+        }
+    }
+
+    /**
+     * Tâche 7 (brief) : deuxième livraison partielle sur la même commande,
+     * en conditions HTTP réelles (permission + CSRF + use case + stock),
+     * dans la MÊME session — complémentaire de `ValiderBonLivraisonUseCaseTest`
+     * qui prouve déjà ce scénario au niveau use case, mais pas en HTTP.
+     * Vérifie aussi `RefBonLivraison` (RG-VTE-27) : il doit refléter le
+     * DERNIER BL émis, pas le premier.
+     */
+    public function testUneDeuxiemeLivraisonPartielleSurLaMemeCommandeEnHTTP(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-partielle-http', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+        $commande = $this->creerCommandeJetable($produit, 20, 'BC-PARTIELLE-HTTP-'.substr(uniqid(), -8));
+
+        // Première livraison partielle : 12 sur 20.
+        $crawler1 = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+        self::assertResponseIsSuccessful();
+        $csrf1 = $crawler1->filter('input[name="_csrf_token"]')->attr('value');
+        $numBL1 = 'BL-PARTIELLE-1-'.substr(uniqid(), -8);
+
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
+            'num_bon_livraison' => $numBL1,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '12'],
+            ],
+            '_csrf_token' => $csrf1,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        // Deuxième livraison, dans la MÊME session HTTP, sur le reste à livrer (8).
+        $crawler2 = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('8', $crawler2->filter('table')->text(), 'Le restant à livrer doit être 8 après la première livraison partielle.');
+        $csrf2 = $crawler2->filter('input[name="_csrf_token"]')->attr('value');
+        $numBL2 = 'BL-PARTIELLE-2-'.substr(uniqid(), -8);
+
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
+            'num_bon_livraison' => $numBL2,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '8'],
+            ],
+            '_csrf_token' => $csrf2,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('10', (string) $stockApres, '30 en stock - 12 - 8 livrés = 10.');
+
+        $bonsLivraison = $this->connection->fetchAllAssociative(
+            'SELECT NumBonLivraison FROM BonLivraison WHERE IDCommande = ? ORDER BY NumBonLivraison',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(2, $bonsLivraison, 'Deux BL distincts doivent avoir été créés pour la même commande.');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertNotFalse($commandeApres);
+        self::assertSame($numBL2, $commandeApres['RefBonLivraison'], 'RefBonLivraison doit refléter le DERNIER BL émis (RG-VTE-27), pas le premier.');
+    }
+
+    /**
+     * Tâche 7 (brief) : parcours nominal COMPLET de bout en bout, en une
+     * seule séquence de requêtes HTTP — création du BC (secrétaire,
+     * `CREER_COMMANDE`) → préparation du BL (magasinier, `VALIDER_BL`) →
+     * validation par POST → stock décrémenté (lecture SQL directe) →
+     * `RefBonLivraison` mis à jour. Chaque étape est déjà couverte
+     * isolément (ici ou dans `CommandeControllerTest`), mais aucun test
+     * existant n'enchaîne les trois dans la même séquence HTTP.
+     */
+    public function testParcoursNominalCompletDeLaCreationDuBCALaValidationDuBL(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('secretaire-e2e', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 25);
+
+        $client = new Client();
+        $client->setNom('Client E2E HTTP '.substr(uniqid(), -8));
+        $this->entityManager->persist($client);
+        $this->entityManager->flush();
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        self::assertResponseIsSuccessful();
+        $csrfTokenBc = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $numeroBonCommande = 'BC-E2E-HTTP-'.substr(uniqid(), -8);
+
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-02-10',
+            'numero_bon_commande' => $numeroBonCommande,
+            'lignes' => [
+                0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '18'],
+            ],
+            '_csrf_token' => $csrfTokenBc,
+        ]);
+        self::assertResponseRedirects('/commandes/nouveau');
+
+        $commandeRow = $this->connection->fetchAssociative(
+            'SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?',
+            [$numeroBonCommande],
+        );
+        self::assertNotFalse($commandeRow, 'Le BC doit avoir été créé via HTTP.');
+        $idCommande = (string) $commandeRow['IDCommande'];
+
+        // Étape suivante : le magasinier du même magasin prépare puis valide
+        // le BL. `$this->magasin1` a été chargé en setUp() avant toute
+        // requête HTTP ; après deux requêtes déjà effectuées ci-dessus, la
+        // référence en mémoire peut être détachée de l'identity map — on la
+        // recharge donc explicitement avant de l'associer.
+        $magasinier = $this->creerUtilisateurJetable('magasinier-e2e', ['ROLE_MAGASINIER']);
+        $magasin1Recharge = $this->entityManager->getRepository(Magasin::class)->find($this->magasin1->getIdMagasin());
+        self::assertInstanceOf(Magasin::class, $magasin1Recharge);
+        $magasinier->setMagasin($magasin1Recharge);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $crawlerPreparation = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $idCommande));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('18', $crawlerPreparation->filter('table')->text());
+
+        $numBonLivraison = 'BL-E2E-HTTP-'.substr(uniqid(), -8);
+        $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
+            'num_bon_livraison' => $numBonLivraison,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '18'],
+            ],
+            '_csrf_token' => $csrfTokenBl,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('7', (string) $stockApres, '25 en stock - 18 livrés = 7.');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertNotFalse($commandeApres);
+        self::assertSame($numBonLivraison, $commandeApres['RefBonLivraison'], 'RefBonLivraison doit être mis à jour avec le numéro du BL validé.');
     }
 
     /**
