@@ -1,0 +1,225 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controller\Vente;
+
+use App\Application\Command\LigneVenteDirecteCommande;
+use App\Application\Command\ValiderVenteDirecteCommande;
+use App\Application\UseCase\ValiderVenteDirecteUseCase;
+use App\Domain\Entity\Produit;
+use App\Domain\Entity\User;
+use App\Domain\Exception\ClientObligatoireException;
+use App\Domain\Exception\LigneRequiseException;
+use App\Domain\Exception\NumeroBonLivraisonExistantException;
+use App\Domain\Exception\ProduitMagasinIncompatibleException;
+use App\Domain\Exception\QuantiteInvalideException;
+use App\Domain\Exception\StockInsuffisantException;
+use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\ClientRepository;
+use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Security\Permission;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Validator\ConstraintViolationListInterface;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
+
+/**
+ * UC-M4-02/03 (docs/Lot2/05_SFD) — vente directe (Cas 3, `VD`) : saisie
+ * directe d'un bon de livraison, bon de commande auto-généré et
+ * auto-régularisé dans le même geste (CLAUDE.md « Les trois workflows de
+ * vente »). Fichier séparé de `CommandeController`/`BonLivraisonController` :
+ * ce workflow a son propre menu (CLAUDE.md) et ne réutilise ni la résolution
+ * d'une `Commande` existante (contrairement à `BonLivraisonController`, Cas
+ * 1), ni la création d'une `Commande` sans stock (contrairement à
+ * `CommandeController::nouveau()`, Cas 1) — un seul écran, un seul use case,
+ * qui écrit les deux documents.
+ *
+ * Aucune logique métier ici (CLAUDE.md règle 3) : extraction des champs de
+ * la requête, contrôle d'accès, cloisonnement en défense en profondeur et
+ * rendu sont tout ce que ce contrôleur fait. Les règles RG-VTE (client/
+ * lignes obligatoires, quantité, cohérence produit/magasin, unicité du n°
+ * de BL, audits) sont toutes portées par `ValiderVenteDirecteUseCase`.
+ *
+ * `IsGranted` (attribut) volontairement PAS utilisé — même raison que
+ * partout ailleurs dans ce module (enum backed → `TypeError`) :
+ * `denyAccessUnlessGranted()` avec l'INSTANCE de l'enum.
+ *
+ * Permission `Permission::VENTE_DIRECTE` (déjà existante, câblée pour les
+ * trois rôles ROLE_MAGASINIER/ROLE_SECRETAIRE/ROLE_ADMIN dans
+ * `PermissionVoter`) — décision #7 du brief : utilisée telle quelle, aucune
+ * permission créée.
+ *
+ * Cloisonnement (défense en profondeur, décision #4 du rapport de Tâche 2
+ * du sous-lot ①, patron repris ici SANS changement) : un produit soumis
+ * (via une requête forgée) hors du périmètre magasin de l'utilisateur
+ * non-admin est refusé (`createAccessDeniedException()`, 403) AVANT tout
+ * appel au use case — UNIQUEMENT quand `commun` N'EST PAS coché. Quand
+ * `commun` EST coché, ce contrôle est LEVÉ : RG-VTE-04 (portée par le use
+ * case) autorise déjà explicitement le mélange de produits de plusieurs
+ * magasins dans ce cas — même cohérence que le fix I-1 de la revue finale
+ * du sous-lot ①, reconduite ici pour un non-admin.
+ */
+final class VenteDirecteController extends AbstractController
+{
+    /**
+     * Nombre de lignes vierges affichées par défaut — même décision que
+     * `CommandeController::NOMBRE_LIGNES_FORMULAIRE` (M3/M4) : formulaire
+     * simple à nombre fixe de lignes, pas d'ajout dynamique JS.
+     */
+    private const NOMBRE_LIGNES_FORMULAIRE = 10;
+
+    #[Route('/vente-directe/nouveau', name: 'vente_directe_nouveau', methods: ['GET', 'POST'])]
+    public function nouveau(
+        Request $request,
+        ValidatorInterface $validator,
+        ValiderVenteDirecteUseCase $useCase,
+        ClientRepository $clientRepository,
+        ProduitRepository $produitRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::VENTE_DIRECTE);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $erreurs = [];
+        $donnees = null;
+
+        // Même patron que `CommandeController::nouveau()` (fix I-1/I-2,
+        // revue finale sous-lot ①) : source UNIQUE de l'état de la case
+        // `commun` pour ce rendu — POST sur soumission, query string sinon.
+        $communSelectionne = $request->isMethod('POST')
+            ? '1' === (string) $request->request->get('commun', '')
+            : '1' === (string) $request->query->get('commun', '');
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('vente-directe', (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            $lignes = $this->extraireLignes($request);
+            $commun = $communSelectionne;
+
+            // Cloisonnement (défense en profondeur, décision #4) : mêmes
+            // règles que `CommandeController::nouveau()`, voir docblock de
+            // la classe.
+            if (!$perimetre->estAdministrateur && !$commun) {
+                foreach ($lignes as $ligne) {
+                    $produit = $produitRepository->find($ligne->idProduit);
+
+                    if ($produit instanceof Produit
+                        && null !== $produit->getMagasin()
+                        && !$perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin())
+                    ) {
+                        throw $this->createAccessDeniedException('Produit hors périmètre.');
+                    }
+                }
+            }
+
+            $donnees = new ValiderVenteDirecteCommande(
+                idClient: $this->valeurOuNull($request, 'id_client'),
+                commun: $commun,
+                numBonLivraison: (string) $this->valeurOuNull($request, 'num_bon_livraison'),
+                lignes: $lignes,
+            );
+
+            // Seule la contrainte de forme `Assert\NotBlank` sur
+            // `numBonLivraison` est vérifiée ici — RG-VTE-01/02/04/22 restent
+            // portées par le use case (CLAUDE.md règle 3), même patron que
+            // `CommandeController::nouveau()`/`BonLivraisonController::preparer()`.
+            $erreurs = $this->extraireMessages($validator->validate($donnees));
+
+            if ([] === $erreurs) {
+                try {
+                    $useCase->execute($donnees, $utilisateur->getUserIdentifier());
+
+                    $this->addFlash('success', 'Vente directe enregistrée.');
+
+                    return $this->redirectToRoute('vente_directe_nouveau');
+                } catch (
+                    ClientObligatoireException|
+                    LigneRequiseException|
+                    QuantiteInvalideException|
+                    ProduitMagasinIncompatibleException|
+                    NumeroBonLivraisonExistantException|
+                    StockInsuffisantException $exception
+                ) {
+                    $erreurs = [$exception->getMessage()];
+                }
+            }
+        }
+
+        return $this->render('vente/vente-directe/formulaire.html.twig', [
+            'donnees' => $donnees,
+            'erreurs' => $erreurs,
+            'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
+            'produits' => $this->produitsSelectionnables($produitRepository),
+            'communSelectionne' => $communSelectionne,
+            'estAdministrateur' => $perimetre->estAdministrateur,
+            'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
+            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+        ]);
+    }
+
+    /**
+     * Sélecteur de produits — même décision #1bis que `CommandeController` :
+     * la liste COMPLÈTE (tous magasins) est envoyée à la vue, c'est le
+     * template qui affiche/masque dynamiquement selon l'état de la case
+     * `commun` (`data-magasin`). L'enforcement réel reste entièrement
+     * serveur (cloisonnement ci-dessus + RG-VTE-04 dans le use case).
+     *
+     * @return list<Produit>
+     */
+    private function produitsSelectionnables(ProduitRepository $produitRepository): array
+    {
+        return $produitRepository->findBy([], ['reference' => 'ASC']);
+    }
+
+    /**
+     * @return list<LigneVenteDirecteCommande>
+     */
+    private function extraireLignes(Request $request): array
+    {
+        $lignesBrutes = $request->request->all('lignes');
+
+        $lignes = [];
+        foreach ($lignesBrutes as $ligneBrute) {
+            $idProduit = is_array($ligneBrute) ? (string) ($ligneBrute['id_produit'] ?? '') : '';
+            $quantite = is_array($ligneBrute) ? (string) ($ligneBrute['quantite'] ?? '') : '';
+
+            // Ligne vierge (formulaire à nombre fixe de lignes) : ignorée
+            // silencieusement, même patron que `CommandeController`.
+            if ('' === $idProduit || '' === $quantite) {
+                continue;
+            }
+
+            $lignes[] = new LigneVenteDirecteCommande(idProduit: $idProduit, quantite: $quantite);
+        }
+
+        return $lignes;
+    }
+
+    private function valeurOuNull(Request $request, string $champ): ?string
+    {
+        $valeur = $request->request->get($champ);
+
+        return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function extraireMessages(ConstraintViolationListInterface $violations): array
+    {
+        $messages = [];
+        foreach ($violations as $violation) {
+            $messages[] = (string) $violation->getMessage();
+        }
+
+        return $messages;
+    }
+}

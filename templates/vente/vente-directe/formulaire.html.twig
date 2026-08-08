@@ -1,0 +1,145 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Vente directe{% endblock %}
+
+{# Même patron que templates/vente/commandes/formulaire.html.twig (I-2,
+   revue finale sous-lot ①) : `communSelectionne` est calculé par le
+   CONTRÔLEUR (POST sur soumission, query string sinon) et transmis
+   explicitement à la vue. #}
+
+{% block body %}
+    <h1>Vente directe (Cas 3 — VD)</h1>
+
+    <p>
+        Bon de livraison saisi directement : le bon de commande est
+        <strong>généré et régularisé automatiquement</strong>, il n'apparaîtra
+        jamais dans la liste des commandes à régulariser.
+    </p>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    {# Décision #1bis (reconduite du Cas 1) : aucun sélecteur de magasin —
+       le magasin du document est calculé par le use case à partir du
+       produit de la première ligne. Cocher « commun » élargit le
+       sélecteur de produits ci-dessous à tous les magasins visibles, sans
+       rechargement serveur (fix m-4). #}
+    <form method="post" id="formulaireVenteDirecte"
+          data-est-administrateur="{{ estAdministrateur ? '1' : '0' }}"
+          data-magasins-visibles="{{ magasinsVisibles|json_encode }}">
+        <label for="checkboxCommun">
+            <input type="checkbox" name="commun" id="checkboxCommun" value="1" {{ communSelectionne ? 'checked' : '' }}>
+            Document commun (mélange de magasins autorisé)
+        </label>
+
+        <label for="selectClient">Client</label>
+        <select name="id_client" id="selectClient" class="form-control" required>
+            <option value="">— Sélectionner —</option>
+            {% for client in clients %}
+                <option value="{{ client.idClient }}" {{ donnees and donnees.idClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
+            {% endfor %}
+        </select>
+
+        {# E2 (décision #4 du brief) : lien simple vers la création de
+           client à la volée, sans mécanisme de préservation de saisie
+           inter-écrans — la saisie déjà commencée sur ce formulaire n'est
+           PAS reprise au retour, l'utilisateur la ressaisit après avoir
+           créé le client. #}
+        <p><a href="{{ path('tiers_client_nouveau') }}">+ Créer un nouveau client</a></p>
+
+        <label for="inputNumBonLivraison">N° de bon de livraison</label>
+        <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th>Quantité livrée</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for i in 0..(nombreLignes - 1) %}
+                    <tr>
+                        <td>
+                            <select name="lignes[{{ i }}][id_produit]" class="form-control selectProduit">
+                                <option value="">—</option>
+                                {% for produit in produits %}
+                                    <option value="{{ produit.idProduit }}" data-magasin="{{ produit.magasin ? produit.magasin.idMagasin : '' }}">{{ produit.reference }} — {{ produit.libelle }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="form-control">
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('vente-directe') }}">
+
+        <button class="btn btn-primary" type="submit">Enregistrer la vente directe</button>
+    </form>
+
+    {# Fix Minor m-4 (revue finale sous-lot ①), reconduit ici à l'identique :
+       affichage/masquage pur des `<option>` déjà chargées, aucune requête
+       réseau, aucune décision métier (CLAUDE.md règle 3) — le cloisonnement
+       réel reste vérifié côté serveur (`VenteDirecteController::nouveau()`
+       + RG-VTE-04 dans le use case). #}
+    <script>
+        (function () {
+            var formulaire = document.getElementById('formulaireVenteDirecte');
+            var checkboxCommun = document.getElementById('checkboxCommun');
+
+            if (!formulaire || !checkboxCommun) {
+                return;
+            }
+
+            var estAdministrateur = '1' === formulaire.dataset.estAdministrateur;
+            var magasinsVisibles = [];
+            try {
+                magasinsVisibles = JSON.parse(formulaire.dataset.magasinsVisibles || '[]');
+            } catch (erreur) {
+                magasinsVisibles = [];
+            }
+
+            function filtrerOptionsProduits() {
+                var communCoche = checkboxCommun.checked;
+
+                formulaire.querySelectorAll('select.selectProduit').forEach(function (select) {
+                    Array.prototype.forEach.call(select.options, function (option) {
+                        if ('' === option.value) {
+                            return;
+                        }
+
+                        var magasinOption = option.dataset.magasin || '';
+                        var visible = estAdministrateur || communCoche || -1 !== magasinsVisibles.indexOf(magasinOption);
+
+                        option.hidden = !visible;
+
+                        if (!visible && option.selected) {
+                            option.selected = false;
+                            select.value = '';
+                        }
+                    });
+                });
+            }
+
+            checkboxCommun.addEventListener('change', filtrerOptionsProduits);
+            filtrerOptionsProduits();
+        })();
+    </script>
+{% endblock %}
