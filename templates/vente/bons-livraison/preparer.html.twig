@@ -1,9 +1,25 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Préparer le bon de livraison{% endblock %}
+{% block title %}Préparer / valider le bon de livraison{% endblock %}
 
 {% block body %}
-    <h1>Préparer le bon de livraison</h1>
+    <h1>Bon de livraison — commande n° {{ resultat.commande.numeroBonCommande ?? '—' }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
 
     <p>
         Commande n° {{ resultat.commande.numeroBonCommande ?? '—' }}
@@ -15,35 +31,50 @@
         <div class="alert alert-info">Cette commande n'a plus rien à livrer.</div>
     {% else %}
         {#
-            Prévisualisation en LECTURE SEULE (T10, Tâche 3) : ce gabarit
-            n'affiche que le calcul de PreparerBonLivraisonUseCase, aucun
-            formulaire de soumission ici — la Tâche 4 (validation, écriture
-            du BL) porte le mandat de fusionner préparation + validation
-            dans un seul écran si elle le juge cohérent (voir le rapport de
-            Tâche 3, décision documentée pour la Tâche 4).
+            UC-M4-01, étapes 4-7 (Tâche 4) : préparation (préremplissage,
+            RG-VTE-24, PreparerBonLivraisonUseCase) et validation
+            (ValiderBonLivraisonUseCase) fusionnées dans le même écran —
+            décision documentée dans le docblock de BonLivraisonController.
+            Les quantités sont préremplies avec le RESTANT À LIVRER (valeur
+            maximale proposée), modifiable par l'utilisateur pour une
+            livraison partielle.
         #}
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Référence</th>
-                    <th>Libellé</th>
-                    <th>Quantité commandée</th>
-                    <th>Déjà livrée</th>
-                    <th>Restant à livrer</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for ligne in resultat.lignes %}
+        <form method="post">
+            <label for="inputNumBonLivraison">N° de bon de livraison</label>
+            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" required>
+
+            <table class="table">
+                <thead>
                     <tr>
-                        <td>{{ ligne.reference }}</td>
-                        <td>{{ ligne.libelle }}</td>
-                        <td>{{ ligne.quantiteCommandee }}</td>
-                        <td>{{ ligne.quantiteDejaLivree }}</td>
-                        <td>{{ ligne.restantALivrer }}</td>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Quantité commandée</th>
+                        <th>Déjà livrée</th>
+                        <th>Restant à livrer</th>
+                        <th>Quantité à livrer maintenant</th>
                     </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for i, ligne in resultat.lignes %}
+                        <tr>
+                            <td>{{ ligne.reference }}</td>
+                            <td>{{ ligne.libelle }}</td>
+                            <td>{{ ligne.quantiteCommandee }}</td>
+                            <td>{{ ligne.quantiteDejaLivree }}</td>
+                            <td>{{ ligne.restantALivrer }}</td>
+                            <td>
+                                <input type="hidden" name="lignes[{{ i }}][id_produit]" value="{{ ligne.produit.idProduit }}">
+                                <input type="number" min="0" max="{{ ligne.restantALivrer }}" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligne.restantALivrer }}">
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('valider-bl') }}">
+
+            <button class="btn btn-primary" type="submit">Valider le bon de livraison</button>
+        </form>
     {% endif %}
 
     <p><a href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>

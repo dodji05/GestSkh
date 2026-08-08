@@ -7,8 +7,11 @@ namespace App\Tests\Integration;
 use App\Application\Command\CreerCommandeCommande;
 use App\Application\Command\CreerModifierProduitCommande;
 use App\Application\Command\LigneCommandeCommande;
+use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\Magasin;
@@ -49,6 +52,8 @@ final class BonLivraisonControllerTest extends WebTestCase
 
     private CreerCommandeUseCase $creerCommandeUseCase;
 
+    private SaisirEntreeStockUseCase $saisirEntreeStockUseCase;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -65,6 +70,7 @@ final class BonLivraisonControllerTest extends WebTestCase
         $this->passwordHasher = self::getContainer()->get(UserPasswordHasherInterface::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
+        $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -240,6 +246,71 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
         self::assertResponseIsSuccessful('Le magasinier du magasin 2 doit AUSSI pouvoir ouvrir la préparation de la commande commune.');
+    }
+
+    /**
+     * Test HTTP de bout en bout de la Tâche 4 — validation (POST) sur la
+     * MÊME route que la préparation (GET), décision documentée dans le
+     * docblock de `BonLivraisonController`. Preuve que la permission, le
+     * jeton CSRF et le câblage réel (use case + `GestionnaireStock`) sont
+     * correctement branchés — complémentaire de
+     * `ValiderBonLivraisonUseCaseTest` (use case appelé directement, sans
+     * HTTP/CSRF/permission réels).
+     */
+    public function testUnMagasinierValideUnBLParPostEtLeStockDecremente(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-validation', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+        $commande = $this->creerCommandeJetable($produit, 20, 'BC-VALIDATION-'.substr(uniqid(), -8));
+
+        $crawler = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
+        self::assertResponseIsSuccessful();
+
+        $numBonLivraison = 'BL-VALIDATION-'.substr(uniqid(), -8);
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
+            'num_bon_livraison' => $numBonLivraison,
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '20'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('10', (string) $stockApres, '30 en stock - 20 livrés = 10.');
+
+        $bonsLivraison = $this->connection->fetchAllAssociative(
+            'SELECT * FROM BonLivraison WHERE IDCommande = ?',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(1, $bonsLivraison);
+        self::assertSame($numBonLivraison, $bonsLivraison[0]['NumBonLivraison']);
+    }
+
+    private function approvisionnerJetable(Produit $produit, int $quantite): void
+    {
+        $fournisseur = new \App\Domain\Entity\Fournisseur();
+        $fournisseur->setNomFournisseur('Fournisseur HTTP T4 '.substr(uniqid(), -8));
+        $this->entityManager->persist($fournisseur);
+        $this->entityManager->flush();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $fournisseur->getIdFournisseur(),
+            refLivraison: 'APP-HTTP-T4-'.substr(uniqid(), -8),
+            dateAppro: new \DateTimeImmutable('2026-01-01'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        $this->saisirEntreeStockUseCase->execute($commande, 'testeur.uc-m4-01-t4-http');
     }
 
     private function creerProduitJetable(Magasin $magasin): Produit
