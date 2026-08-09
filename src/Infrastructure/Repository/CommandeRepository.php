@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
 use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -130,6 +131,86 @@ class CommandeRepository extends ServiceEntityRepository
      * la consigne de ne pas toucher `LigneCdeRepository` au-delà de
      * `quantiteCommandeeParProduit()`).
      */
+    /**
+     * UC-M4-02/03 (Cas 2 `SBC`) : bons de commande auto-générés en attente de
+     * régularisation (numéro PROVISOIRE `BC-{date}-BL-{numBL}`), visibles par
+     * l'utilisateur — état `AUTO_EN_ATTENTE_REGULARISATION`
+     * (`docs/Lot1/03_Etats_Documents.md` §1.1).
+     *
+     * Filtre sur le TRIPLET exact de flags `Esttraite=1 AND EstCompleted=0
+     * AND EstRegularise=0` — piège documenté et volontairement évité : filtrer
+     * uniquement sur `EstRegularise=0` serait FAUX, les commandes Cas 1
+     * (`ALC`, état `ENREGISTREE`) ont AUSSI `EstRegularise=0` par défaut (ce
+     * flag n'a de sens que pour les BC auto-générés du Cas 2, mais sa valeur
+     * par défaut ne le distingue pas des autres types à lui seul). Le triplet
+     * de flags est la définition NORMATIVE de cet état ; `type='SBC'` est
+     * ajouté en défense en profondeur (seul type produisant cette combinaison
+     * en pratique), documenté comme tel — le triplet de flags reste
+     * prioritaire si les deux venaient à diverger.
+     *
+     * Cloisonnement : même patron exact que `listerNonSolderesVisiblesPar()`
+     * (retour anticipé `[]`, visibilité évaluée en PHP via `estVisiblePar()`
+     * pour couvrir les documents `commun` — CLAUDE.md § Cloisonnement par
+     * magasin) — seul le filtre SQL diffère (état de régularisation au lieu
+     * du solde livré/commandé).
+     *
+     * @return list<Commande>
+     */
+    public function listerEnAttenteDeRegularisationVisiblesPar(PerimetreMagasin $perimetre): array
+    {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        /** @var list<Commande> $commandes */
+        $commandes = $this->createQueryBuilder('c')
+            ->andWhere('c.estTraitee = true')
+            ->andWhere('c.estCompleted = false')
+            ->andWhere('c.estRegularise = false')
+            ->andWhere('c.type = :type')
+            ->setParameter('type', 'SBC')
+            ->orderBy('c.dateCommande', 'DESC')
+            ->getQuery()
+            ->getResult();
+
+        $enAttente = [];
+        foreach ($commandes as $commande) {
+            if ($this->estVisiblePar($commande, $perimetre)) {
+                $enAttente[] = $commande;
+            }
+        }
+
+        return $enAttente;
+    }
+
+    /**
+     * RG-VTE-10 : détecte si le `numero` de bon de commande saisi lors d'une
+     * régularisation existe déjà pour le même `$client`, tous statuts de
+     * commande confondus (la matrice ne restreint pas la recherche du
+     * doublon à un sous-ensemble d'états). `$excludeIdCommande` exclut la
+     * commande EN COURS de régularisation elle-même de la recherche : sans
+     * cette exclusion, une resoumission (ex. après confirmation d'une AUTRE
+     * alerte, ou double-clic) détecterait la commande comme son propre
+     * doublon dès qu'elle porte déjà ce `NuméroBonCommande` — faux positif
+     * documenté, à éviter (brief Tâche 1).
+     */
+    public function existeNumeroPourClient(string $numero, Client $client, string $excludeIdCommande): bool
+    {
+        $resultat = $this->createQueryBuilder('c')
+            ->select('c.idCommande')
+            ->andWhere('c.numeroBonCommande = :numero')
+            ->andWhere('c.client = :client')
+            ->andWhere('c.idCommande != :excludeIdCommande')
+            ->setParameter('numero', $numero)
+            ->setParameter('client', $client)
+            ->setParameter('excludeIdCommande', $excludeIdCommande)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null !== $resultat;
+    }
+
     private function estNonSoldee(Commande $commande): bool
     {
         $produitsDejaVus = [];
