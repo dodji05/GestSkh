@@ -24,6 +24,7 @@ use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use App\Infrastructure\Repository\LigneBLRepository;
 use App\Infrastructure\Repository\LigneCdeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -91,6 +92,13 @@ use Doctrine\ORM\EntityManagerInterface;
  * refus métier ATTENDU (RG-VTE-20/21/25), `close()` sur toute autre
  * exception (y compris la \LogicException de défense en profondeur
  * ci-dessus).
+ *
+ * **Fix I-2** (revue finale whole-branch, sous-lot ④) : le `BonLivraison`
+ * reçu en paramètre est relu sous verrou pessimiste (`LockMode::PESSIMISTIC_WRITE`)
+ * dès l'entrée de `execute()`, DANS la transaction — voir le commentaire
+ * inline pour le détail. Protège contre deux modifications concurrentes des
+ * lignes du MÊME BL commun (le contrôleur le résout avant l'ouverture de
+ * cette transaction, sans verrou).
  */
 final class ModifierAnnulerLignesBonLivraisonCommunesUseCase
 {
@@ -139,6 +147,30 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCase
         $connexion->beginTransaction();
 
         try {
+            // Fix I-2 (revue finale whole-branch, sous-lot ④) — même
+            // raisonnement et même patron que `ModifierAnnulerBonLivraisonUseCase::execute()` :
+            // le contrôleur résout le BonLivraison AVANT l'ouverture de
+            // cette transaction, sans verrou. Relecture sous verrou
+            // pessimiste, DANS la transaction, dès l'entrée — même si ici
+            // l'en-tête n'est jamais supprimé (seulement ses LIGNES), deux
+            // modifications concurrentes des lignes du MÊME BL commun
+            // pourraient sinon produire un double restockage/une double
+            // recréation sur les lignes du périmètre.
+            $bonLivraisonVerrouille = $this->entityManager->find(
+                BonLivraison::class,
+                $bonLivraison->getIdBonLivraison(),
+                LockMode::PESSIMISTIC_WRITE,
+            );
+
+            if (!$bonLivraisonVerrouille instanceof BonLivraison) {
+                throw new \LogicException(sprintf(
+                    'Le bon de livraison %s a disparu avant l\'acquisition du verrou : modification concurrente.',
+                    $bonLivraison->getIdBonLivraison() ?? '?',
+                ));
+            }
+
+            $bonLivraison = $bonLivraisonVerrouille;
+
             $toutesLesLignes = $this->ligneBLRepository->trouverParBonLivraison($bonLivraison);
 
             $lignesDuPerimetre = array_values(array_filter(

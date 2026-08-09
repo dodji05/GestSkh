@@ -45,8 +45,20 @@
 
     <form method="post" id="formulaireModifierBl">
         {% if not ligneALigne %}
+            {#
+                Fix I-3 (revue finale whole-branch, sous-lot ④) — RG-VTE-30 :
+                le n° de BL est RÉUTILISÉ lors de la recréation, jamais
+                ressaisi. Champ en LECTURE SEULE, sans attribut `name` (donc
+                jamais soumis) : le contrôleur construit de toute façon
+                `ValiderBonLivraisonCommande` avec la valeur RÉELLE de
+                `bonLivraison.numBonLivraison`, jamais avec une valeur
+                postée — défense en profondeur, même si ce champ n'était pas
+                en lecture seule côté HTML. Ce cas devient inatteignable pour
+                un BL `SBC` après le fix C-1 (SBC bloqué en amont), mais reste
+                utile pour tout BL `ALC` : RG-VTE-30 s'applique aussi à lui.
+            #}
             <label for="inputNumBonLivraison">N° de bon de livraison</label>
-            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ bonLivraison.numBonLivraison }}" required>
+            <input type="text" id="inputNumBonLivraison" class="form-control" value="{{ bonLivraison.numBonLivraison }}" readonly>
         {% endif %}
 
         <table class="table">

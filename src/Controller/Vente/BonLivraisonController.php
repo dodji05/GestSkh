@@ -240,6 +240,15 @@ final class BonLivraisonController extends AbstractController
      * que `preparer()` après validation — décision documentée dans le
      * rapport de tâche plutôt que d'inventer une route « afficher » hors
      * périmètre de ce brief.
+     *
+     * **Restriction TEMPORAIRE Cas 1 (`ALC`) UNIQUEMENT** (finding Critique
+     * C-1, revue finale whole-branch du sous-lot ④, décidée avec le porteur
+     * de projet) : `refuserSiCommandeNonAlc()` est appelée en tout DÉBUT de
+     * méthode, avant même le cloisonnement/la permission/le routage
+     * document-entier-vs-ligne-à-ligne — voir le docblock de cette méthode
+     * privée pour le détail des deux mécanismes concrets qu'elle empêche
+     * (RG-VTE-05 cassée en modification, commande fantôme en annulation) et
+     * pour la justification de cet ordre précis.
      */
     #[Route('/bons-livraison/{id}/modifier', name: 'bon_livraison_modifier', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function modifier(
@@ -260,13 +269,19 @@ final class BonLivraisonController extends AbstractController
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
+        $commande = $bonLivraison->getCommande();
+
+        if (!$commande instanceof Commande) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $this->refuserSiCommandeNonAlc($commande);
+
         /** @var User $utilisateur */
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $commande = $bonLivraison->getCommande();
-
-        if (!$commande instanceof Commande || !$commandeRepository->estVisiblePar($commande, $perimetre)) {
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
@@ -284,49 +299,78 @@ final class BonLivraisonController extends AbstractController
             $lignes = $this->extraireLignes($request);
 
             if ($ligneALigne) {
-                // Défense en profondeur (brief, même famille de contrôle que
-                // `CommandeController::nouveau()`/`VenteDirecteController::nouveau()`) :
-                // un idProduit forgé hors périmètre de l'utilisateur est
-                // refusé AVANT tout appel au use case, sur les VRAIS produits
-                // chargés en base (pas sur ce que le sélecteur affichait).
-                foreach ($lignes as $ligne) {
-                    $produit = $produitRepository->find($ligne->idProduit);
+                if ([] === $lignes) {
+                    // Fix I-1 (revue finale whole-branch, sous-lot ④) : un
+                    // POST « modifier » dont toutes les quantités ont été
+                    // effacées ne doit JAMAIS être interprété comme une
+                    // annulation silencieuse de la portion de l'utilisateur.
+                    // La branche document entier refuse déjà proprement ce
+                    // cas via `LigneRequiseException` (RG-VTE-25, levée par
+                    // le use case) ; ici, aucun use case ne connaît la
+                    // notion de « modification à lignes vides » pour la
+                    // portion d'un seul magasinier — on réutilise donc la
+                    // MÊME exception/le MÊME message, sans jamais appeler
+                    // `$useCaseLignes->execute()` avec une liste vide.
+                    // L'annulation réelle de la portion de l'utilisateur
+                    // reste possible, mais uniquement depuis l'écran
+                    // `annuler()` dédié (écran de confirmation explicite),
+                    // jamais via une soumission vide du formulaire de
+                    // modification.
+                    $erreurs = [LigneRequiseException::pourBonLivraison()->getMessage()];
+                } else {
+                    // Défense en profondeur (brief, même famille de contrôle
+                    // que `CommandeController::nouveau()`/`VenteDirecteController::nouveau()`) :
+                    // un idProduit forgé hors périmètre de l'utilisateur est
+                    // refusé AVANT tout appel au use case, sur les VRAIS
+                    // produits chargés en base (pas sur ce que le sélecteur
+                    // affichait).
+                    foreach ($lignes as $ligne) {
+                        $produit = $produitRepository->find($ligne->idProduit);
 
-                    if (!$produit instanceof Produit
-                        || null === $produit->getMagasin()
-                        || !$perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin())
-                    ) {
-                        throw $this->createAccessDeniedException('Produit hors périmètre.');
+                        if (!$produit instanceof Produit
+                            || null === $produit->getMagasin()
+                            || !$perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin())
+                        ) {
+                            throw $this->createAccessDeniedException('Produit hors périmètre.');
+                        }
                     }
-                }
 
-                try {
-                    $useCaseLignes->execute($bonLivraison, $perimetre, $lignes, $utilisateur->getUserIdentifier());
+                    try {
+                        $useCaseLignes->execute($bonLivraison, $perimetre, $lignes, $utilisateur->getUserIdentifier());
 
-                    $this->addFlash('success', 'Bon de livraison modifié.');
+                        $this->addFlash('success', 'Bon de livraison modifié.');
 
-                    return $this->redirectToRoute('commande_livrables');
-                } catch (
-                    LigneRequiseException|
-                    QuantiteLivreeExcedentaireException|
-                    ProduitMagasinIncompatibleException|
-                    StockInsuffisantException $exception
-                ) {
-                    $erreurs = [$exception->getMessage()];
+                        return $this->redirectToRoute('commande_livrables');
+                    } catch (
+                        LigneRequiseException|
+                        QuantiteLivreeExcedentaireException|
+                        ProduitMagasinIncompatibleException|
+                        StockInsuffisantException $exception
+                    ) {
+                        $erreurs = [$exception->getMessage()];
 
-                    $bonLivraison = $bonLivraisonRepository->find($id);
+                        $bonLivraison = $bonLivraisonRepository->find($id);
 
-                    if (!$bonLivraison instanceof BonLivraison) {
-                        throw $this->createNotFoundException('Bon de livraison introuvable.');
+                        if (!$bonLivraison instanceof BonLivraison) {
+                            throw $this->createNotFoundException('Bon de livraison introuvable.');
+                        }
                     }
                 }
             } else {
                 // `idCommande` vient de la Commande déjà résolue et vérifiée
                 // ci-dessus, jamais d'un champ posté — même défense IDOR que
                 // `preparer()`.
+                //
+                // Fix I-3 (revue finale whole-branch, sous-lot ④) :
+                // `numBonLivraison` vient TOUJOURS de l'entité `BonLivraison`
+                // déjà résolue, JAMAIS du champ posté — RG-VTE-30 impose la
+                // réutilisation du numéro d'origine lors de la recréation.
+                // Le template rend désormais ce champ en lecture seule, mais
+                // on ne fait jamais confiance au client : même un POST
+                // forgé avec un autre `num_bon_livraison` est ignoré.
                 $donnees = new ValiderBonLivraisonCommande(
                     idCommande: $commande->getIdCommande(),
-                    numBonLivraison: $this->valeurOuNull($request, 'num_bon_livraison'),
+                    numBonLivraison: $bonLivraison->getNumBonLivraison(),
                     lignes: $lignes,
                 );
 
@@ -395,6 +439,15 @@ final class BonLivraisonController extends AbstractController
      * que `modifier()`, même routage document-entier/ligne-à-ligne — mais
      * `$nouvellesValeurs = null` / `$nouvellesLignesDuPerimetre = []` :
      * annulation PURE, jamais de recréation.
+     *
+     * **Restriction TEMPORAIRE Cas 1 (`ALC`) UNIQUEMENT** (finding Critique
+     * C-1, revue finale whole-branch du sous-lot ④, décidée avec le porteur
+     * de projet) : même `refuserSiCommandeNonAlc()` que `modifier()`, appelée
+     * au même point (avant cloisonnement/permission/routage) — voir son
+     * docblock. Sur `annuler()` en particulier, une annulation VD/SBC
+     * laisserait une COMMANDE FANTÔME : le BC auto-généré resterait en base
+     * bloqué en régularisation à vie (`SBC`) ou soldé sans aucune livraison
+     * réelle (`VD`), sans qu'aucun mécanisme existant ne le nettoie.
      */
     #[Route('/bons-livraison/{id}/annuler', name: 'bon_livraison_annuler', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function annuler(
@@ -413,13 +466,19 @@ final class BonLivraisonController extends AbstractController
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
+        $commande = $bonLivraison->getCommande();
+
+        if (!$commande instanceof Commande) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $this->refuserSiCommandeNonAlc($commande);
+
         /** @var User $utilisateur */
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $commande = $bonLivraison->getCommande();
-
-        if (!$commande instanceof Commande || !$commandeRepository->estVisiblePar($commande, $perimetre)) {
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
@@ -459,6 +518,57 @@ final class BonLivraisonController extends AbstractController
             'ligneALigne' => $ligneALigne,
             'lignesExistantes' => $lignesExistantes,
         ]);
+    }
+
+    /**
+     * Finding Critique C-1 (revue finale whole-branch du sous-lot ④, décidée
+     * avec le porteur de projet) — factorisée pour `modifier()` ET
+     * `annuler()` (pas de logique dupliquée, brief point 2).
+     *
+     * POURQUOI cette restriction existe (brief point 3), les DEUX mécanismes
+     * concrets qu'elle empêche :
+     * - **Modification (Cas 3 `VD` ou Cas 2 `SBC`)** : `ModifierAnnulerBonLivraisonUseCase`
+     *   annule puis recrée le `BonLivraison`, mais ne touche JAMAIS au BC
+     *   auto-généré (`Commande`) ni à ses `LigneCde` — RG-VTE-05 (cohérence
+     *   BC↔BL) se retrouve cassée : le BC garde ses anciennes lignes/quantités
+     *   alors que le BL vient d'en recevoir de nouvelles.
+     * - **Annulation (Cas 3 `VD` ou Cas 2 `SBC`)** : le BL est supprimé mais
+     *   le BC auto-généré, lui, reste en base — une COMMANDE FANTÔME : pour
+     *   `SBC` (`EstRegularise=0`), elle reste bloquée À VIE dans l'écran de
+     *   régularisation (plus aucun BL derrière) ; pour `VD`
+     *   (`EstRegularise=1` dès la création), elle apparaît comme une vente
+     *   soldée sans qu'aucune livraison n'ait jamais réellement eu lieu.
+     *
+     * PAS une règle métier permanente de la matrice des règles (07) :
+     * restriction TEMPORAIRE de ce sous-lot, traitement dédié reporté à un
+     * sous-lot futur (brief). Le Cas 1 (`ALC`) reste seul concerné par
+     * `modifier()`/`annuler()` pour l'instant.
+     *
+     * `createAccessDeniedException()` (→ 403) plutôt qu'un 404 : le document
+     * existe et est visible dans le périmètre de l'utilisateur, ce n'est pas
+     * un problème de cloisonnement — un 404 mentirait sur son existence.
+     * Plutôt qu'un message d'erreur silencieux ou un flash+redirection, un
+     * refus HTTP explicite avec message clair est plus honnête sur l'état
+     * réel du système (brief point 1).
+     *
+     * ORDRE D'APPEL — délibérément AVANT le cloisonnement/la permission
+     * (brief point 1, décision actée avec le porteur de projet) : cette
+     * restriction est une limite de FONCTIONNALITÉ (« pas encore disponible
+     * pour ce type de vente »), pas un contrôle de sécurité par périmètre —
+     * elle s'applique UNIFORMÉMENT, quel que soit l'utilisateur. Elle est
+     * néanmoins appelée seulement APRÈS que le BL a été résolu et sa
+     * Commande chargée : un identifiant de BL totalement inexistant continue
+     * de recevoir le 404 habituel avant même d'atteindre ce contrôle.
+     */
+    private function refuserSiCommandeNonAlc(Commande $commande): void
+    {
+        if ('ALC' !== $commande->getType()) {
+            throw $this->createAccessDeniedException(sprintf(
+                "La modification et l'annulation d'un bon de livraison ne sont pas encore disponibles pour ce type de vente (%s). "
+                .'Cette fonctionnalité est réservée aux livraisons issues d\'un bon de commande (Cas 1) pour le moment.',
+                (string) $commande->getType(),
+            ));
+        }
     }
 
     /**

@@ -9,12 +9,18 @@ use App\Application\Command\CreerModifierProduitCommande;
 use App\Application\Command\LigneBonLivraisonCommande;
 use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\LigneLivraisonSansBonCommandeCommande;
+use App\Application\Command\LigneVenteDirecteCommande;
 use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
+use App\Application\Command\ValiderLivraisonSansBonCommandeCommande;
+use App\Application\Command\ValiderVenteDirecteCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
+use App\Application\UseCase\ValiderLivraisonSansBonCommandeUseCase;
+use App\Application\UseCase\ValiderVenteDirecteUseCase;
 use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
@@ -83,6 +89,10 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
 
     private ValiderBonLivraisonUseCase $validerBonLivraisonUseCase;
 
+    private ValiderVenteDirecteUseCase $validerVenteDirecteUseCase;
+
+    private ValiderLivraisonSansBonCommandeUseCase $validerLivraisonSansBonCommandeUseCase;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -105,6 +115,8 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
         $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
+        $this->validerVenteDirecteUseCase = self::getContainer()->get(ValiderVenteDirecteUseCase::class);
+        $this->validerLivraisonSansBonCommandeUseCase = self::getContainer()->get(ValiderLivraisonSansBonCommandeUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -606,6 +618,271 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
     }
 
     // -----------------------------------------------------------------
+    // 6. Finding Critique C-1 — VD/SBC bloqués sur modifier()/annuler().
+    // -----------------------------------------------------------------
+
+    public function testUnBlIssuDUneVenteDirecteEstRefuseEnGetSurModifier(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-vd-mod-get', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        self::assertSame('VD', $bonLivraison->getCommande()?->getType(), 'Précondition : la commande auto-générée doit être de type VD.');
+
+        $this->client->request('GET', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseStatusCodeSame(403, 'Un BL issu d\'une vente directe (VD) doit être refusé sur modifier() — RG-VTE-05 casserait sur le BC auto-généré.');
+    }
+
+    public function testUnBlIssuDUneVenteDirecteEstRefuseEnPostSurModifierEtRienNEstModifie(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-vd-mod-post', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        $idBonLivraison = $bonLivraison->getIdBonLivraison();
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $idBonLivraison), [
+            'num_bon_livraison' => $bonLivraison->getNumBonLivraison(),
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '3']],
+            '_csrf_token' => 'jeton-invalide-de-toute-facon-refuse-avant',
+        ]);
+        self::assertResponseStatusCodeSame(403, 'Refusé avant même la vérification CSRF (résolution + restriction de type en tête de méthode).');
+
+        $ligneInchangee = $this->connection->fetchAssociative('SELECT * FROM LigneBL WHERE IDBonLivraison = ?', [$idBonLivraison]);
+        self::assertNotFalse($ligneInchangee);
+        self::assertSame('5', (string) $ligneInchangee['Quantité'], 'Rien ne doit avoir été modifié.');
+    }
+
+    public function testUnBlIssuDUneVenteDirecteEstRefuseEnGetSurAnnuler(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-vd-ann-get', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+
+        $this->client->request('GET', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseStatusCodeSame(403, 'Un BL issu d\'une vente directe (VD) doit être refusé sur annuler() — l\'annulation laisserait une commande fantôme soldée.');
+    }
+
+    public function testUnBlIssuDUneVenteDirecteEstRefuseEnPostSurAnnulerEtRienNEstAnnule(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-vd-ann-post', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        $idBonLivraison = $bonLivraison->getIdBonLivraison();
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/annuler', $idBonLivraison), [
+            '_csrf_token' => 'jeton-invalide-de-toute-facon-refuse-avant',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+
+        $bonLivraisonEncore = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE IDBonLivraison = ?', [$idBonLivraison]);
+        self::assertNotFalse($bonLivraisonEncore, 'Le BL VD ne doit pas avoir été annulé.');
+    }
+
+    public function testUnBlIssuDUneLivraisonSansBonCommandeEstRefuseEnGetSurModifier(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-sbc-mod-get', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        self::assertSame('SBC', $bonLivraison->getCommande()?->getType(), 'Précondition : la commande auto-générée doit être de type SBC.');
+
+        $this->client->request('GET', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseStatusCodeSame(403, 'Un BL issu d\'une livraison sans BC (SBC) doit être refusé sur modifier() — RG-VTE-05 casserait sur le BC provisoire.');
+    }
+
+    public function testUnBlIssuDUneLivraisonSansBonCommandeEstRefuseEnPostSurModifierEtRienNEstModifie(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-sbc-mod-post', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $idBonLivraison = $bonLivraison->getIdBonLivraison();
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $idBonLivraison), [
+            'num_bon_livraison' => $bonLivraison->getNumBonLivraison(),
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '3']],
+            '_csrf_token' => 'jeton-invalide-de-toute-facon-refuse-avant',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+
+        $ligneInchangee = $this->connection->fetchAssociative('SELECT * FROM LigneBL WHERE IDBonLivraison = ?', [$idBonLivraison]);
+        self::assertNotFalse($ligneInchangee);
+        self::assertSame('5', (string) $ligneInchangee['Quantité'], 'Rien ne doit avoir été modifié.');
+    }
+
+    public function testUnBlIssuDUneLivraisonSansBonCommandeEstRefuseEnGetSurAnnuler(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-sbc-ann-get', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+
+        $this->client->request('GET', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseStatusCodeSame(403, 'Un BL issu d\'une livraison sans BC (SBC) doit être refusé sur annuler() — l\'annulation laisserait une commande fantôme bloquée en régularisation.');
+    }
+
+    public function testUnBlIssuDUneLivraisonSansBonCommandeEstRefuseEnPostSurAnnulerEtRienNEstAnnule(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-c1-sbc-ann-post', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $idBonLivraison = $bonLivraison->getIdBonLivraison();
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/annuler', $idBonLivraison), [
+            '_csrf_token' => 'jeton-invalide-de-toute-facon-refuse-avant',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+
+        $bonLivraisonEncore = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE IDBonLivraison = ?', [$idBonLivraison]);
+        self::assertNotFalse($bonLivraisonEncore, 'Le BL SBC ne doit pas avoir été annulé.');
+    }
+
+    // -----------------------------------------------------------------
+    // 7. Finding Important I-1 — soumission vide sur modifier() (ligne à
+    // ligne) refusée, jamais interprétée comme une annulation silencieuse.
+    // -----------------------------------------------------------------
+
+    public function testSurUnBlCommunUneSoumissionAToutesLesQuantitesEffaceesEstRefuseeEtNeSupprimeRien(): void
+    {
+        $magasinier1 = $this->creerUtilisateurJetable('t7-i1-vide', ['ROLE_MAGASINIER']);
+        $magasinier1->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier1);
+
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 20);
+        $this->approvisionnerJetable($produit2, 20);
+
+        $commande = $this->creerCommandeJetableMultiLignes([
+            ['produit' => $produit1, 'quantite' => 10],
+            ['produit' => $produit2, 'quantite' => 10],
+        ], true);
+
+        $bonLivraison = $this->validerBLJetable($commande, $this->numeroJetable('BL'), [
+            $produit1->getIdProduit() => '10',
+            $produit2->getIdProduit() => '10',
+        ]);
+        $idBonLivraison = $bonLivraison->getIdBonLivraison();
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/modifier', $idBonLivraison));
+        self::assertResponseIsSuccessful();
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        // Toutes les quantités effacées (aucune ligne id_produit/quantite
+        // renseignée) : `extraireLignes()` produit une liste VIDE.
+        $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $idBonLivraison), [
+            'lignes' => [0 => ['id_produit' => '', 'quantite' => '']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        self::assertResponseIsSuccessful('Une soumission vide doit être refusée et réafficher le formulaire (pas de redirection de succès).');
+        self::assertStringContainsString(
+            'Un bon de livraison doit comporter au moins une ligne.',
+            (string) $this->client->getResponse()->getContent(),
+            'Le message doit être celui de RG-VTE-25/LigneRequiseException::pourBonLivraison().',
+        );
+
+        // Rien n'a été touché : ni les lignes du magasinier 1, ni celles de
+        // l'autre magasinier, ni le stock.
+        $lignesMagasin1 = $this->connection->fetchAllAssociative('SELECT * FROM LigneBL WHERE IDBonLivraison = ? AND IDProduit = ?', [$idBonLivraison, $produit1->getIdProduit()]);
+        self::assertCount(1, $lignesMagasin1);
+        self::assertSame('10', (string) $lignesMagasin1[0]['Quantité'], 'La soumission vide ne doit RIEN avoir annulé silencieusement.');
+
+        $lignesMagasin2 = $this->connection->fetchAllAssociative('SELECT * FROM LigneBL WHERE IDBonLivraison = ? AND IDProduit = ?', [$idBonLivraison, $produit2->getIdProduit()]);
+        self::assertCount(1, $lignesMagasin2);
+        self::assertSame('10', (string) $lignesMagasin2[0]['Quantité']);
+
+        $stockMagasin1 = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit1->getIdProduit()]);
+        self::assertSame('10', (string) $stockMagasin1, 'Stock inchangé (20 - 10 = 10) : aucun restockage ne doit avoir eu lieu.');
+    }
+
+    // -----------------------------------------------------------------
+    // 8. Finding Important I-3 — num_bon_livraison posté est ignoré, le
+    // numéro RÉEL du BL est toujours réutilisé (RG-VTE-30, défense en
+    // profondeur même si le champ HTML est en lecture seule).
+    // -----------------------------------------------------------------
+
+    public function testUnNumeroDeBlForgeDansLePostEstIgnoreLeNouveauBlGardeLeNumeroDOrigine(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t7-i3-num-forge', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+        $commande = $this->creerCommandeJetable($produit, 20, false);
+
+        $numBonLivraisonOrigine = $this->numeroJetable('BL');
+        $bonLivraison = $this->validerBLJetable($commande, $numBonLivraisonOrigine, [$produit->getIdProduit() => '10']);
+        $ancienId = $bonLivraison->getIdBonLivraison();
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/modifier', $ancienId));
+        self::assertResponseIsSuccessful();
+        self::assertSame(
+            0,
+            $crawler->filter('input[name="num_bon_livraison"]')->count(),
+            'Le champ N° de BL ne doit plus être soumis (pas d\'attribut name) : lecture seule côté template.',
+        );
+
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+        $numeroForge = $this->numeroJetable('BL-FORGE');
+
+        // Requête POST FORGÉE (le formulaire réel ne soumet plus ce champ) :
+        // même si un attaquant réinjecte `num_bon_livraison`, le contrôleur
+        // doit l'ignorer et utiliser la valeur RÉELLE de l'entité.
+        $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $ancienId), [
+            'num_bon_livraison' => $numeroForge,
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '15']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $blAvecNumeroForge = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numeroForge]);
+        self::assertFalse($blAvecNumeroForge, 'Aucun BonLivraison ne doit porter le numéro forgé.');
+
+        $blAvecNumeroOrigine = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraisonOrigine]);
+        self::assertNotFalse($blAvecNumeroOrigine, 'Le nouveau BonLivraison doit avoir gardé le numéro D\'ORIGINE (RG-VTE-30), pas le numéro forgé posté.');
+        self::assertNotSame($ancienId, $blAvecNumeroOrigine['IDBonLivraison'], 'Nouvel enregistrement technique, même numéro fonctionnel.');
+    }
+
+    // -----------------------------------------------------------------
     // Fixtures.
     // -----------------------------------------------------------------
 
@@ -665,6 +942,41 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         );
 
         return $this->creerCommandeUseCase->execute($commande, 'testeur.uc-m4-06-07-t7')->commande;
+    }
+
+    /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ④) — un BL issu du Cas 3
+     * (vente directe, `Commande.type === 'VD'`) : `ValiderVenteDirecteUseCase`
+     * crée le BC auto-généré ET le BL en une seule opération, jamais présenté
+     * à la régularisation.
+     */
+    private function validerVenteDirecteJetable(Produit $produit, int $quantite): BonLivraison
+    {
+        $donnees = new ValiderVenteDirecteCommande(
+            idClient: $this->client_->getIdClient(),
+            commun: false,
+            numBonLivraison: $this->numeroJetable('BLVD'),
+            lignes: [new LigneVenteDirecteCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->validerVenteDirecteUseCase->execute($donnees, 'testeur.uc-m4-06-07-t7')->bonLivraison;
+    }
+
+    /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ④) — un BL issu du Cas 2
+     * (livraison sans bon de commande, `Commande.type === 'SBC'`) : le BC
+     * auto-généré porte un numéro PROVISOIRE, `EstRegularise=0`.
+     */
+    private function validerLivraisonSansBonCommandeJetable(Produit $produit, int $quantite): BonLivraison
+    {
+        $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            idClient: $this->client_->getIdClient(),
+            commun: false,
+            numBonLivraison: $this->numeroJetable('BLSBC'),
+            lignes: [new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->validerLivraisonSansBonCommandeUseCase->execute($donnees, 'testeur.uc-m4-06-07-t7')->bonLivraison;
     }
 
     private function approvisionnerJetable(Produit $produit, int $quantite): void

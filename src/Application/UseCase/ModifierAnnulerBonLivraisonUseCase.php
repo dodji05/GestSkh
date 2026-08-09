@@ -19,7 +19,9 @@ use App\Domain\Service\GestionnaireStock;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
+use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\LigneBLRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -71,13 +73,30 @@ use Doctrine\ORM\EntityManagerInterface;
  * le `BonLivraison` recréé après l'appel à `executeCoeur()`, avec un
  * `flush()` supplémentaire — dans la MÊME transaction.
  *
- * T14 (annulation pure) s'arrête après l'étape ③ (suppression physique).
- * AUCUNE écriture supplémentaire sur `Commande` : son état
+ * T14 (annulation pure) s'arrête après l'étape ③ (suppression physique) —
+ * hormis le report de `RefBonLivraison` (fix I-4, voir plus bas). AUCUNE
+ * autre écriture sur `Commande` : son état
  * (`ENREGISTREE`/`PARTIELLEMENT_LIVREE`, RG-VTE-32) est CALCULÉ depuis
  * l'agrégat livré/commandé, jamais stocké (docs/Lot1/03_Etats_Documents.md
- * §1.1) — contrairement à `RefBonLivraison`, qui lui EST un champ stocké
- * mais n'est mis à jour que par `ValiderBonLivraisonUseCase::executeCoeur()`
- * lors d'une recréation (T13), jamais lors d'une annulation pure (T14).
+ * §1.1).
+ *
+ * **Fix I-4** (revue finale whole-branch, sous-lot ④) — `RefBonLivraison`
+ * (RG-VTE-27, champ STOCKÉ, contrairement à l'état ci-dessus) porte le
+ * numéro du DERNIER BL ÉMIS. Sur T13 (modification), il est déjà mis à jour
+ * par `ValiderBonLivraisonUseCase::executeCoeur()` lors de la recréation —
+ * inchangé ici. Sur T14 (annulation pure), avant ce fix, il continuait à
+ * pointer le numéro du BL qui vient d'être supprimé physiquement. Trois
+ * options possibles : (a) reporter le numéro du BL restant le plus récent
+ * de la commande s'il en reste un ; (b) le remettre à `null` s'il n'y en a
+ * plus ; (c) laisser tel quel avec un commentaire (RG-VTE-27 n'est
+ * qu'INFORMATIVE dans la matrice, pas ⛔). **Option (a)/(b) combinées
+ * retenue** : `BonLivraisonRepository::trouverLePlusRecentPourCommande()`
+ * (tri par `IDBonLivraison` DESC, l'ordre d'INSERTION réel) donne le BL
+ * restant le plus récent, ou `null` — reporté directement sur
+ * `Commande.RefBonLivraison`. Écarté (c) : (a)/(b) ne coûtent qu'une requête
+ * indexée sur une FK déjà présente (`BonLivraison.commande`), disproportion
+ * nulle face au risque (un champ stocké pointant un document supprimé,
+ * potentiellement lu par un import/export externe qui ne recalculerait rien).
  *
  * Transaction MANUELLE (pas `wrapInTransaction()`), même patron et même
  * justification que M3 : `clear()` sur un refus métier ATTENDU (RG-VTE-20/
@@ -103,6 +122,7 @@ final class ModifierAnnulerBonLivraisonUseCase
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly LigneBLRepository $ligneBLRepository,
+        private readonly BonLivraisonRepository $bonLivraisonRepository,
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly AuditTrail $auditTrail,
         private readonly ValiderBonLivraisonUseCase $validerBonLivraisonUseCase,
@@ -128,6 +148,41 @@ final class ModifierAnnulerBonLivraisonUseCase
         $connexion->beginTransaction();
 
         try {
+            // Fix I-2 (revue finale whole-branch, sous-lot ④) : le contrôleur
+            // résout le BonLivraison AVANT l'ouverture de cette transaction,
+            // sans verrou — deux modifications concurrentes du MÊME BL
+            // pourraient sinon produire un double restockage (le verrou de
+            // `GestionnaireStock` sérialise les mouvements de STOCK, il ne
+            // déduplique pas deux snapshots/suppressions du MÊME document).
+            // Relecture sous verrou pessimiste, DANS la transaction, dès
+            // l'entrée : même patron que `StockRepository::trouverOuCreerEtVerrouillerPourProduit()`
+            // (`setLockMode(LockMode::PESSIMISTIC_WRITE)`), ici via
+            // `EntityManager::find()` — quand l'entité est déjà en
+            // identity map (cas du contrôleur), Doctrine ré-émet un VRAI
+            // `SELECT … FOR UPDATE` et RAFRAÎCHIT l'entité depuis la base
+            // (`UnitOfWork::find()` → `EntityPersister::refresh()` en
+            // présence d'un lock mode), ce n'est pas un simple retour de
+            // cache.
+            $bonLivraisonVerrouille = $this->entityManager->find(
+                BonLivraison::class,
+                $bonLivraison->getIdBonLivraison(),
+                LockMode::PESSIMISTIC_WRITE,
+            );
+
+            if (!$bonLivraisonVerrouille instanceof BonLivraison) {
+                // Anomalie : le BL a disparu entre la résolution du
+                // contrôleur et l'ouverture de cette transaction (déjà
+                // supprimé par une autre requête concurrente ayant gagné la
+                // course). Pas un refus métier attendu : \Throwable,
+                // close() plus bas.
+                throw new \LogicException(sprintf(
+                    'Le bon de livraison %s a disparu avant l\'acquisition du verrou : modification/annulation concurrente.',
+                    $bonLivraison->getIdBonLivraison() ?? '?',
+                ));
+            }
+
+            $bonLivraison = $bonLivraisonVerrouille;
+
             $lignes = $this->ligneBLRepository->trouverParBonLivraison($bonLivraison);
 
             $identifiantLegacy = IdentifiantLegacyTronque::pour(
@@ -214,6 +269,18 @@ final class ModifierAnnulerBonLivraisonUseCase
                 // transaction — executeCoeur() ne le connaît pas
                 // (ValiderBonLivraisonCommande n'a pas ce champ).
                 $nouveauBonLivraison->setNumFacture($numFactureOrigine);
+                $this->entityManager->flush();
+            } elseif (null !== $commandeOrigine) {
+                // Fix I-4 (revue finale whole-branch, sous-lot ④) — RG-VTE-27 :
+                // `RefBonLivraison` porte le numéro du DERNIER BL ÉMIS.
+                // Après une annulation PURE (T14), le BL qui vient d'être
+                // supprimé physiquement (étape ③ ci-dessus) n'est plus ce
+                // dernier BL. Option (a) retenue (voir docblock de la
+                // classe pour la décision (a)/(b)/(c) et sa justification) :
+                // reporter le numéro du BL restant le plus RÉCEMMENT créé
+                // pour cette commande s'il en reste un, sinon `null`.
+                $bonLivraisonRestant = $this->bonLivraisonRepository->trouverLePlusRecentPourCommande($commandeOrigine);
+                $commandeOrigine->setRefBonLivraison($bonLivraisonRestant?->getNumBonLivraison());
                 $this->entityManager->flush();
             }
 

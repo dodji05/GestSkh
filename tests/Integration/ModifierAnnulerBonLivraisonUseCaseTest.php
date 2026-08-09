@@ -303,6 +303,83 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
     }
 
     /**
+     * Fix I-4 (revue finale whole-branch, sous-lot ④) — RG-VTE-27 :
+     * `RefBonLivraison` doit être remis à `null` après une annulation pure
+     * (T14) quand c'était le SEUL BL de la commande — plus aucun « dernier BL
+     * émis » à référencer.
+     */
+    public function testUneAnnulationPureRemetRefBonLivraisonANullQuandAucunBlNeReste(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $commande = $this->creerCommandeJetable($produit, 20, false);
+        $bonLivraison = $this->validerBLJetable($commande, $this->numeroJetable('BL'), [$produit->getIdProduit() => '20']);
+
+        $this->entityManager->clear();
+        $commandeAvant = $this->entityManager->getRepository(Commande::class)->find($commande->getIdCommande());
+        self::assertInstanceOf(Commande::class, $commandeAvant);
+        self::assertSame($bonLivraison->getNumBonLivraison(), $commandeAvant->getRefBonLivraison(), 'Précondition : RefBonLivraison pointe le BL juste validé.');
+
+        $bonLivraisonAAnnuler = $this->entityManager->getRepository(BonLivraison::class)->find($bonLivraison->getIdBonLivraison());
+        self::assertInstanceOf(BonLivraison::class, $bonLivraisonAAnnuler);
+
+        $this->useCase->execute($bonLivraisonAAnnuler, null, 'testeur.uc-m4-06-07-t5');
+
+        $this->entityManager->clear();
+        $commandeApres = $this->entityManager->getRepository(Commande::class)->find($commande->getIdCommande());
+        self::assertInstanceOf(Commande::class, $commandeApres);
+        self::assertNull($commandeApres->getRefBonLivraison(), 'Plus aucun BL sur la commande : RefBonLivraison doit être remis à null (RG-VTE-27, décision (a)/(b), fix I-4).');
+    }
+
+    /**
+     * Fix I-4 — quand il reste un AUTRE BL sur la commande après
+     * l'annulation pure (Cas 1 `ALC`, livraisons multiples), `RefBonLivraison`
+     * doit être reporté sur le numéro de ce BL restant, le plus récemment
+     * émis — pas laissé à pointer le numéro du BL qui vient d'être
+     * physiquement supprimé.
+     */
+    public function testUneAnnulationPureReporteRefBonLivraisonSurLeBlRestantLePlusRecent(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $commande = $this->creerCommandeJetable($produit, 20, false);
+
+        $numBonLivraison1 = $this->numeroJetable('BL');
+        $bonLivraison1 = $this->validerBLJetable($commande, $numBonLivraison1, [$produit->getIdProduit() => '5']);
+
+        $this->entityManager->clear();
+        $commandeRafraichie = $this->entityManager->getRepository(Commande::class)->find($commande->getIdCommande());
+        self::assertInstanceOf(Commande::class, $commandeRafraichie);
+
+        $numBonLivraison2 = $this->numeroJetable('BL');
+        $bonLivraison2 = $this->validerBLJetable($commandeRafraichie, $numBonLivraison2, [$produit->getIdProduit() => '5']);
+
+        $this->entityManager->clear();
+        $commandeAvant = $this->entityManager->getRepository(Commande::class)->find($commande->getIdCommande());
+        self::assertInstanceOf(Commande::class, $commandeAvant);
+        self::assertSame($numBonLivraison2, $commandeAvant->getRefBonLivraison(), 'Précondition : RefBonLivraison pointe le second (dernier) BL.');
+
+        $bonLivraison2AAnnuler = $this->entityManager->getRepository(BonLivraison::class)->find($bonLivraison2->getIdBonLivraison());
+        self::assertInstanceOf(BonLivraison::class, $bonLivraison2AAnnuler);
+
+        // On annule le SECOND BL (le plus récent) : il doit rester le
+        // premier, dont le numéro doit être reporté sur RefBonLivraison.
+        $this->useCase->execute($bonLivraison2AAnnuler, null, 'testeur.uc-m4-06-07-t5');
+
+        $this->entityManager->clear();
+        $commandeApres = $this->entityManager->getRepository(Commande::class)->find($commande->getIdCommande());
+        self::assertInstanceOf(Commande::class, $commandeApres);
+        self::assertSame(
+            $numBonLivraison1,
+            $commandeApres->getRefBonLivraison(),
+            'Fix I-4 : RefBonLivraison doit être reporté sur le BL restant (le premier), pas laissé à pointer le second BL supprimé.',
+        );
+
+        $compteurBL = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM BonLivraison WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertSame(1, $compteurBL, 'Précondition : un seul BL doit rester (le premier).');
+    }
+
+    /**
      * RG-VTE-31 (dépassement du commandé) : les nouvelles quantités, une
      * fois l'ancienne ligne retirée du décompte, dépassent la quantité
      * commandée -> `QuantiteLivreeExcedentaireException`, transaction
