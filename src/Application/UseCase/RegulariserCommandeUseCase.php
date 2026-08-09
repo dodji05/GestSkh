@@ -111,7 +111,14 @@ final class RegulariserCommandeUseCase
         // RG-VTE-09 : un BC déjà régularisé ne peut pas l'être à nouveau —
         // contrôle bloquant, AVANT toute écriture.
         if (true === $commande->isEstRegularise()) {
-            throw CommandeDejaRegulariseeException::dejaRegularisee($commande->getDateDeRegularisation());
+            // Défense en profondeur : `DateDeRegularisation` est nullable en
+            // base et le workflow Symfony pose toujours cette date de façon
+            // cohérente avec `EstRegularise` — mais une donnée LEGACY (WinDev,
+            // cohabitation CLAUDE.md) pourrait en théorie porter
+            // `EstRegularise=1` avec `DateDeRegularisation` NULL. Fallback pour
+            // éviter un TypeError non catché sur le paramètre non-nullable de
+            // `dejaRegularisee()` — ce n'est pas un cas normal du workflow.
+            throw CommandeDejaRegulariseeException::dejaRegularisee($commande->getDateDeRegularisation() ?? new \DateTimeImmutable());
         }
 
         // RG-VTE-10 : alerte NON bloquante — un numéro déjà utilisé par ce
