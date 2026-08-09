@@ -178,6 +178,33 @@ class Commande
         $this->estRegularise = $estRegularise;
     }
 
+    /**
+     * UC-M4-04 — précondition « BC en attente de régularisation » (SFD,
+     * RG-VTE-08 : colonne Condition « BC en attente »). Méthode CALCULÉE
+     * (patron `isCommun()`/`isEstRegularise()` ci-dessous, CLAUDE.md règle 8 —
+     * « statuts encodés par flags → méthodes calculées, aucune colonne
+     * ajoutée »), pas une nouvelle colonne.
+     *
+     * Triplet EXACT de flags déjà normatif dans
+     * `CommandeRepository::listerEnAttenteDeRegularisationVisiblesPar()`
+     * (`Esttraite=1 AND EstCompleted=0 AND EstRegularise=0`) + `type='SBC'`
+     * en défense en profondeur — les deux DOIVENT rester synchronisés, ils
+     * portent la même règle à deux endroits (filtre SQL du listing vs
+     * vérification en mémoire sur une commande déjà chargée par ID).
+     *
+     * Fix Critical (revue whole-branch, sous-lot ③, finding C-1) : une
+     * commande Cas 1 (`ALC`, `CreerCommandeUseCase`) a AUSSI
+     * `EstRegularise=false` par défaut — ne teste JAMAIS `EstRegularise`
+     * seul pour décider qu'un BC est éligible à la régularisation.
+     */
+    public function estEnAttenteDeRegularisation(): bool
+    {
+        return true === $this->estTraitee
+            && false === $this->estCompleted
+            && false === $this->estRegularise
+            && 'SBC' === $this->type;
+    }
+
     public function getRefBonLivraison(): ?string
     {
         return $this->refBonLivraison;

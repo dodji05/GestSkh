@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
+use App\Application\Command\CreerCommandeCommande;
 use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\LigneEntreeStockCommande;
 use App\Application\Command\LigneLivraisonSansBonCommandeCommande;
 use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\Command\ValiderLivraisonSansBonCommandeCommande;
+use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderLivraisonSansBonCommandeUseCase;
@@ -61,6 +64,8 @@ final class RegularisationControllerTest extends WebTestCase
 
     private ValiderLivraisonSansBonCommandeUseCase $validerLivraisonUseCase;
 
+    private CreerCommandeUseCase $creerCommandeUseCase;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -82,6 +87,7 @@ final class RegularisationControllerTest extends WebTestCase
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
         $this->validerLivraisonUseCase = self::getContainer()->get(ValiderLivraisonSansBonCommandeUseCase::class);
+        $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -230,6 +236,45 @@ final class RegularisationControllerTest extends WebTestCase
         $this->client->request('GET', '/regularisation/'.$commandeMagasin2->getIdCommande());
 
         self::assertResponseStatusCodeSame(404, 'Une commande hors périmètre doit renvoyer 404, pas 403.');
+    }
+
+    /**
+     * Fix Critical (revue whole-branch, sous-lot ③, finding C-1) : un accès
+     * direct par ID à une commande Cas 1 (`ALC`) DU PROPRE magasin de
+     * l'utilisateur — `estVisiblePar()` passerait — doit renvoyer 404, le
+     * formulaire ne doit JAMAIS être affiché (pas de 200 suivi d'un refus au
+     * POST, la précondition « BC en attente » n'est pas satisfaite dès le
+     * GET). Même vérification en POST direct : aucune écriture, la commande
+     * garde son numéro de BC réel.
+     */
+    public function testUneCommandeCas1AlcRenvoie404SansJamaisAfficherLeFormulaire(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('reg-cas1-alc-404', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $numeroReelClient = 'BC-CLIENT-REEL-T6-ALC-'.substr(uniqid(), -8);
+        $commandeAlc = $this->creerCommandeAlcJetable($produit, 4, $numeroReelClient);
+
+        $this->client->request('GET', '/regularisation/'.$commandeAlc->getIdCommande());
+        self::assertResponseStatusCodeSame(404, 'Une commande Cas 1 (ALC) doit renvoyer 404 — jamais le formulaire de régularisation.');
+
+        $this->client->request('POST', '/regularisation/'.$commandeAlc->getIdCommande(), [
+            'numero_bon_commande' => 'BC-USURPATEUR-T6-'.substr(uniqid(), -8),
+            'date_regularisation' => (new \DateTimeImmutable())->format('Y-m-d'),
+        ]);
+        self::assertResponseStatusCodeSame(404, 'Un POST direct sur une commande Cas 1 (ALC) doit aussi renvoyer 404, sans écriture.');
+
+        $ligneCommande = $this->connection->fetchAssociative(
+            'SELECT * FROM Commande WHERE IDCommande = ?',
+            [$commandeAlc->getIdCommande()],
+        );
+        self::assertNotFalse($ligneCommande);
+        self::assertSame($numeroReelClient, $ligneCommande['NuméroBonCommande'], 'Le numéro de BC réel du client ne doit pas avoir été touché.');
+        self::assertSame(0, (int) $ligneCommande['EstRegularise']);
     }
 
     /**
@@ -400,6 +445,20 @@ final class RegularisationControllerTest extends WebTestCase
         );
 
         return $this->validerLivraisonUseCase->execute($donnees, 'testeur.uc-m4-04-t6')->commande;
+    }
+
+    private function creerCommandeAlcJetable(Produit $produit, int $quantite, string $numeroBonCommande): Commande
+    {
+        $donnees = new CreerCommandeCommande(
+            idClient: $this->clientJetable->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-02-01'),
+            numeroBonCommande: $numeroBonCommande,
+            lignes: [new LigneCommandeCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->creerCommandeUseCase->execute($donnees, 'testeur.uc-m4-04-t6')->commande;
     }
 
     private function creerProduitJetable(Magasin $magasin): Produit

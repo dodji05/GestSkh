@@ -128,6 +128,22 @@ final class RegularisationController extends AbstractController
             throw $this->createNotFoundException('Commande introuvable.');
         }
 
+        // Fix Critical (revue whole-branch, sous-lot ③, finding C-1) :
+        // `estVisiblePar()` ne vérifie QUE le cloisonnement magasin, jamais
+        // que cette commande est réellement un BC « en attente de
+        // régularisation » (SFD UC-M4-04, précondition ; RG-VTE-08). Sans ce
+        // contrôle, une commande Cas 1 (`ALC`) du même magasin — ou une
+        // commande déjà régularisée par un autre chemin — passait le premier
+        // contrôle et affichait le formulaire complet. `estEnAttenteDeRegularisation()`
+        // réutilise EXACTEMENT le même triplet de flags que
+        // `CommandeRepository::listerEnAttenteDeRegularisationVisiblesPar()`
+        // (docblock de la méthode sur l'entité). Même patron 404 que le
+        // cloisonnement ci-dessus (pas un 403, pas un formulaire suivi d'un
+        // refus au POST — l'action est simplement indisponible).
+        if (!$commande->estEnAttenteDeRegularisation()) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
         $bonLivraison = $bonLivraisonRepository->findOneBy(['commande' => $commande]);
         $lignesBL = null !== $bonLivraison ? $ligneBLRepository->findBy(['bonLivraison' => $bonLivraison]) : [];
 

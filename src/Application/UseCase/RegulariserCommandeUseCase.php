@@ -121,6 +121,29 @@ final class RegulariserCommandeUseCase
             throw CommandeDejaRegulariseeException::dejaRegularisee($commande->getDateDeRegularisation() ?? new \DateTimeImmutable());
         }
 
+        // Fix Critical (revue whole-branch, sous-lot ③, finding C-1) :
+        // défense en profondeur — le contrôleur (`RegularisationController::regulariser()`)
+        // vérifie déjà `Commande::estEnAttenteDeRegularisation()` avant
+        // d'appeler `execute()`, mais ce use case ne fait jamais une
+        // confiance aveugle au contrôleur (même philosophie que
+        // `exigerUneTransactionOuverte()` ci-dessous). Le contrôle
+        // `isEstRegularise()` (RG-VTE-09) ci-dessus reste PREMIER et
+        // INCHANGÉ pour continuer à produire son message métier dédié sur
+        // son propre cas (BC déjà régularisé) ; celui-ci couvre les AUTRES
+        // violations de la précondition « BC en attente » (SFD UC-M4-04,
+        // RG-VTE-08) qu'`isEstRegularise()` seul ne détecte pas — typiquement
+        // une commande Cas 1 (`ALC`), dont `EstRegularise` vaut aussi `false`
+        // par défaut. Ne devrait jamais se produire en pratique (le
+        // contrôleur bloque déjà en amont) — `\LogicException`, pas une
+        // exception métier dédiée : c'est une violation d'invariant
+        // programmatique, pas un refus métier attendu de l'utilisateur.
+        if (!$commande->estEnAttenteDeRegularisation()) {
+            throw new \LogicException(sprintf(
+                'RegulariserCommandeUseCase::executeCoeur() : la commande #%s n\'est pas un BC en attente de régularisation (précondition RG-VTE-08/UC-M4-04 non satisfaite) — le contrôleur doit bloquer ce cas en amont.',
+                (string) $commande->getIdCommande(),
+            ));
+        }
+
         // RG-VTE-10 : alerte NON bloquante — un numéro déjà utilisé par ce
         // MÊME client bloque la soumission tant que l'utilisateur n'a pas
         // coché la case de confirmation (patron RG-REF-07).

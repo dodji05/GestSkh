@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
+use App\Application\Command\CreerCommandeCommande;
 use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\LigneEntreeStockCommande;
 use App\Application\Command\LigneLivraisonSansBonCommandeCommande;
 use App\Application\Command\RegulariserCommandeCommande;
 use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\Command\ValiderLivraisonSansBonCommandeCommande;
+use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\RegulariserCommandeUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
@@ -53,6 +56,8 @@ final class RegulariserCommandeUseCaseTest extends KernelTestCase
 
     private ValiderLivraisonSansBonCommandeUseCase $validerLivraisonUseCase;
 
+    private CreerCommandeUseCase $creerCommandeUseCase;
+
     private CreerModifierProduitUseCase $creerProduitUseCase;
 
     private SaisirEntreeStockUseCase $saisirEntreeStockUseCase;
@@ -76,6 +81,7 @@ final class RegulariserCommandeUseCaseTest extends KernelTestCase
         $this->connection = $this->entityManager->getConnection();
         $this->useCase = self::getContainer()->get(RegulariserCommandeUseCase::class);
         $this->validerLivraisonUseCase = self::getContainer()->get(ValiderLivraisonSansBonCommandeUseCase::class);
+        $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
         $this->commandeRepository = self::getContainer()->get(CommandeRepository::class);
@@ -272,6 +278,57 @@ final class RegulariserCommandeUseCaseTest extends KernelTestCase
     }
 
     /**
+     * Fix Critical (revue whole-branch, sous-lot ③, finding C-1) — défense
+     * en profondeur du use case : une `Commande` Cas 1 (`ALC`,
+     * `CreerCommandeUseCase`) a `EstRegularise=false` par défaut, comme une
+     * `SBC` en attente — mais `Esttraite=false` et `type='ALC'`, donc
+     * `estEnAttenteDeRegularisation()` la rejette. Le use case ne doit PAS
+     * se contenter de tester `isEstRegularise()` seul (RG-VTE-09) : ici,
+     * cette vérification passerait silencieusement, et sans le nouveau
+     * contrôle, le numéro de BC RÉEL déjà saisi par le client sur la
+     * commande Cas 1 serait écrasé. `\LogicException` attendue (violation
+     * d'invariant programmatique, pas un refus métier RG-VTE-09/10), rien
+     * modifié.
+     */
+    public function testUneCommandeCas1AlcEstRefuseeSansRienModifier(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $commandeAlc = $this->creerCommandeAlcJetable($produit, 4, 'BC-CLIENT-REEL-T5-ALC-'.substr(uniqid(), -8));
+
+        $numeroAvant = $commandeAlc->getNumeroBonCommande();
+
+        $auditsAvant = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM AuditLog WHERE Entite = ? AND IDEntite = ? AND Action = ?',
+            ['Commande', $commandeAlc->getIdCommande(), 'REGULARISATION'],
+        );
+
+        $donnees = new RegulariserCommandeCommande(numeroBonCommande: 'BC-USURPATEUR-T5-'.substr(uniqid(), -8));
+
+        try {
+            $this->useCase->execute($commandeAlc, $donnees, 'testeur.uc-m4-04-t5');
+            self::fail('LogicException attendue : une commande Cas 1 (ALC) n\'est pas éligible à la régularisation.');
+        } catch (\LogicException $exception) {
+            self::assertStringContainsString((string) $commandeAlc->getIdCommande(), $exception->getMessage());
+        }
+
+        $ligneCommande = $this->connection->fetchAssociative(
+            'SELECT * FROM Commande WHERE IDCommande = ?',
+            [$commandeAlc->getIdCommande()],
+        );
+        self::assertNotFalse($ligneCommande);
+        self::assertSame($numeroAvant, $ligneCommande['NuméroBonCommande'], 'Le numéro de BC RÉEL du client ne doit PAS avoir été écrasé.');
+        self::assertSame(0, (int) $ligneCommande['EstRegularise'], 'Une commande Cas 1 ne doit jamais être marquée régularisée par ce use case.');
+        self::assertSame(0, (int) $ligneCommande['EstCompleted']);
+
+        $auditsApres = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM AuditLog WHERE Entite = ? AND IDEntite = ? AND Action = ?',
+            ['Commande', $commandeAlc->getIdCommande(), 'REGULARISATION'],
+        );
+        self::assertSame($auditsAvant, $auditsApres, 'Aucun audit de régularisation ne doit être créé sur un refus.');
+    }
+
+    /**
      * RG-VTE-10 : un numéro déjà utilisé par le MÊME client est refusé sans
      * confirmation (rien modifié), mais accepté avec
      * `confirmerMalgreDoublon=true`.
@@ -362,6 +419,20 @@ final class RegulariserCommandeUseCaseTest extends KernelTestCase
         );
 
         return $this->validerLivraisonUseCase->execute($donnees, 'testeur.uc-m4-04-t5')->commande;
+    }
+
+    private function creerCommandeAlcJetable(Produit $produit, int $quantite, string $numeroBonCommande): Commande
+    {
+        $donnees = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-02-01'),
+            numeroBonCommande: $numeroBonCommande,
+            lignes: [new LigneCommandeCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->creerCommandeUseCase->execute($donnees, 'testeur.uc-m4-04-t5')->commande;
     }
 
     private function creerProduitJetable(Magasin $magasin): Produit
