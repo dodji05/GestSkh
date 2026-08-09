@@ -149,8 +149,15 @@ final class ValiderBonLivraisonUseCase
      * déjà avoir une transaction ouverte sur la même connexion (voir le
      * docblock de la classe, même garde-fou que `CreerCommandeUseCase`/
      * `SaisirEntreeStockUseCase`).
+     *
+     * PUBLIC (et non `private`) exactement pour la même raison que
+     * `SaisirEntreeStockUseCase::executeCoeur()` : sous-lot ④ (UC-M4-06/07,
+     * `ModifierAnnulerBonLivraisonUseCase`) réutilise cette méthode pour la
+     * recréation (T13), imbriquée dans SA PROPRE transaction, plutôt que de
+     * dupliquer RG-VTE-20/21/22/25/27 — même factorisation que M3
+     * (`ModifierAnnulerEntreeStockUseCase` / `SaisirEntreeStockUseCase`).
      */
-    private function executeCoeur(Commande $commande, ValiderBonLivraisonCommande $donnees, string $utilisateur): ValiderBonLivraisonResultat
+    public function executeCoeur(Commande $commande, ValiderBonLivraisonCommande $donnees, string $utilisateur): ValiderBonLivraisonResultat
     {
         $this->exigerUneTransactionOuverte();
 

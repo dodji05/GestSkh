@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\UseCase;
+
+use App\Application\Command\ValiderBonLivraisonCommande;
+use App\Application\Result\ModifierAnnulerBonLivraisonResultat;
+use App\Domain\Entity\BonLivraison;
+use App\Domain\Entity\LigneBL;
+use App\Domain\Entity\Produit;
+use App\Domain\Exception\LigneRequiseException;
+use App\Domain\Exception\NumeroBonLivraisonExistantException;
+use App\Domain\Exception\ProduitMagasinIncompatibleException;
+use App\Domain\Exception\QuantiteLivreeExcedentaireException;
+use App\Domain\Exception\StockInsuffisantException;
+use App\Domain\Service\DemandeMouvement;
+use App\Domain\Service\GestionnaireStock;
+use App\Infrastructure\Audit\Action;
+use App\Infrastructure\Audit\AuditTrail;
+use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
+use App\Infrastructure\Repository\LigneBLRepository;
+use Doctrine\ORM\EntityManagerInterface;
+
+/**
+ * UC-M4-06/07 — modifier ou annuler un bon de livraison déjà validé.
+ * Mécanisme T13 (modification) / T14 (annulation pure) de
+ * docs/Lot1/03_Etats_Documents.md §2.2 : snapshot → mouvements d'annulation
+ * → suppression physique → [recréation]. Réplique FIDÈLE du PRÉCÉDENT posé
+ * par `ModifierAnnulerEntreeStockUseCase` (UC-M3-02, CLAUDE.md l'annonce
+ * explicitement) — même structure, adaptée à `BonLivraison`/`LigneBL`.
+ *
+ * Contrôle de permission fait par le contrôleur, jamais ici (CLAUDE.md règle
+ * 3). Le routage document-entier (BL non-`commun`, OU acteur administrateur)
+ * est également une décision du contrôleur (Tâche 4 de ce sous-lot) — ce use
+ * case traite TOUJOURS le document entier, sans connaître le périmètre
+ * magasin ni le rôle de l'utilisateur.
+ *
+ * Un SEUL use case pour T13 et T14 (même décision que M3), distingués par
+ * `$nouvellesValeurs` : `null` = annulation pure (T14), non-null =
+ * modification (T13, les nouvelles valeurs remplacent le BL après annulation
+ * de l'ancien). Reflète le mécanisme documenté : une modification EST une
+ * annulation suivie d'une recréation, jamais un UPDATE en place.
+ *
+ * Contrairement à M3 (`ModifierAnnulerEntreeStockUseCase`), AUCUNE
+ * vérification de stock en lecture seule avant écriture : l'annulation d'un
+ * BL restocke (mouvement `ANNULATION_LIVRAISON`, sens `E`, une ENTRÉE) — une
+ * entrée ne peut jamais faire passer `QtéEnStock` sous zéro, l'équivalent de
+ * RG-APP-07 (M3, une SORTIE d'annulation qui pouvait échouer) n'a donc pas
+ * d'équivalent ici. Confirmé en comparant à `ValiderBonLivraisonUseCase`, qui
+ * ne fait lui non plus aucun pré-contrôle dédié.
+ *
+ * FACTORISATION avec `ValiderBonLivraisonUseCase` (T13 seulement) : la
+ * recréation réutilise `ValiderBonLivraisonUseCase::executeCoeur()` — même
+ * validation RG-VTE-20/21/22/25/27, mêmes mouvements `LIVRAISON`, même
+ * audit `CREATION` — plutôt que de dupliquer cette logique ici.
+ * `executeCoeur()` a été rendu `public` spécifiquement pour cet usage (voir
+ * son docblock). RG-VTE-22 (unicité `NumBonLivraison`) ne se déclenche PAS à
+ * tort sur le même numéro réutilisé (RG-VTE-30) : au moment où
+ * `executeCoeur()` vérifie l'unicité, l'ancien `BonLivraison` a déjà été
+ * physiquement supprimé (étape ③ ci-dessous), dans la MÊME transaction —
+ * `BonLivraisonRepository::rechercherParNumero()` ne le voit donc plus. Même
+ * raisonnement pour `LigneBLRepository::quantiteLivreeParProduit()`
+ * (RG-VTE-20) : l'ancienne ligne n'existe plus au moment du recomptage, pas
+ * de double comptage.
+ *
+ * `NumFacture` (RG-VTE-28, référence externe jamais générée, toujours
+ * reportée) : `ValiderBonLivraisonCommande` ne porte AUCUN champ
+ * `numFacture` (DTO du sous-lot ①, non modifié ici). La valeur d'origine est
+ * donc capturée AVANT la suppression physique, puis reposée directement sur
+ * le `BonLivraison` recréé après l'appel à `executeCoeur()`, avec un
+ * `flush()` supplémentaire — dans la MÊME transaction.
+ *
+ * T14 (annulation pure) s'arrête après l'étape ③ (suppression physique).
+ * AUCUNE écriture supplémentaire sur `Commande` : son état
+ * (`ENREGISTREE`/`PARTIELLEMENT_LIVREE`, RG-VTE-32) est CALCULÉ depuis
+ * l'agrégat livré/commandé, jamais stocké (docs/Lot1/03_Etats_Documents.md
+ * §1.1) — contrairement à `RefBonLivraison`, qui lui EST un champ stocké
+ * mais n'est mis à jour que par `ValiderBonLivraisonUseCase::executeCoeur()`
+ * lors d'une recréation (T13), jamais lors d'une annulation pure (T14).
+ *
+ * Transaction MANUELLE (pas `wrapInTransaction()`), même patron et même
+ * justification que M3 : `clear()` sur un refus métier ATTENDU (RG-VTE-20/
+ * 21/22/25, relevé pendant la recréation T13), `close()` sur toute autre
+ * exception.
+ */
+final class ModifierAnnulerBonLivraisonUseCase
+{
+    /** CLAUDE.md règle 7 : toute écriture Symfony est signée SYMFONY. */
+    private const APPLICATION = 'SYMFONY';
+
+    /**
+     * Origine des mouvements d'annulation (restockage). Même raisonnement
+     * que M3 (finding I-1) : une annulation déclenchée par un utilisateur
+     * reste une saisie MANUELLE au sens du contrat WinDev (`MouvementStock.Origine` :
+     * `MANUEL` · `AUTO` · `MIGRATION`).
+     */
+    private const ORIGINE_MOUVEMENT = 'MANUEL';
+
+    /** BonLivraison.SaisiPar : VARCHAR(40) — Dictionnaire A.3, même limite que M3. */
+    private const IDENTIFIANT_LEGACY_LONGUEUR_MAX = 40;
+
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly LigneBLRepository $ligneBLRepository,
+        private readonly GestionnaireStock $gestionnaireStock,
+        private readonly AuditTrail $auditTrail,
+        private readonly ValiderBonLivraisonUseCase $validerBonLivraisonUseCase,
+    ) {
+    }
+
+    /**
+     * @throws LigneRequiseException               RG-VTE-25 (T13 seulement,
+     *                                               propagée par la
+     *                                               recréation)
+     * @throws QuantiteLivreeExcedentaireException  RG-VTE-20 (T13 seulement)
+     * @throws NumeroBonLivraisonExistantException  RG-VTE-22 (T13 seulement)
+     * @throws ProduitMagasinIncompatibleException  Défense en profondeur
+     *                                               (T13 seulement)
+     * @throws StockInsuffisantException            RG-VTE-21 (T13 seulement)
+     */
+    public function execute(
+        BonLivraison $bonLivraison,
+        ?ValiderBonLivraisonCommande $nouvellesValeurs,
+        string $utilisateur,
+    ): ModifierAnnulerBonLivraisonResultat {
+        $connexion = $this->entityManager->getConnection();
+        $connexion->beginTransaction();
+
+        try {
+            $lignes = $this->ligneBLRepository->trouverParBonLivraison($bonLivraison);
+
+            $identifiantLegacy = IdentifiantLegacyTronque::pour(
+                $utilisateur,
+                self::IDENTIFIANT_LEGACY_LONGUEUR_MAX,
+            );
+
+            // NumDocumentSource/IdDocumentSource DOIVENT être capturés AVANT
+            // la suppression physique (étape ③) : CLAUDE.md, « les
+            // mouvements conservent NumDocumentSource, l'histoire survit à
+            // la suppression du document ».
+            $idBonLivraisonOrigine = $bonLivraison->getIdBonLivraison();
+            $numDocumentSourceOrigine = $bonLivraison->getNumBonLivraison();
+
+            // Même raison que M3 (I-2) : le client doit être figé AVANT la
+            // suppression physique — après quoi le mouvement
+            // ANNULATION_LIVRAISON devient la SEULE trace exploitable côté
+            // stock pour retrouver le client d'origine.
+            $commandeOrigine = $bonLivraison->getCommande();
+            $clientOrigine = $commandeOrigine?->getClient();
+            $idClientOrigine = $clientOrigine?->getIdClient();
+            $nomClientOrigine = $clientOrigine?->getNom();
+
+            // NumFacture (RG-VTE-28) : reporté explicitement plus bas —
+            // `ValiderBonLivraisonCommande` ne porte pas ce champ (voir
+            // docblock de la classe). Capturé ici, AVANT suppression, pour
+            // la même raison que les identifiants ci-dessus.
+            $numFactureOrigine = $bonLivraison->getNumFacture();
+
+            // Étape ① — snapshot complet (en-tête + toutes les lignes) →
+            // AuditLog, AVANT toute suppression : ce sont les seules valeurs
+            // encore lisibles une fois le BL physiquement supprimé.
+            $this->journaliserSuppression($bonLivraison, $lignes, $utilisateur, null !== $nouvellesValeurs);
+
+            // Étape ② — un ANNULATION_LIVRAISON (sens E, restockage) par
+            // ligne existante.
+            $demandesAnnulation = [];
+            foreach ($lignes as $ligne) {
+                $demandesAnnulation[] = new DemandeMouvement(
+                    produit: $this->produitDeLaLigne($ligne),
+                    sens: 'E',
+                    quantite: (string) $ligne->getQuantite(),
+                    typeMouvement: 'ANNULATION_LIVRAISON',
+                    origine: self::ORIGINE_MOUVEMENT,
+                    application: self::APPLICATION,
+                    typeDocumentSource: 'BON_LIVRAISON',
+                    idDocumentSource: $idBonLivraisonOrigine,
+                    idLigneDocumentSource: $ligne->getIdLigneBonLivraison(),
+                    numDocumentSource: $numDocumentSourceOrigine,
+                    typeTiers: null !== $clientOrigine ? 'CLIENT' : null,
+                    idTiers: $idClientOrigine,
+                    nomTiers: $nomClientOrigine,
+                    saisiPar: $identifiantLegacy,
+                );
+            }
+            $this->gestionnaireStock->enregistrerMouvements($demandesAnnulation);
+
+            // Étape ③ — suppression physique : LIGNES d'abord, EN-TÊTE
+            // ensuite. `LigneBL.IDBonLivraison` est en `ON DELETE CASCADE`
+            // en base (contrairement à `LigneEntreStock.IDEntréeStock`,
+            // `NO ACTION`) — mais on ne compte JAMAIS sur ce CASCADE : la
+            // suppression explicite, ligne par ligne, garantit le même ordre
+            // applicatif et la même traçabilité que M3, quelle que soit la
+            // contrainte FK sous-jacente (voir LigneBLRepository::trouverParBonLivraison()).
+            foreach ($lignes as $ligne) {
+                $this->entityManager->remove($ligne);
+            }
+            $this->entityManager->flush();
+
+            $this->entityManager->remove($bonLivraison);
+            $this->entityManager->flush();
+
+            // Étapes ④/⑤ — T13 seulement : recréation via
+            // ValiderBonLivraisonUseCase::executeCoeur() (voir le docblock
+            // de la classe pour la justification de cette factorisation).
+            // T14 (annulation pure) s'arrête ici : aucune écriture
+            // supplémentaire sur Commande, son état est calculé (RG-VTE-32).
+            $nouveauBonLivraison = null;
+            if (null !== $nouvellesValeurs && null !== $commandeOrigine) {
+                $resultat = $this->validerBonLivraisonUseCase->executeCoeur($commandeOrigine, $nouvellesValeurs, $utilisateur);
+                $nouveauBonLivraison = $resultat->bonLivraison;
+
+                // RG-VTE-28 : NumFacture reporté explicitement, même
+                // transaction — executeCoeur() ne le connaît pas
+                // (ValiderBonLivraisonCommande n'a pas ce champ).
+                $nouveauBonLivraison->setNumFacture($numFactureOrigine);
+                $this->entityManager->flush();
+            }
+
+            $connexion->commit();
+
+            return new ModifierAnnulerBonLivraisonResultat($nouveauBonLivraison);
+        } catch (
+            LigneRequiseException|
+            QuantiteLivreeExcedentaireException|
+            NumeroBonLivraisonExistantException|
+            ProduitMagasinIncompatibleException|
+            StockInsuffisantException $exception
+        ) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->clear();
+
+            throw $exception;
+        } catch (\Throwable $exception) {
+            if ($connexion->isTransactionActive()) {
+                $connexion->rollBack();
+            }
+
+            $this->entityManager->close();
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * `LigneBL.produit` est une FK réelle `nullable: false` : une ligne
+     * persistée en base a TOUJOURS un produit. Même style défensif que
+     * `ModifierAnnulerEntreeStockUseCase::produitDeLaLigne()`.
+     */
+    private function produitDeLaLigne(LigneBL $ligne): Produit
+    {
+        $produit = $ligne->getProduit();
+
+        if (!$produit instanceof Produit) {
+            throw new \LogicException(sprintf(
+                'La ligne %s n\'a pas de produit associé : anomalie de données.',
+                $ligne->getIdLigneBonLivraison() ?? '?',
+            ));
+        }
+
+        return $produit;
+    }
+
+    /**
+     * @param list<LigneBL> $lignes
+     */
+    private function journaliserSuppression(BonLivraison $bonLivraison, array $lignes, string $utilisateur, bool $avecRecreation): void
+    {
+        $anciennesValeurs = [
+            'idCommande' => $bonLivraison->getCommande()?->getIdCommande(),
+            'idClient' => $bonLivraison->getIdClient(),
+            'numBonLivraison' => $bonLivraison->getNumBonLivraison(),
+            'numFacture' => $bonLivraison->getNumFacture(),
+            'idMagasin' => $bonLivraison->getIdMagasin(),
+            'commun' => $bonLivraison->isCommun(),
+            'lignes' => array_map(
+                static fn (LigneBL $ligne): array => [
+                    'idProduit' => $ligne->getProduit()?->getIdProduit(),
+                    'reference' => $ligne->getReference(),
+                    'libProd' => $ligne->getLibProd(),
+                    'quantite' => $ligne->getQuantite(),
+                ],
+                $lignes,
+            ),
+        ];
+
+        // Motif : « Modification BL validé — recréation » (T13,
+        // docs/Lot1/03_Etats_Documents.md §2.2, T13) pour rester exactement
+        // au libellé de la doc de référence ; « Annulation BL validé » (T14)
+        // formulé par symétrie, la doc ne fixant pas de libellé mot pour mot
+        // pour ce cas (contrairement à T13) — CLAUDE.md règle 8 ne s'applique
+        // qu'aux MESSAGES D'ERREUR de la matrice des règles, pas au motif
+        // libre de l'audit.
+        $motif = $avecRecreation ? 'Modification BL validé — recréation' : 'Annulation BL validé';
+
+        $entree = $this->auditTrail->construire(
+            action: Action::SUPPRESSION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'BonLivraison',
+            idEntite: $bonLivraison->getIdBonLivraison(),
+            numDocument: $bonLivraison->getNumBonLivraison(),
+            idMagasin: $bonLivraison->getIdMagasin(),
+            motif: $motif,
+            anciennesValeurs: $anciennesValeurs,
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+}
