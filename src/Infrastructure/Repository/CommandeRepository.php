@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
+use App\Domain\Entity\Magasin;
 use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -209,6 +211,104 @@ class CommandeRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
 
         return null !== $resultat;
+    }
+
+    /**
+     * UC-M4-08 : recherche/consultation des documents de vente, filtres tous
+     * optionnels — patron exact de `EntreeStockRepository::rechercherHistorique()`
+     * (M3) pour la construction conditionnelle du `QueryBuilder`.
+     *
+     * Cloisonnement : PAS de filtre `IN` SQL sur `Commande.IDMagasin`, pour
+     * la même raison que `listerNonSolderesVisiblesPar()`/
+     * `listerEnAttenteDeRegularisationVisiblesPar()` ci-dessus — un document
+     * `commun` doit rester visible en entier par les deux magasiniers
+     * concernés, pas seulement celui du magasin de `Commande.IDMagasin`
+     * (CLAUDE.md § Cloisonnement par magasin). Même stratégie reprise à
+     * l'identique : retour anticipé `[]` si l'utilisateur non-admin n'a aucun
+     * magasin visible, puis filtrage post-requête en PHP via `estVisiblePar()`
+     * (déjà factorisée plus haut dans ce fichier) plutôt qu'une nouvelle
+     * implémentation du même calcul.
+     *
+     * `$magasin` (filtre explicite optionnel choisi par l'utilisateur) reste
+     * une comparaison scalaire directe sur `Commande.IDMagasin` — FK logique
+     * (bigint, sans relation Doctrine réelle, Dictionnaire A.1), même patron
+     * que `EntreeStock.IDMagasin`.
+     *
+     * `$numBonLivraisonOuFacture` : `Commande` ne porte aucune relation
+     * inverse `OneToMany` vers `BonLivraison` (seul `BonLivraison.commande`,
+     * `ManyToOne`, existe — cf. entités) : jointure DQL explicite
+     * `BonLivraison::class WITH b.commande = c`, recherche sur
+     * `NumBonLivraison` OU `NumFacture` avec le MÊME paramètre (un seul champ
+     * de recherche libre côté écran, pas deux) — `->distinct()` évite les
+     * doublons de `Commande` si plusieurs BL du même document matchent (cas
+     * `NumFacture` partagé entre plusieurs BL, ou commande à BL multiples
+     * Cas 1).
+     *
+     * @return list<Commande>
+     */
+    public function rechercherDocumentsVente(
+        ?Client $client,
+        ?Magasin $magasin,
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+        ?string $numeroBonCommande,
+        ?string $numBonLivraisonOuFacture,
+        ?PerimetreMagasin $perimetre = null,
+    ): array {
+        if (null !== $perimetre && !$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('c')
+            ->distinct()
+            ->orderBy('c.dateCommande', 'DESC');
+
+        if (null !== $client) {
+            $qb->andWhere('c.client = :client')
+                ->setParameter('client', $client);
+        }
+
+        if (null !== $magasin) {
+            $qb->andWhere('c.idMagasin = :idMagasin')
+                ->setParameter('idMagasin', $magasin->getIdMagasin());
+        }
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('c.dateCommande >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('c.dateCommande <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
+
+        if (null !== $numeroBonCommande) {
+            $qb->andWhere('c.numeroBonCommande = :numeroBonCommande')
+                ->setParameter('numeroBonCommande', $numeroBonCommande);
+        }
+
+        if (null !== $numBonLivraisonOuFacture) {
+            $qb->leftJoin(BonLivraison::class, 'b', 'WITH', 'b.commande = c')
+                ->andWhere('b.numBonLivraison = :numBonLivraisonOuFacture OR b.numFacture = :numBonLivraisonOuFacture')
+                ->setParameter('numBonLivraisonOuFacture', $numBonLivraisonOuFacture);
+        }
+
+        /** @var list<Commande> $commandes */
+        $commandes = $qb->getQuery()->getResult();
+
+        if (null === $perimetre || $perimetre->estAdministrateur) {
+            return $commandes;
+        }
+
+        $visibles = [];
+        foreach ($commandes as $commande) {
+            if ($this->estVisiblePar($commande, $perimetre)) {
+                $visibles[] = $commande;
+            }
+        }
+
+        return $visibles;
     }
 
     private function estNonSoldee(Commande $commande): bool

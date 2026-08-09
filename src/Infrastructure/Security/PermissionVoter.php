@@ -81,6 +81,10 @@ final class PermissionVoter extends Voter
         // Tout rôle authentifié (docs/Lot3/10_Securite.md §2, ligne
         // « Consulter l'historique ») — magasinier, secrétaire ou admin.
         Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS->value => ['ROLE_MAGASINIER', 'ROLE_SECRETAIRE', 'ROLE_ADMIN'],
+
+        // UC-M4-08 : recherche/consultation des documents de vente — même
+        // triplet que CONSULTER_HISTORIQUE_APPROVISIONNEMENTS ci-dessus.
+        Permission::CONSULTER_DOCUMENTS_VENTE->value => ['ROLE_MAGASINIER', 'ROLE_SECRETAIRE', 'ROLE_ADMIN'],
     ];
 
     public function __construct(

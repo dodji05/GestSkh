@@ -82,6 +82,35 @@ class AuditLogRepository extends ServiceEntityRepository
     }
 
     /**
+     * UC-M4-08 : traçabilité d'un document de vente (BC/BL), patron exact de
+     * `docs/Lot3/11_Matrice_Tracabilite.md` §3 (« DOCUMENTS ↔ MOUVEMENTS ↔
+     * AUDIT ») — toutes les entrées `AuditLog` où `Entite` correspond au type
+     * de document (`'Commande'` ou `'BonLivraison'`) et `IDEntite` à l'ID du
+     * document consulté, triées chronologiquement (le plus ANCIEN d'abord —
+     * `ASC`, à l'inverse de `rechercherTransfertsProduits()` ci-dessus qui
+     * liste le plus récent en premier : ici l'usage est de reconstituer
+     * l'historique d'un document dans l'ordre des événements, pas un listing
+     * de type « derniers transferts »).
+     *
+     * Champ de date : `DateAction` (`AuditLog::dateAction`, colonne
+     * `DateAction`) — même colonne que `rechercherTransfertsProduits()`
+     * ci-dessus, PAS `SaisiLe` (qui n'existe pas sur cette entité).
+     *
+     * @return list<AuditLog>
+     */
+    public function trouverParEntiteEtId(string $entite, string $idEntite): array
+    {
+        return $this->createQueryBuilder('a')
+            ->andWhere('a.entite = :entite')
+            ->andWhere('a.idEntite = :idEntite')
+            ->setParameter('entite', $entite)
+            ->setParameter('idEntite', $idEntite)
+            ->orderBy('a.dateAction', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * @return list<string>
      */
     private function trouverIdsAuditParMagasinConcerne(string $idMagasin): array

@@ -62,4 +62,14 @@ enum Permission: string
      * `TRANSFERER_PRODUIT`/`GENERER_CODES_BARRES` ci-dessus.
      */
     case CONSULTER_HISTORIQUE_APPROVISIONNEMENTS = 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS';
+
+    /**
+     * UC-M4-08 : recherche/consultation des documents de vente (BC/BL/facture)
+     * — écran de lecture seule, ouvert aux trois rôles au même titre que
+     * `CONSULTER_HISTORIQUE_APPROVISIONNEMENTS` ci-dessus (docs/Lot3/10_Securite.md
+     * §2, ligne « Consulter l'historique »). Même patron : aucun cas existant
+     * ne convient (les permissions de vente existantes portent toutes sur de
+     * l'écriture).
+     */
+    case CONSULTER_DOCUMENTS_VENTE = 'CONSULTER_DOCUMENTS_VENTE';
 }
