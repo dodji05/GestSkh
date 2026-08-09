@@ -142,6 +142,49 @@ final class AgregationLignesVenteRepositoryTest extends KernelTestCase
         self::assertSame(2, $this->ligneBLRepository->quantiteLivreeParProduit($commande, $produitCible));
     }
 
+    /**
+     * `trouverParBonLivraison()` (Tâche 1, sous-lot ④) doit renvoyer toutes
+     * les lignes du BL interrogé et aucune ligne d'un autre BL de la même
+     * commande — preuve que le filtre porte bien sur `l.bonLivraison`, pas
+     * sur la commande via une jointure implicite.
+     */
+    public function testTrouveLesLignesDuBonLivraisonSansContaminationDunAutreBL(): void
+    {
+        $magasin = $this->trouverMagasin();
+        $produit = $this->creerProduitJetable($magasin);
+        $autreProduit = $this->creerProduitJetable($magasin);
+        $client = $this->creerClientJetable();
+        $commande = $this->creerCommande($client, $magasin);
+
+        $bl1 = $this->creerBonLivraison($commande, $magasin);
+        $ligne1 = $this->creerLigneBL($bl1, $produit, '4');
+        $ligne2 = $this->creerLigneBL($bl1, $autreProduit, '6');
+
+        $bl2 = $this->creerBonLivraison($commande, $magasin);
+        $this->creerLigneBL($bl2, $produit, '99');
+
+        $lignes = $this->ligneBLRepository->trouverParBonLivraison($bl1);
+
+        self::assertCount(2, $lignes);
+        $ids = array_map(static fn (LigneBL $l): ?string => $l->getIdLigneBonLivraison(), $lignes);
+        self::assertContains($ligne1->getIdLigneBonLivraison(), $ids);
+        self::assertContains($ligne2->getIdLigneBonLivraison(), $ids);
+    }
+
+    /**
+     * Aucune ligne pour ce BL : `trouverParBonLivraison()` doit renvoyer un
+     * tableau vide, jamais `null` (même contrat que `trouverParEntree()`).
+     */
+    public function testTrouveParBonLivraisonRenvoieTableauVideSansLigne(): void
+    {
+        $magasin = $this->trouverMagasin();
+        $client = $this->creerClientJetable();
+        $commande = $this->creerCommande($client, $magasin);
+        $bl = $this->creerBonLivraison($commande, $magasin);
+
+        self::assertSame([], $this->ligneBLRepository->trouverParBonLivraison($bl));
+    }
+
     private function trouverMagasin(): Magasin
     {
         $magasin = $this->entityManager->getRepository(Magasin::class)->find('1');

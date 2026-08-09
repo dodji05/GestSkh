@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\LigneBL;
 use App\Domain\Entity\Produit;
@@ -53,5 +54,37 @@ class LigneBLRepository extends ServiceEntityRepository
             ->getSingleScalarResult();
 
         return null === $total ? 0 : (int) $total;
+    }
+
+    /**
+     * Lignes d'un bon de livraison donné — nécessaire aux Tâches 2/3 de ce
+     * sous-lot pour le mécanisme de modification/suppression d'un BL validé.
+     *
+     * Contrainte FK vérifiée (Dictionnaire A.4, confirmée dans le dump SQL
+     * legacy `LigneBL_ibfk_1`) : `LigneBL.IDBonLivraison` référence
+     * `BonLivraison` avec **`ON DELETE CASCADE`**, contrairement à
+     * `LigneEntreStock.IDEntréeStock` qui est en `NO ACTION`. La suppression
+     * de l'en-tête `BonLivraison` entraînerait donc, si elle passait par le
+     * SGBD, la suppression automatique des lignes — mais Dictionnaire D1
+     * signale que ce même mécanisme CASCADE (partagé avec LigneCde→Produit)
+     * est justement ce qui a causé la perte d'historique en production :
+     * une suppression physique déclenchée par une simple FK n'est pas
+     * traçable et contredit la règle d'immuabilité de l'audit (CLAUDE.md
+     * §« Modification d'un BL validé »). L'ordre de suppression applicatif
+     * reste donc **identique** à celui de LigneEntreStock (lignes supprimées
+     * explicitement avant l'en-tête, dans la même transaction, avec
+     * snapshot `AuditLog` et mouvements `ANNULATION_LIVRAISON` précédant
+     * toute suppression) : on ne doit jamais compter sur le CASCADE pour
+     * effectuer cette suppression à la place du code applicatif.
+     *
+     * @return list<LigneBL>
+     */
+    public function trouverParBonLivraison(BonLivraison $bonLivraison): array
+    {
+        return $this->createQueryBuilder('l')
+            ->andWhere('l.bonLivraison = :bonLivraison')
+            ->setParameter('bonLivraison', $bonLivraison)
+            ->getQuery()
+            ->getResult();
     }
 }
