@@ -1,0 +1,180 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Document de vente {{ commande.numeroBonCommande ?: commande.idCommande }}{% endblock %}
+
+{% block body %}
+    <h1>Document de vente {{ commande.numeroBonCommande ?: commande.idCommande }}</h1>
+
+    <p><a href="{{ path('vente_recherche_liste') }}">&laquo; Retour à la recherche</a></p>
+
+    <h2>Commande</h2>
+    <table class="table">
+        <tbody>
+            <tr>
+                <th>N° de bon de commande</th>
+                <td>{{ commande.numeroBonCommande ?: '—' }}</td>
+            </tr>
+            <tr>
+                <th>Date de commande</th>
+                <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+            </tr>
+            <tr>
+                <th>Client</th>
+                <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+            </tr>
+            <tr>
+                <th>Magasin</th>
+                <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
+            </tr>
+            <tr>
+                <th>Type</th>
+                <td>{{ commande.type }}</td>
+            </tr>
+            <tr>
+                <th>État — livraison</th>
+                <td>{{ axeLivraison }}</td>
+            </tr>
+            <tr>
+                <th>État — régularisation</th>
+                <td>{{ axeRegularisation }}</td>
+            </tr>
+            <tr>
+                <th>Date de régularisation</th>
+                <td>{{ commande.dateDeRegularisation ? commande.dateDeRegularisation|date('d/m/Y') : '—' }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Lignes de commande</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Quantité</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignesCommande %}
+                <tr>
+                    <td>{{ ligne.reference }}</td>
+                    <td>{{ ligne.libProd }}</td>
+                    <td>{{ ligne.quantite }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="3">Aucune ligne de commande.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>Bons de livraison</h2>
+    {% for blAvecDetails in blsAvecDetails %}
+        {% set bonLivraison = blAvecDetails.bonLivraison %}
+        <h3>BL {{ bonLivraison.numBonLivraison }}</h3>
+        <table class="table">
+            <tbody>
+                <tr>
+                    <th>N° de bon de livraison</th>
+                    <td>{{ bonLivraison.numBonLivraison }}</td>
+                </tr>
+                <tr>
+                    <th>N° de facture</th>
+                    <td>{{ bonLivraison.numFacture ?: '—' }}</td>
+                </tr>
+                <tr>
+                    <th>Date de livraison</th>
+                    <td>{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</td>
+                </tr>
+                <tr>
+                    <th>Magasin</th>
+                    <td>{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Référence</th>
+                    <th>Libellé</th>
+                    <th>Quantité</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ligne in blAvecDetails.lignes %}
+                    <tr>
+                        <td>{{ ligne.reference }}</td>
+                        <td>{{ ligne.libProd }}</td>
+                        <td>{{ ligne.quantite }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="3">Aucune ligne de bon de livraison.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <h4>Mouvements de stock</h4>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th>Sens</th>
+                    <th>Quantité</th>
+                    <th>Stock avant</th>
+                    <th>Stock après</th>
+                    <th>Saisi le</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mouvement in blAvecDetails.mouvements %}
+                    <tr>
+                        <td>{{ mouvement.produit ? mouvement.produit.reference : '—' }}</td>
+                        <td>{{ mouvement.sens }}</td>
+                        <td>{{ mouvement.quantite }}</td>
+                        <td>{{ mouvement.stockAvant }}</td>
+                        <td>{{ mouvement.stockApres }}</td>
+                        <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="6">Aucun mouvement de stock rattaché.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>Aucun bon de livraison rattaché.</p>
+    {% endfor %}
+
+    <h2>Piste d'audit</h2>
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Entité</th>
+                <th>Action</th>
+                <th>Utilisateur</th>
+                <th>Motif</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for auditLog in auditLogsFusionnes %}
+                <tr>
+                    <td>{{ auditLog.dateAction|date('d/m/Y H:i:s') }}</td>
+                    <td>{{ auditLog.entite }}</td>
+                    <td>{{ auditLog.action }}</td>
+                    <td>{{ auditLog.utilisateur }}</td>
+                    <td>{{ auditLog.motif ?: '—' }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucune entrée d'audit.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

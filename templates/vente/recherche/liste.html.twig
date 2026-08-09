@@ -1,0 +1,74 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Recherche des documents de vente{% endblock %}
+
+{% block body %}
+    <h1>Recherche des documents de vente</h1>
+
+    <form method="get">
+        <label for="selectClientFiltre">Client</label>
+        <select name="client" id="selectClientFiltre" class="form-control">
+            <option value="">— Tous —</option>
+            {% for client in clients %}
+                <option value="{{ client.idClient }}" {{ filtreIdClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
+            {% endfor %}
+        </select>
+
+        <label for="selectMagasinFiltre">Magasin</label>
+        <select name="magasin" id="selectMagasinFiltre" class="form-control">
+            <option value="">— Tous —</option>
+            {% for magasin in magasins %}
+                <option value="{{ magasin.idMagasin }}" {{ filtreIdMagasin == magasin.idMagasin ? 'selected' : '' }}>{{ magasin.nomMagasin }}</option>
+            {% endfor %}
+        </select>
+
+        <label for="inputNumeroBonCommande">N° de bon de commande</label>
+        <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control" maxlength="50" value="{{ filtreNumeroBonCommande }}">
+
+        <label for="inputNumBlOuFacture">N° de BL ou de facture</label>
+        <input type="text" name="num_bl_ou_facture" id="inputNumBlOuFacture" class="form-control" value="{{ filtreNumBlOuFacture }}">
+
+        <label for="inputDateDebut">Depuis le</label>
+        <input type="date" name="date_debut" id="inputDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+
+        <label for="inputDateFin">Jusqu'au</label>
+        <input type="date" name="date_fin" id="inputDateFin" class="form-control" value="{{ filtreDateFin }}">
+
+        <button class="btn btn-primary" type="submit">Filtrer</button>
+        <a class="btn btn-link" href="{{ path('vente_recherche_liste') }}">Réinitialiser</a>
+    </form>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° de bon de commande</th>
+                <th>Date</th>
+                <th>Client</th>
+                <th>Magasin</th>
+                <th>Type</th>
+                <th>Livraison</th>
+                <th>Régularisation</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligneResultat in lignesResultat %}
+                {% set commande = ligneResultat.commande %}
+                <tr>
+                    <td>{{ commande.numeroBonCommande ?: '—' }}</td>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                    <td>{{ magasinsParId[commande.idMagasin] is defined ? magasinsParId[commande.idMagasin].nomMagasin : commande.idMagasin }}</td>
+                    <td>{{ commande.type }}</td>
+                    <td>{{ ligneResultat.axeLivraison }}</td>
+                    <td>{{ ligneResultat.axeRegularisation }}</td>
+                    <td><a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}">Détail</a></td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="8">Aucun document de vente trouvé{{ (filtreIdClient or filtreIdMagasin or filtreNumeroBonCommande or filtreNumBlOuFacture or filtreDateDebut or filtreDateFin) ? ' pour ces filtres' : '' }}.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
