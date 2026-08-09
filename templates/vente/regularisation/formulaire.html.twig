@@ -1,0 +1,119 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Régulariser un bon de commande{% endblock %}
+
+{% block body %}
+    <h1>Régulariser un bon de commande</h1>
+
+    <p><a href="{{ path('regularisation_liste') }}">Retour à la liste</a></p>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurRegularisation %}
+        {# RG-VTE-09 : erreur directe, l'action n'est plus disponible — pas
+           de formulaire de régularisation affiché en dessous. #}
+        <div class="alert alert-danger">
+            {{ erreurRegularisation }}
+        </div>
+    {% else %}
+        {% if erreurs is not empty %}
+            <div class="alert alert-danger">
+                <ul>
+                    {% for erreur in erreurs %}
+                        <li>{{ erreur }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
+        {% if alerteDoublon %}
+            {# RG-VTE-10 : alerte non bloquante — patron RG-REF-07. #}
+            <div class="alert alert-warning">
+                {{ alerteDoublon }}
+            </div>
+        {% endif %}
+
+        <h2>Bon de commande provisoire</h2>
+        <table class="table">
+            <tbody>
+                <tr>
+                    <th>N° provisoire</th>
+                    <td>{{ commande.numeroBonCommande ?? '—' }}</td>
+                </tr>
+                <tr>
+                    <th>Client</th>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                </tr>
+                <tr>
+                    <th>Date</th>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                </tr>
+                <tr>
+                    <th>Magasin</th>
+                    <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
+                </tr>
+                <tr>
+                    <th>Bon de livraison lié</th>
+                    <td>{{ bonLivraison ? bonLivraison.numBonLivraison : '—' }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+        {% if bonLivraison %}
+            <h3>Lignes livrées (lecture seule)</h3>
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Quantité</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ligne in lignesBL %}
+                        <tr>
+                            <td>{{ ligne.reference }}</td>
+                            <td>{{ ligne.libProd }}</td>
+                            <td>{{ ligne.quantite }}</td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="3">Aucune ligne.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+
+        <form method="post">
+            <label for="inputNumeroBonCommande">Numéro réel de bon de commande</label>
+            <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control"
+                value="{{ donnees ? donnees.numeroBonCommande : '' }}" required>
+
+            {# Pas de `Assert\NotBlank` sur ce champ (voir docblock de
+               `RegulariserCommandeCommande`) : un défaut à aujourd'hui est
+               PRÉ-REMPLI ici pour le confort de saisie, mais le use case
+               applique lui aussi ce même défaut si la valeur soumise est
+               vide — la soumission n'est jamais rejetée pour une date
+               manquante. #}
+            <label for="inputDateRegularisation">Date de régularisation</label>
+            <input type="date" name="date_regularisation" id="inputDateRegularisation" class="form-control"
+                value="{{ donnees and donnees.dateRegularisation ? donnees.dateRegularisation|date('Y-m-d') : 'now'|date('Y-m-d') }}">
+
+            {% if alerteDoublon %}
+                <div class="form-check">
+                    <input type="checkbox" name="confirmer_malgre_doublon" id="inputConfirmerMalgreDoublon" value="1" class="form-check-input">
+                    <label for="inputConfirmerMalgreDoublon" class="form-check-label">Régulariser quand même malgré le doublon</label>
+                </div>
+            {% endif %}
+
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('regulariser') }}">
+
+            <button class="btn btn-primary" type="submit">Régulariser</button>
+        </form>
+    {% endif %}
+{% endblock %}

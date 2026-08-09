@@ -1,0 +1,42 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Régularisation des bons de commande{% endblock %}
+
+{% block body %}
+    <h1>Bons de commande en attente de régularisation</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° provisoire</th>
+                <th>Client</th>
+                <th>Date</th>
+                <th>Magasin</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for commande in commandes %}
+                <tr>
+                    <td>{{ commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                    <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
+                    <td>
+                        <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}">Régulariser</a>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucun bon de commande en attente de régularisation.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
