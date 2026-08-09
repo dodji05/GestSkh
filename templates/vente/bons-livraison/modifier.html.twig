@@ -1,0 +1,85 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Modifier le bon de livraison {{ bonLivraison.numBonLivraison }}{% endblock %}
+
+{#
+    UC-M4-06/07 (sous-lot ④, Tâche 4). Deux mécanismes possibles, décidés par
+    le contrôleur (`ligneALigne`) : document entier (annulation + recréation
+    complète du BL) ou ligne à ligne (BL `commun`, acteur non-administrateur —
+    seules SES lignes sont annulées/recréées, jamais celles de l'autre
+    magasinier). Le formulaire est identique dans les deux cas — seule la
+    liste de produits proposée diffère déjà côté contrôleur
+    (`ProduitRepository::listerVisiblesPar()`).
+#}
+
+{% block body %}
+    <h1>Modifier le bon de livraison {{ bonLivraison.numBonLivraison }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    {% if ligneALigne %}
+        <p class="alert alert-info">
+            Ce bon de livraison est <strong>commun</strong> aux deux magasins : vous ne modifiez que les lignes de
+            votre propre magasin, les lignes de l'autre magasinier ne sont pas affectées.
+        </p>
+    {% else %}
+        <p>
+            Cette modification annule intégralement le bon de livraison actuel (restockage inverse) puis en recrée
+            un nouveau avec les valeurs ci-dessous, dans une seule opération.
+        </p>
+    {% endif %}
+
+    <form method="post" id="formulaireModifierBl">
+        {% if not ligneALigne %}
+            <label for="inputNumBonLivraison">N° de bon de livraison</label>
+            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ bonLivraison.numBonLivraison }}" required>
+        {% endif %}
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th>Quantité livrée</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for i in 0..(nombreLignes - 1) %}
+                    {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
+                    <tr>
+                        <td>
+                            <select name="lignes[{{ i }}][id_produit]" class="form-control">
+                                <option value="">—</option>
+                                {% for produit in produits %}
+                                    <option value="{{ produit.idProduit }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            <input type="number" min="0" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('bon-livraison-modifier-' ~ bonLivraison.idBonLivraison) }}">
+
+        <button class="btn btn-primary" type="submit">Enregistrer les modifications</button>
+    </form>
+
+    <p><a href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
+{% endblock %}

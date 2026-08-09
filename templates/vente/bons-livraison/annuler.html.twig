@@ -1,0 +1,67 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Annuler le bon de livraison {{ bonLivraison.numBonLivraison }}{% endblock %}
+
+{#
+    UC-M4-06/07 (sous-lot ④, Tâche 4) — écran de CONFIRMATION explicite avant
+    une action destructive irréversible (CLAUDE.md, règle générale de
+    prudence) : récapitulatif en lecture seule, aucun champ de saisie,
+    déclenchement UNIQUEMENT par un formulaire POST avec jeton CSRF — jamais
+    par un simple lien GET.
+#}
+
+{% block body %}
+    <h1>Annuler le bon de livraison {{ bonLivraison.numBonLivraison }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <div class="alert alert-danger">
+        Cette action est <strong>irréversible</strong> : le bon de livraison sera supprimé et la quantité livrée
+        sera restockée. Vérifiez le récapitulatif ci-dessous avant de confirmer.
+    </div>
+
+    {% if ligneALigne %}
+        <p class="alert alert-info">
+            Ce bon de livraison est <strong>commun</strong> aux deux magasins : seules les lignes de votre propre
+            magasin, listées ci-dessous, seront annulées — les lignes de l'autre magasinier ne sont pas affectées et
+            le bon de livraison n'est pas supprimé.
+        </p>
+    {% endif %}
+
+    <p>
+        N° de bon de livraison : <strong>{{ bonLivraison.numBonLivraison }}</strong><br>
+        Commande n° {{ bonLivraison.commande.numeroBonCommande ?? '—' }}
+        {% if bonLivraison.commande.client %} — Client : {{ bonLivraison.commande.client.nom }}{% endif %}<br>
+        Date de livraison : {{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}
+    </p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Quantité livrée</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignesExistantes %}
+                <tr>
+                    <td>{{ ligne.reference }}</td>
+                    <td>{{ ligne.libProd }}</td>
+                    <td>{{ ligne.quantite }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('bon-livraison-annuler-' ~ bonLivraison.idBonLivraison) }}">
+        <button class="btn btn-danger" type="submit">Confirmer l'annulation</button>
+    </form>
+
+    <p><a href="{{ path('commande_livrables') }}">Annuler cette opération — retour à la liste des commandes à livrer</a></p>
+{% endblock %}

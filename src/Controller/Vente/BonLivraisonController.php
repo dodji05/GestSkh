@@ -6,9 +6,14 @@ namespace App\Controller\Vente;
 
 use App\Application\Command\LigneBonLivraisonCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
+use App\Application\UseCase\ModifierAnnulerBonLivraisonUseCase;
+use App\Application\UseCase\ModifierAnnulerLignesBonLivraisonCommunesUseCase;
 use App\Application\UseCase\PreparerBonLivraisonUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
+use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Commande;
+use App\Domain\Entity\LigneBL;
+use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonLivraisonExistantException;
@@ -16,7 +21,10 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteLivreeExcedentaireException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\CommandeRepository;
+use App\Infrastructure\Repository\LigneBLRepository;
+use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -58,6 +66,14 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class BonLivraisonController extends AbstractController
 {
+    /**
+     * Nombre de lignes vierges affichées par défaut sur le formulaire de
+     * modification, quand elles ne suffisent pas à couvrir les lignes déjà
+     * existantes — même décision (#4, M3) que `CommandeController`/
+     * `EntreeStockController::modifier()`.
+     */
+    private const NOMBRE_LIGNES_FORMULAIRE = 10;
+
     /**
      * Permission `Permission::VALIDER_BL` : même permission que
      * `CommandeController::listerLivrables()` — celui qui peut voir la
@@ -175,6 +191,273 @@ final class BonLivraisonController extends AbstractController
         return $this->render('vente/bons-livraison/preparer.html.twig', [
             'resultat' => $resultat,
             'erreurs' => $erreurs,
+        ]);
+    }
+
+    /**
+     * UC-M4-06/07 (sous-lot ④, Tâche 4) — modifier un bon de livraison déjà
+     * validé. Réplique le patron GET+POST fusionné de `preparer()` (même
+     * décision : une seule route, GET affiche, POST soumet).
+     *
+     * Résolution + cloisonnement + permission (dans cet ordre, même patron
+     * que `preparer()`/`EntreeStockController::modifier()`) :
+     * 1. `find()` → 404 si absent (jamais 403 : ne pas confirmer l'existence
+     *    d'un BL hors périmètre à un utilisateur non autorisé).
+     * 2. `CommandeRepository::estVisiblePar()` sur la commande liée → 404 si
+     *    hors périmètre — AVANT le contrôle de permission lui-même (défense
+     *    en profondeur à deux niveaux, brief).
+     * 3. `denyAccessUnlessGranted(Permission::MODIFIER_BL, $bonLivraison)` —
+     *    subject = l'instance, patron déjà câblé dans `PermissionVoter`.
+     *
+     * **Routage central de ce sous-lot** (décision de PRÉSENTATION, pas
+     * métier — brief) : un BL `commun` traité par un utilisateur
+     * NON-administrateur passe par `ModifierAnnulerLignesBonLivraisonCommunesUseCase`
+     * (mécanisme ligne à ligne, ne touche jamais aux lignes de l'autre
+     * magasinier) ; tout le reste (BL non-`commun`, OU acteur administrateur)
+     * passe par `ModifierAnnulerBonLivraisonUseCase` (mécanisme document
+     * entier : snapshot → annulation → suppression → recréation).
+     *
+     * Liste de produits (GET comme réaffichage après refus POST) :
+     * `ProduitRepository::listerVisiblesPar($perimetre)` dans LES DEUX
+     * branches — pas seulement la branche ligne à ligne. Décision prise ici
+     * (non explicitement demandée par le brief pour la branche document
+     * entier) : un administrateur voit tous les produits (comportement
+     * inchangé), un non-administrateur ne voit que les produits de son
+     * propre magasin même sur un BL non-`commun` — cohérent avec le
+     * cloisonnement affiché partout ailleurs (`CommandeController::nouveau()`
+     * envoie la liste complète UNIQUEMENT parce que la case `commun` peut
+     * élargir le périmètre à la volée ; ici, un BL non-`commun` ne peut de
+     * toute façon jamais accueillir de produit hors magasin sans devenir
+     * incohérent). Simple confort d'affichage : la défense en profondeur
+     * réelle contre un `idProduit` forgé reste le contrôle explicite
+     * ci-dessous (branche ligne à ligne) et `ValiderBonLivraisonUseCase::resoudreProduit()`
+     * / `ModifierAnnulerLignesBonLivraisonCommunesUseCase::resoudreProduitDuPerimetre()`
+     * côté use case.
+     *
+     * Pas de route « afficher » dédiée à un `BonLivraison` dans ce module à
+     * ce stade (seul `preparer()` existe, sur la `Commande`) : succès (des
+     * deux branches) redirige vers `commande_livrables`, même redirection
+     * que `preparer()` après validation — décision documentée dans le
+     * rapport de tâche plutôt que d'inventer une route « afficher » hors
+     * périmètre de ce brief.
+     */
+    #[Route('/bons-livraison/{id}/modifier', name: 'bon_livraison_modifier', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
+    public function modifier(
+        string $id,
+        Request $request,
+        BonLivraisonRepository $bonLivraisonRepository,
+        CommandeRepository $commandeRepository,
+        LigneBLRepository $ligneBLRepository,
+        ProduitRepository $produitRepository,
+        ModifierAnnulerBonLivraisonUseCase $useCase,
+        ModifierAnnulerLignesBonLivraisonCommunesUseCase $useCaseLignes,
+        ValidatorInterface $validator,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $bonLivraison = $bonLivraisonRepository->find($id);
+
+        if (!$bonLivraison instanceof BonLivraison) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $commande = $bonLivraison->getCommande();
+
+        if (!$commande instanceof Commande || !$commandeRepository->estVisiblePar($commande, $perimetre)) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $this->denyAccessUnlessGranted(Permission::MODIFIER_BL, $bonLivraison);
+
+        $ligneALigne = true === $bonLivraison->isCommun() && !$perimetre->estAdministrateur;
+
+        $erreurs = [];
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('bon-livraison-modifier-'.$id, (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            $lignes = $this->extraireLignes($request);
+
+            if ($ligneALigne) {
+                // Défense en profondeur (brief, même famille de contrôle que
+                // `CommandeController::nouveau()`/`VenteDirecteController::nouveau()`) :
+                // un idProduit forgé hors périmètre de l'utilisateur est
+                // refusé AVANT tout appel au use case, sur les VRAIS produits
+                // chargés en base (pas sur ce que le sélecteur affichait).
+                foreach ($lignes as $ligne) {
+                    $produit = $produitRepository->find($ligne->idProduit);
+
+                    if (!$produit instanceof Produit
+                        || null === $produit->getMagasin()
+                        || !$perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin())
+                    ) {
+                        throw $this->createAccessDeniedException('Produit hors périmètre.');
+                    }
+                }
+
+                try {
+                    $useCaseLignes->execute($bonLivraison, $perimetre, $lignes, $utilisateur->getUserIdentifier());
+
+                    $this->addFlash('success', 'Bon de livraison modifié.');
+
+                    return $this->redirectToRoute('commande_livrables');
+                } catch (
+                    LigneRequiseException|
+                    QuantiteLivreeExcedentaireException|
+                    ProduitMagasinIncompatibleException|
+                    StockInsuffisantException $exception
+                ) {
+                    $erreurs = [$exception->getMessage()];
+
+                    $bonLivraison = $bonLivraisonRepository->find($id);
+
+                    if (!$bonLivraison instanceof BonLivraison) {
+                        throw $this->createNotFoundException('Bon de livraison introuvable.');
+                    }
+                }
+            } else {
+                // `idCommande` vient de la Commande déjà résolue et vérifiée
+                // ci-dessus, jamais d'un champ posté — même défense IDOR que
+                // `preparer()`.
+                $donnees = new ValiderBonLivraisonCommande(
+                    idCommande: $commande->getIdCommande(),
+                    numBonLivraison: $this->valeurOuNull($request, 'num_bon_livraison'),
+                    lignes: $lignes,
+                );
+
+                $erreurs = $this->extraireMessages($validator->validate($donnees));
+
+                if ([] === $erreurs) {
+                    try {
+                        $useCase->execute($bonLivraison, $donnees, $utilisateur->getUserIdentifier());
+
+                        $this->addFlash('success', 'Bon de livraison modifié.');
+
+                        return $this->redirectToRoute('commande_livrables');
+                    } catch (
+                        LigneRequiseException|
+                        QuantiteLivreeExcedentaireException|
+                        NumeroBonLivraisonExistantException|
+                        ProduitMagasinIncompatibleException|
+                        StockInsuffisantException $exception
+                    ) {
+                        // Même patron que `preparer()` : le use case a fait
+                        // `entityManager->clear()` sur ce refus métier
+                        // attendu, le BonLivraison chargé en tout début de
+                        // méthode est désormais détaché — rechargement
+                        // depuis le repository avant de réafficher.
+                        $erreurs = [$exception->getMessage()];
+
+                        $bonLivraison = $bonLivraisonRepository->find($id);
+
+                        if (!$bonLivraison instanceof BonLivraison) {
+                            throw $this->createNotFoundException('Bon de livraison introuvable.');
+                        }
+                    }
+                }
+            }
+        }
+
+        $lignesExistantes = $ligneBLRepository->trouverParBonLivraison($bonLivraison);
+
+        if ($ligneALigne) {
+            $lignesExistantes = array_values(array_filter(
+                $lignesExistantes,
+                static fn (LigneBL $ligne): bool => $perimetre->peutVoirMagasin(
+                    (string) ($ligne->getProduit()?->getMagasin()?->getIdMagasin() ?? ''),
+                ),
+            ));
+        }
+
+        return $this->render('vente/bons-livraison/modifier.html.twig', [
+            'bonLivraison' => $bonLivraison,
+            'ligneALigne' => $ligneALigne,
+            'erreurs' => $erreurs,
+            'lignesExistantes' => $lignesExistantes,
+            'produits' => $produitRepository->listerVisiblesPar($perimetre),
+            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
+        ]);
+    }
+
+    /**
+     * UC-M4-06/07 (sous-lot ④, Tâche 4) — annuler un bon de livraison déjà
+     * validé. Écran de CONFIRMATION explicite en GET (récapitulatif, pas de
+     * champ de saisie), l'annulation elle-même est déclenchée par le POST —
+     * CLAUDE.md, règle générale de prudence sur les actions destructives
+     * irréversibles : jamais un simple lien GET.
+     *
+     * Même résolution + cloisonnement + permission (`Permission::ANNULER_BL`)
+     * que `modifier()`, même routage document-entier/ligne-à-ligne — mais
+     * `$nouvellesValeurs = null` / `$nouvellesLignesDuPerimetre = []` :
+     * annulation PURE, jamais de recréation.
+     */
+    #[Route('/bons-livraison/{id}/annuler', name: 'bon_livraison_annuler', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
+    public function annuler(
+        string $id,
+        Request $request,
+        BonLivraisonRepository $bonLivraisonRepository,
+        CommandeRepository $commandeRepository,
+        LigneBLRepository $ligneBLRepository,
+        ModifierAnnulerBonLivraisonUseCase $useCase,
+        ModifierAnnulerLignesBonLivraisonCommunesUseCase $useCaseLignes,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $bonLivraison = $bonLivraisonRepository->find($id);
+
+        if (!$bonLivraison instanceof BonLivraison) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $commande = $bonLivraison->getCommande();
+
+        if (!$commande instanceof Commande || !$commandeRepository->estVisiblePar($commande, $perimetre)) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $this->denyAccessUnlessGranted(Permission::ANNULER_BL, $bonLivraison);
+
+        $ligneALigne = true === $bonLivraison->isCommun() && !$perimetre->estAdministrateur;
+
+        $lignesExistantes = $ligneBLRepository->trouverParBonLivraison($bonLivraison);
+
+        if ($ligneALigne) {
+            $lignesExistantes = array_values(array_filter(
+                $lignesExistantes,
+                static fn (LigneBL $ligne): bool => $perimetre->peutVoirMagasin(
+                    (string) ($ligne->getProduit()?->getMagasin()?->getIdMagasin() ?? ''),
+                ),
+            ));
+        }
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('bon-livraison-annuler-'.$id, (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            if ($ligneALigne) {
+                $useCaseLignes->execute($bonLivraison, $perimetre, [], $utilisateur->getUserIdentifier());
+            } else {
+                $useCase->execute($bonLivraison, null, $utilisateur->getUserIdentifier());
+            }
+
+            $this->addFlash('success', 'Bon de livraison annulé.');
+
+            return $this->redirectToRoute('commande_livrables');
+        }
+
+        return $this->render('vente/bons-livraison/annuler.html.twig', [
+            'bonLivraison' => $bonLivraison,
+            'ligneALigne' => $ligneALigne,
+            'lignesExistantes' => $lignesExistantes,
         ]);
     }
 
