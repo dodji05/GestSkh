@@ -15,6 +15,7 @@ use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\Command\ValiderVenteDirecteCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\ModifierAnnulerBonLivraisonUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
 use App\Application\UseCase\ValiderVenteDirecteUseCase;
@@ -72,6 +73,8 @@ final class RechercheVenteControllerTest extends WebTestCase
 
     private ValiderBonLivraisonUseCase $validerBonLivraisonUseCase;
 
+    private ModifierAnnulerBonLivraisonUseCase $modifierAnnulerBonLivraisonUseCase;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -93,6 +96,7 @@ final class RechercheVenteControllerTest extends WebTestCase
         $this->validerVenteDirecteUseCase = self::getContainer()->get(ValiderVenteDirecteUseCase::class);
         $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
         $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
+        $this->modifierAnnulerBonLivraisonUseCase = self::getContainer()->get(ModifierAnnulerBonLivraisonUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -417,6 +421,146 @@ final class RechercheVenteControllerTest extends WebTestCase
         $dateAuditBL2 = (new \DateTimeImmutable((string) $auditBL2Sql[0]['DateAction']))->format('d/m/Y H:i:s');
         self::assertStringContainsString($dateAuditBL1, $texteDetail, 'L\'horodatage de l\'audit du PREMIER BL doit apparaître dans la piste fusionnée.');
         self::assertStringContainsString($dateAuditBL2, $texteDetail, 'L\'horodatage de l\'audit du SECOND BL doit apparaître dans la piste fusionnée.');
+    }
+
+    /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ⑤) — scénario central du
+     * finding : un BL validé est ensuite MODIFIÉ
+     * (`ModifierAnnulerBonLivraisonUseCase`, sous-lot ④, T13) — l'ancien
+     * `BonLivraison` est supprimé PHYSIQUEMENT et un NOUVEAU est recréé avec
+     * un NOUVEL `IDBonLivraison` (même `NumBonLivraison`, RG-VTE-30).
+     *
+     * AVANT ce fix, `detail()` ne cherchait les mouvements/audit que par
+     * `IDBonLivraison` ACTUEL : le mouvement `ANNULATION_LIVRAISON` (restockage
+     * de l'ancienne livraison) et l'audit `SUPPRESSION` (snapshot de l'ancien
+     * document, motif « Modification BL validé — recréation ») — tous deux
+     * rattachés à l'ANCIEN `IDBonLivraison`, disparu — n'apparaissaient donc
+     * JAMAIS dans le détail. Preuve que la reconstitution par NUMÉRO
+     * fonctionne : ces deux traces, qui n'existent QUE si la recherche par
+     * `NumDocumentSource`/`NumDocument` a bien été fusionnée avec la
+     * recherche par ID, doivent apparaître dans le HTML rendu.
+     */
+    public function testLeDetailReconstitueLHistoriqueDunBonDeLivraisonModifie(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('recherche-bl-modifie', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+
+        $commande = $this->creerCommandeAlcJetable($client, $produit, 20);
+
+        $numBonLivraison = 'BL-T5-RCH-MOD-'.substr(uniqid(), -8).'-'.$this->compteur++;
+        $bonLivraisonOrigine = $this->validerBLJetable($commande, $numBonLivraison, [$produit->getIdProduit() => 15]);
+        $ancienIdBonLivraison = $bonLivraisonOrigine->getIdBonLivraison();
+
+        $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $numBonLivraison,
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '8')],
+        );
+        $resultatModification = $this->modifierAnnulerBonLivraisonUseCase->execute($bonLivraisonOrigine, $nouvellesValeurs, 'testeur.uc-m4-08-t5');
+        $nouveauBonLivraison = $resultatModification->nouveauBonLivraison;
+        self::assertNotNull($nouveauBonLivraison, 'Précondition : la recréation (T13) doit avoir eu lieu.');
+        $nouvelIdBonLivraison = $nouveauBonLivraison->getIdBonLivraison();
+        self::assertNotSame($ancienIdBonLivraison, $nouvelIdBonLivraison, 'Précondition : le nouveau BL doit porter un IDENTIFIANT différent (pas un UPDATE).');
+
+        // --- Vérité terrain SQL : les traces de l'ANCIENNE incarnation. ---
+        $ancienBlEnBaseEncore = $this->connection->fetchAssociative('SELECT IDBonLivraison FROM BonLivraison WHERE IDBonLivraison = ?', [$ancienIdBonLivraison]);
+        self::assertFalse($ancienBlEnBaseEncore, 'Précondition : l\'ancien BL doit avoir été physiquement supprimé.');
+
+        $mouvementAnnulationSql = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE TypeMouvement = ? AND IDDocumentSource = ? AND NumDocumentSource = ?',
+            ['ANNULATION_LIVRAISON', $ancienIdBonLivraison, $numBonLivraison],
+        );
+        self::assertCount(1, $mouvementAnnulationSql, 'Précondition : un mouvement ANNULATION_LIVRAISON, rattaché à l\'ANCIEN IDBonLivraison, doit exister.');
+
+        $auditSuppressionSql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'BonLivraison' AND IDEntite = ? AND Action = 'SUPPRESSION'",
+            [(string) $ancienIdBonLivraison],
+        );
+        self::assertCount(1, $auditSuppressionSql, 'Précondition : un audit SUPPRESSION, rattaché à l\'ANCIEN IDBonLivraison, doit exister.');
+        self::assertSame('Modification BL validé — recréation', $auditSuppressionSql[0]['Motif']);
+
+        // --- Détail HTTP : reconstitution par NUMÉRO, pas seulement par ID actuel. ---
+        $crawlerDetail = $this->client->request('GET', '/ventes/recherche/'.$commande->getIdCommande());
+        self::assertResponseIsSuccessful();
+        $texteDetail = $crawlerDetail->text();
+
+        self::assertStringContainsString('ANNULATION_LIVRAISON', $texteDetail, 'Le mouvement de restockage de l\'ANCIENNE incarnation du BL doit apparaître (colonne Type, fix m-5).');
+        self::assertStringContainsString('SUPPRESSION', $texteDetail, 'L\'audit SUPPRESSION de l\'ANCIENNE incarnation du BL doit apparaître.');
+        self::assertStringContainsString('Modification BL validé — recréation', $texteDetail, 'Le motif exact de l\'audit SUPPRESSION doit être affiché.');
+
+        // Les mouvements des DEUX incarnations (ancienne ANNULATION_LIVRAISON
+        // + nouvelle LIVRAISON) doivent apparaître, rattachés au MÊME numéro
+        // de BL affiché une seule fois (le BL survivant).
+        self::assertStringContainsString($numBonLivraison, $texteDetail);
+        self::assertStringContainsString('LIVRAISON', $texteDetail);
+    }
+
+    /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ⑤) — cas T14 : un BL
+     * validé est ANNULÉ PUREMENT (pas de recréation, `$nouvellesValeurs =
+     * null`). Aucun `BonLivraison` ne survit pour cette commande : la boucle
+     * `foreach ($bonsLivraison as ...)` de `detail()` ne peut rien itérer.
+     *
+     * Preuve que le secours par `AuditLogRepository::trouverNumerosBonLivraisonSupprimesPourCommande()`
+     * (requête sur `AuditLog.AnciennesValeurs`) retrouve l'audit SUPPRESSION
+     * malgré l'absence totale de document survivant — `Commande.RefBonLivraison`
+     * (suggestion initiale du brief de revue) est ici VÉRIFIÉ `null` après
+     * l'annulation (fix I-4, sous-lot ④ : il ne conserve le numéro du BL
+     * annulé QUE s'il en reste un autre plus ancien ; ici c'était le SEUL
+     * BL de la commande, donc `RefBonLivraison` est remis à `null` — la
+     * preuve même que ce champ était insuffisant pour ce cas précis, cf.
+     * docblock de la méthode du repository).
+     */
+    public function testLeDetailReconstitueLHistoriqueDunBonDeLivraisonEntierementAnnule(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('recherche-bl-annule', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+
+        $commande = $this->creerCommandeAlcJetable($client, $produit, 20);
+
+        $numBonLivraison = 'BL-T5-RCH-ANN-'.substr(uniqid(), -8).'-'.$this->compteur++;
+        $bonLivraisonOrigine = $this->validerBLJetable($commande, $numBonLivraison, [$produit->getIdProduit() => 15]);
+
+        $this->modifierAnnulerBonLivraisonUseCase->execute($bonLivraisonOrigine, null, 'testeur.uc-m4-08-t5');
+
+        // --- Vérité terrain SQL. ---
+        $bonsLivraisonRestants = $this->connection->fetchAllAssociative('SELECT * FROM BonLivraison WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertCount(0, $bonsLivraisonRestants, 'Précondition : aucun BL ne doit survivre après une annulation pure (T14).');
+
+        // Preuve que RefBonLivraison, la piste suggérée par le brief de
+        // revue, est bien insuffisante ici (fix I-4, sous-lot ④) : c'est
+        // PARCE QUE ce champ est nul que la solution retenue s'appuie sur
+        // AuditLog.AnciennesValeurs à la place.
+        $commandeEnBase = $this->connection->fetchAssociative('SELECT RefBonLivraison FROM Commande WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertNull($commandeEnBase['RefBonLivraison'], 'Précondition (fix I-4, sous-lot ④) : RefBonLivraison est remis à null, seul BL de la commande annulé — la reconstitution NE PEUT PAS s\'appuyer sur ce champ ici.');
+
+        $auditSuppressionSql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'BonLivraison' AND NumDocument = ? AND Action = 'SUPPRESSION'",
+            [$numBonLivraison],
+        );
+        self::assertCount(1, $auditSuppressionSql, 'Précondition : un audit SUPPRESSION doit exister pour ce numéro de BL.');
+
+        // --- Détail HTTP. ---
+        $crawlerDetail = $this->client->request('GET', '/ventes/recherche/'.$commande->getIdCommande());
+        self::assertResponseIsSuccessful();
+        $texteDetail = $crawlerDetail->text();
+
+        self::assertStringContainsString($numBonLivraison, $texteDetail, 'Le numéro du BL entièrement annulé doit apparaître (reconstitué via AuditLog.AnciennesValeurs, PAS RefBonLivraison qui est null).');
+        self::assertStringContainsString('SUPPRESSION', $texteDetail, 'L\'audit SUPPRESSION du BL entièrement annulé doit apparaître malgré l\'absence de document survivant.');
+        self::assertStringContainsString('Annulation BL validé', $texteDetail, 'Le motif exact de l\'audit SUPPRESSION (T14) doit être affiché.');
+        self::assertStringContainsString('ANNULATION_LIVRAISON', $texteDetail, 'Le mouvement de restockage doit apparaître malgré l\'absence de document survivant.');
     }
 
     private function creerClientJetable(): Client

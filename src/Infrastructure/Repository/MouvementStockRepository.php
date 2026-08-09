@@ -61,4 +61,41 @@ class MouvementStockRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ⑤) — pendant de
+     * `trouverParDocumentSource()` ci-dessus, mais par `NumDocumentSource`
+     * (le NUMÉRO métier, ex. `NumBonLivraison`) plutôt que par
+     * `IDDocumentSource` (l'identifiant technique). Nécessaire car
+     * `ModifierAnnulerBonLivraisonUseCase` (sous-lot ④) supprime
+     * PHYSIQUEMENT l'ancien `BonLivraison` et en recrée un nouveau avec un
+     * NOUVEL `IDBonLivraison` (même `NumBonLivraison`, RG-VTE-30) — chercher
+     * uniquement par `IDDocumentSource` actuel ne remonte donc que les
+     * mouvements de la DERNIÈRE incarnation du document, jamais ceux des
+     * incarnations précédentes (`ANNULATION_LIVRAISON` du restockage,
+     * `LIVRAISON` de l'ancienne saisie). `NumDocumentSource` est conservé
+     * sur `MouvementStock` MÊME après suppression physique du document
+     * source (CLAUDE.md, « Les mouvements conservent NumDocumentSource :
+     * l'histoire survit à la suppression du document ») — c'est donc le
+     * seul axe de recherche qui remonte l'historique complet d'un numéro de
+     * document, `docs/Lot3/11_Matrice_Tracabilite.md` §3-4.
+     *
+     * `NumDocumentSource` nullable (colonne `nullable: true`, tous les
+     * mouvements n'en portent pas forcément un — ex. mouvements issus d'une
+     * régularisation d'inventaire) : appelant explicite obligatoire d'un
+     * numéro non-vide, aucune protection supplémentaire nécessaire ici.
+     *
+     * @return list<MouvementStock>
+     */
+    public function trouverParNumDocumentSource(string $typeDocumentSource, string $numDocumentSource): array
+    {
+        return $this->createQueryBuilder('m')
+            ->andWhere('m.typeDocumentSource = :typeDocumentSource')
+            ->andWhere('m.numDocumentSource = :numDocumentSource')
+            ->setParameter('typeDocumentSource', $typeDocumentSource)
+            ->setParameter('numDocumentSource', $numDocumentSource)
+            ->orderBy('m.idMouvement', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
 }

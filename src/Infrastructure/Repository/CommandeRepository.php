@@ -244,6 +244,28 @@ class CommandeRepository extends ServiceEntityRepository
      * `NumFacture` partagé entre plusieurs BL, ou commande à BL multiples
      * Cas 1).
      *
+     * Fix I-2 (revue finale whole-branch, sous-lot ⑤) — `$limite`/`$offset`
+     * appliqués ICI, au niveau de la requête (`setMaxResults()`/
+     * `setFirstResult()`), et non en tronquant le tableau PHP après coup :
+     * `RechercheVenteController::liste()` exécute ensuite, PAR commande
+     * retournée, plusieurs requêtes N+1 (état livraison) — limiter le
+     * nombre de lignes chargées ici est ce qui borne réellement ce coût,
+     * pas un simple `array_slice()` a posteriori qui laisserait le N+1
+     * s'exécuter sur des milliers de lignes avant d'en jeter la plupart.
+     *
+     * LIMITE CONNUE : pour un utilisateur non-administrateur, la visibilité
+     * des documents `commun` est réévaluée en PHP APRÈS la requête (boucle
+     * `estVisiblePar()` plus bas) — un document `commun` peut donc être
+     * écarté après coup, ce qui fait qu'une page peut légitimement renvoyer
+     * MOINS de `$limite` lignes que demandé sans que ce soit la dernière
+     * page. Alternative écartée : déplacer le cloisonnement `commun` en SQL
+     * (jointure sur les lignes + produits) — changement plus large du
+     * cloisonnement existant, hors périmètre de ce fix (qui ne doit AJOUTER
+     * que de la pagination, pas réviser la stratégie de cloisonnement).
+     * `$limite` est volontairement demandé en léger surplus par l'appelant
+     * (`+1`) pour détecter l'existence d'une page suivante malgré cette
+     * limite — voir `RechercheVenteController::liste()`.
+     *
      * @return list<Commande>
      */
     public function rechercherDocumentsVente(
@@ -254,6 +276,8 @@ class CommandeRepository extends ServiceEntityRepository
         ?string $numeroBonCommande,
         ?string $numBonLivraisonOuFacture,
         ?PerimetreMagasin $perimetre = null,
+        ?int $limite = null,
+        ?int $offset = null,
     ): array {
         if (null !== $perimetre && !$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return [];
@@ -261,7 +285,8 @@ class CommandeRepository extends ServiceEntityRepository
 
         $qb = $this->createQueryBuilder('c')
             ->distinct()
-            ->orderBy('c.dateCommande', 'DESC');
+            ->orderBy('c.dateCommande', 'DESC')
+            ->addOrderBy('c.idCommande', 'DESC');
 
         if (null !== $client) {
             $qb->andWhere('c.client = :client')
@@ -292,6 +317,14 @@ class CommandeRepository extends ServiceEntityRepository
             $qb->leftJoin(BonLivraison::class, 'b', 'WITH', 'b.commande = c')
                 ->andWhere('b.numBonLivraison = :numBonLivraisonOuFacture OR b.numFacture = :numBonLivraisonOuFacture')
                 ->setParameter('numBonLivraisonOuFacture', $numBonLivraisonOuFacture);
+        }
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
         }
 
         /** @var list<Commande> $commandes */

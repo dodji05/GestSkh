@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Domain\Service;
 
 use App\Domain\Entity\Commande;
+use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\CommandeRepository;
+use App\Infrastructure\Repository\LigneBLRepository;
+use App\Infrastructure\Repository\LigneCdeRepository;
 
 /**
  * UC-M4-01, étape 4 (docs/Lot2/05_SFD) — service de domaine PUR encapsulant
@@ -30,6 +33,9 @@ final class EtatCommandeCalculateur
 {
     public function __construct(
         private readonly CommandeRepository $commandeRepository,
+        private readonly LigneCdeRepository $ligneCdeRepository,
+        private readonly LigneBLRepository $ligneBLRepository,
+        private readonly BonLivraisonRepository $bonLivraisonRepository,
     ) {
     }
 
@@ -44,5 +50,62 @@ final class EtatCommandeCalculateur
     public function commandesNonSoldeesVisiblesPar(PerimetreMagasin $perimetre): array
     {
         return $this->commandeRepository->listerNonSolderesVisiblesPar($perimetre);
+    }
+
+    /**
+     * Fix I-1 (revue finale whole-branch, sous-lot ⑤) — axe LIVRAISON
+     * (`docs/Lot1/03_Etats_Documents.md` §1.1) : `ENREGISTREE` /
+     * `PARTIELLEMENT_LIVREE` / `TOTALEMENT_LIVREE`.
+     *
+     * Déplacé depuis `RechercheVenteController::axeLivraison()` (CLAUDE.md
+     * règle 3, aucune logique métier dans les contrôleurs) — c'est
+     * exactement l'enrichissement anticipé par le docblock de cette classe
+     * ci-dessus (« un futur sous-lot qui aurait besoin de plus enrichira CE
+     * service »). Même agrégation par produit distinct que
+     * `CommandeRepository::estNonSoldee()` (privée, RG-VTE-20 :
+     * `LigneCdeRepository::quantiteCommandeeParProduit()` vs
+     * `LigneBLRepository::quantiteLivreeParProduit()`), mais `estNonSoldee()`
+     * ne distingue pas ENREGISTREE de PARTIELLEMENT_LIVREE (elle ne répond
+     * qu'à « au moins un produit non soldé ? », pas « existe-t-il seulement
+     * un BL ? ») — ce calcul à 3 valeurs reste donc distinct, ici plutôt que
+     * dans le contrôleur.
+     */
+    public function etatLivraison(Commande $commande): string
+    {
+        $bonsLivraison = $this->bonLivraisonRepository->findBy(['commande' => $commande]);
+
+        if ([] === $bonsLivraison) {
+            return 'ENREGISTREE';
+        }
+
+        $lignes = $this->ligneCdeRepository->findBy(['commande' => $commande]);
+
+        $produitsDejaVus = [];
+        $touteslesLignesSoldees = true;
+
+        foreach ($lignes as $ligne) {
+            $produit = $ligne->getProduit();
+
+            if (null === $produit) {
+                continue;
+            }
+
+            $idProduit = $produit->getIdProduit();
+
+            if (isset($produitsDejaVus[$idProduit])) {
+                continue;
+            }
+
+            $produitsDejaVus[$idProduit] = true;
+
+            $commandee = $this->ligneCdeRepository->quantiteCommandeeParProduit($commande, $produit);
+            $livree = $this->ligneBLRepository->quantiteLivreeParProduit($commande, $produit);
+
+            if ($livree < $commandee) {
+                $touteslesLignesSoldees = false;
+            }
+        }
+
+        return $touteslesLignesSoldees ? 'TOTALEMENT_LIVREE' : 'PARTIELLEMENT_LIVREE';
     }
 }

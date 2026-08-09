@@ -72,56 +72,65 @@
     <h2>Bons de livraison</h2>
     {% for blAvecDetails in blsAvecDetails %}
         {% set bonLivraison = blAvecDetails.bonLivraison %}
-        <h3>BL {{ bonLivraison.numBonLivraison }}</h3>
-        <table class="table">
-            <tbody>
-                <tr>
-                    <th>N° de bon de livraison</th>
-                    <td>{{ bonLivraison.numBonLivraison }}</td>
-                </tr>
-                <tr>
-                    <th>N° de facture</th>
-                    <td>{{ bonLivraison.numFacture ?: '—' }}</td>
-                </tr>
-                <tr>
-                    <th>Date de livraison</th>
-                    <td>{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</td>
-                </tr>
-                <tr>
-                    <th>Magasin</th>
-                    <td>{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</td>
-                </tr>
-            </tbody>
-        </table>
+        {% if bonLivraison %}
+            <h3>BL {{ bonLivraison.numBonLivraison }}</h3>
+            <table class="table">
+                <tbody>
+                    <tr>
+                        <th>N° de bon de livraison</th>
+                        <td>{{ bonLivraison.numBonLivraison }}</td>
+                    </tr>
+                    <tr>
+                        <th>N° de facture</th>
+                        <td>{{ bonLivraison.numFacture ?: '—' }}</td>
+                    </tr>
+                    <tr>
+                        <th>Date de livraison</th>
+                        <td>{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</td>
+                    </tr>
+                    <tr>
+                        <th>Magasin</th>
+                        <td>{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</td>
+                    </tr>
+                </tbody>
+            </table>
 
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Référence</th>
-                    <th>Libellé</th>
-                    <th>Quantité</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for ligne in blAvecDetails.lignes %}
+            <table class="table">
+                <thead>
                     <tr>
-                        <td>{{ ligne.reference }}</td>
-                        <td>{{ ligne.libProd }}</td>
-                        <td>{{ ligne.quantite }}</td>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Quantité</th>
                     </tr>
-                {% else %}
-                    <tr>
-                        <td colspan="3">Aucune ligne de bon de livraison.</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for ligne in blAvecDetails.lignes %}
+                        <tr>
+                            <td>{{ ligne.reference }}</td>
+                            <td>{{ ligne.libProd }}</td>
+                            <td>{{ ligne.quantite }}</td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="3">Aucune ligne de bon de livraison.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            {# Fix C-1 : BL entièrement annulé (T14), aucun document survivant
+               pour ce numéro — historique reconstitué via
+               Commande.RefBonLivraison, mouvements/audit seulement, aucune
+               ligne de BL à afficher (document supprimé). #}
+            <h3>BL {{ blAvecDetails.numBonLivraisonHistorique }} (annulé — document supprimé, historique conservé)</h3>
+        {% endif %}
 
         <h4>Mouvements de stock</h4>
         <table class="table">
             <thead>
                 <tr>
                     <th>Produit</th>
+                    <th>Type</th>
                     <th>Sens</th>
                     <th>Quantité</th>
                     <th>Stock avant</th>
@@ -133,6 +142,7 @@
                 {% for mouvement in blAvecDetails.mouvements %}
                     <tr>
                         <td>{{ mouvement.produit ? mouvement.produit.reference : '—' }}</td>
+                        <td>{{ mouvement.typeMouvement }}</td>
                         <td>{{ mouvement.sens }}</td>
                         <td>{{ mouvement.quantite }}</td>
                         <td>{{ mouvement.stockAvant }}</td>
@@ -141,7 +151,7 @@
                     </tr>
                 {% else %}
                     <tr>
-                        <td colspan="6">Aucun mouvement de stock rattaché.</td>
+                        <td colspan="7">Aucun mouvement de stock rattaché.</td>
                     </tr>
                 {% endfor %}
             </tbody>
@@ -159,6 +169,7 @@
                 <th>Action</th>
                 <th>Utilisateur</th>
                 <th>Motif</th>
+                <th>Anciennes / nouvelles valeurs</th>
             </tr>
         </thead>
         <tbody>
@@ -169,10 +180,27 @@
                     <td>{{ auditLog.action }}</td>
                     <td>{{ auditLog.utilisateur }}</td>
                     <td>{{ auditLog.motif ?: '—' }}</td>
+                    <td>
+                        {% if auditLog.anciennesValeurs %}
+                            <details>
+                                <summary>Anciennes valeurs</summary>
+                                <pre>{{ auditLog.anciennesValeurs|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
+                            </details>
+                        {% endif %}
+                        {% if auditLog.nouvellesValeurs %}
+                            <details>
+                                <summary>Nouvelles valeurs</summary>
+                                <pre>{{ auditLog.nouvellesValeurs|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
+                            </details>
+                        {% endif %}
+                        {% if not auditLog.anciennesValeurs and not auditLog.nouvellesValeurs %}
+                            —
+                        {% endif %}
+                    </td>
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="5">Aucune entrée d'audit.</td>
+                    <td colspan="6">Aucune entrée d'audit.</td>
                 </tr>
             {% endfor %}
         </tbody>

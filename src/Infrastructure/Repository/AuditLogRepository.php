@@ -111,6 +111,92 @@ class AuditLogRepository extends ServiceEntityRepository
     }
 
     /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ⑤) — pendant de
+     * `trouverParEntiteEtId()` ci-dessus, mais par `NumDocument` (le NUMÉRO
+     * métier, ex. `NumBonLivraison`) plutôt que par `IDEntite`
+     * (l'identifiant technique). Même raison que
+     * `MouvementStockRepository::trouverParNumDocumentSource()` : le
+     * mécanisme de modification/annulation d'un BL validé
+     * (`ModifierAnnulerBonLivraisonUseCase`, sous-lot ④) supprime
+     * PHYSIQUEMENT l'ancien `BonLivraison` (nouvel `IDBonLivraison` à la
+     * recréation) — seule la recherche par `NumDocument` remonte le
+     * snapshot `SUPPRESSION` de l'ancien document (qui contient tout son
+     * historique juste avant suppression) en plus de l'audit `CREATION`
+     * d'origine, `docs/Lot3/11_Matrice_Tracabilite.md` §3-4.
+     *
+     * `AuditTrail::construire()` pose systématiquement `NumDocument` pour
+     * les entités `Commande`/`BonLivraison` (voir tous les appelants :
+     * `ValiderBonLivraisonUseCase`, `ModifierAnnulerBonLivraisonUseCase`,
+     * `ValiderVenteDirecteUseCase`…) — colonne déjà indexée
+     * (`idx_auditlog_numdocument`, cf. `AuditLog`), pas de nouvel index
+     * nécessaire.
+     *
+     * @return list<AuditLog>
+     */
+    public function trouverParEntiteEtNumDocument(string $entite, string $numDocument): array
+    {
+        return $this->createQueryBuilder('a')
+            ->andWhere('a.entite = :entite')
+            ->andWhere('a.numDocument = :numDocument')
+            ->setParameter('entite', $entite)
+            ->setParameter('numDocument', $numDocument)
+            ->orderBy('a.dateAction', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Fix C-1 (revue finale whole-branch, sous-lot ⑤) — secours pour le cas
+     * T14 « BL entièrement annulé, aucun survivant » de
+     * `RechercheVenteController::detail()` : `Commande.RefBonLivraison`
+     * (RG-VTE-27, suggestion initiale du brief de revue) s'est avéré
+     * INSUFFISANT une fois vérifié contre le comportement RÉEL du fix I-4
+     * (sous-lot ④) — quand le DERNIER `BonLivraison` d'une commande est
+     * annulé purement, `RefBonLivraison` est remis à `null` (pas conservé),
+     * précisément le cas où ce champ serait le plus utile. Une commande
+     * ayant eu PLUSIEURS BL successifs tous annulés au fil du temps n'aurait
+     * de toute façon jamais retrouvé qu'UN SEUL numéro via ce champ (celui
+     * du dernier), pas tout l'historique.
+     *
+     * Solution retenue à la place : `AuditTrail::construire()` journalise
+     * systématiquement `idCommande` ET `numBonLivraison` dans
+     * `AnciennesValeurs` à chaque suppression physique de `BonLivraison`
+     * (`ModifierAnnulerBonLivraisonUseCase::journaliserSuppression()`) — une
+     * requête SQL native sur cette colonne JSON (même patron que
+     * `trouverIdsAuditParMagasinConcerne()` ci-dessous, déjà établi dans ce
+     * repository) retrouve TOUS les numéros de BL jamais supprimés pour une
+     * commande donnée, sans dépendre d'un champ recalculé qui n'en conserve
+     * qu'un seul. Aucun changement de schéma (CLAUDE.md règle 1) : la
+     * colonne `AnciennesValeurs` existe déjà, seule la requête est nouvelle.
+     *
+     * LIMITE RESTANTE, documentée et acceptée (le brief de revue autorise
+     * explicitement à documenter une limite plutôt que de changer le schéma
+     * pour la couvrir) : cette méthode ne retrouve que les numéros de BL
+     * dont la suppression est passée par `AuditTrail::construire()` — un
+     * scénario de cohabitation WinDev qui supprimerait un `BonLivraison`
+     * sans écrire ce même format d'`AnciennesValeurs` (hors du contrat
+     * `docs/Lot3/14_Contrat_Interoperabilite_WinDev.md`, non vérifié ici)
+     * resterait invisible depuis cet écran Symfony.
+     *
+     * @return list<string>
+     */
+    public function trouverNumerosBonLivraisonSupprimesPourCommande(string $idCommande): array
+    {
+        $lignes = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            "SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(AnciennesValeurs, '$.numBonLivraison')) AS NumBonLivraison
+             FROM AuditLog
+             WHERE Entite = 'BonLivraison' AND Action = 'SUPPRESSION'
+               AND JSON_UNQUOTE(JSON_EXTRACT(AnciennesValeurs, '$.idCommande')) = :idCommande",
+            ['idCommande' => $idCommande],
+        );
+
+        return array_values(array_filter(array_map(
+            static fn (array $ligne): ?string => $ligne['NumBonLivraison'],
+            $lignes,
+        )));
+    }
+
+    /**
      * @return list<string>
      */
     private function trouverIdsAuditParMagasinConcerne(string $idMagasin): array

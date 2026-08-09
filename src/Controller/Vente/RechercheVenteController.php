@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Controller\Vente;
 
+use App\Domain\Entity\AuditLog;
 use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\Magasin;
+use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\User;
+use App\Domain\Service\EtatCommandeCalculateur;
 use App\Domain\Service\PerimetreMagasin;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\AuditLogRepository;
@@ -47,6 +50,14 @@ use Symfony\Component\Routing\Attribute\Route;
 final class RechercheVenteController extends AbstractController
 {
     /**
+     * Fix I-2 (revue finale whole-branch, sous-lot ⑤) — taille de page fixe
+     * choisie pour cet écran, valeur raisonnable citée par le brief de
+     * revue (pas de justification métier plus fine disponible à ce stade,
+     * signalée comme telle plutôt que devinée).
+     */
+    private const TAILLE_PAGE = 50;
+
+    /**
      * UC-M4-08 : recherche des documents de vente, filtres tous optionnels
      * combinables (patron `EntreeStockController::historique()`) — client,
      * magasin, période, n° de BC, n° de BL/facture.
@@ -57,14 +68,29 @@ final class RechercheVenteController extends AbstractController
      * § Cloisonnement par magasin) : ce contrôleur se contente de résoudre le
      * `PerimetreMagasin` de l'utilisateur et de le transmettre, sans
      * dupliquer la logique de visibilité.
+     *
+     * Fix I-1 (revue finale whole-branch, sous-lot ⑤) : l'axe LIVRAISON
+     * n'est plus calculé ici (ex-méthode privée `axeLivraison()`, logique
+     * métier dans un contrôleur, CLAUDE.md règle 3) mais délégué à
+     * `EtatCommandeCalculateur::etatLivraison()` (Domain\Service).
+     *
+     * Fix I-2 (revue finale whole-branch, sous-lot ⑤) : pagination simple
+     * par page (`?page=`, taille fixe `self::TAILLE_PAGE`), appliquée AU
+     * NIVEAU DE LA REQUÊTE (`CommandeRepository::rechercherDocumentsVente()`
+     * — `setMaxResults()`/`setFirstResult()`) pour borner le nombre de
+     * commandes chargées, et donc le nombre de requêtes N+1 exécutées
+     * ci-dessous par `etatLivraison()` (une agrégation par produit distinct
+     * de chaque commande affichée). `self::TAILLE_PAGE + 1` lignes sont
+     * demandées pour détecter, sans requête `COUNT()` séparée, l'existence
+     * d'une page suivante (la ligne surnuméraire est retirée avant
+     * affichage) — voir le docblock du repository pour la limite connue de
+     * cette approche sur les documents `commun` d'un non-administrateur.
      */
     #[Route('/ventes/recherche', name: 'vente_recherche_liste', methods: ['GET'])]
     public function liste(
         Request $request,
         CommandeRepository $commandeRepository,
-        LigneCdeRepository $ligneCdeRepository,
-        LigneBLRepository $ligneBLRepository,
-        BonLivraisonRepository $bonLivraisonRepository,
+        EtatCommandeCalculateur $etatCommandeCalculateur,
         ClientRepository $clientRepository,
         MagasinRepository $magasinRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
@@ -82,6 +108,9 @@ final class RechercheVenteController extends AbstractController
         $filtreDateDebut = (string) $request->query->get('date_debut', '');
         $filtreDateFin = (string) $request->query->get('date_fin', '');
 
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
         $client = null !== $idClientFiltre ? $clientRepository->find($idClientFiltre) : null;
         $magasin = null !== $idMagasinFiltre ? $magasinRepository->find($idMagasinFiltre) : null;
 
@@ -93,13 +122,20 @@ final class RechercheVenteController extends AbstractController
             numeroBonCommande: $numeroBonCommandeFiltre,
             numBonLivraisonOuFacture: $numBlOuFactureFiltre,
             perimetre: $perimetre,
+            limite: self::TAILLE_PAGE + 1,
+            offset: $offset,
         );
+
+        $pageSuivanteExiste = \count($commandes) > self::TAILLE_PAGE;
+        if ($pageSuivanteExiste) {
+            $commandes = \array_slice($commandes, 0, self::TAILLE_PAGE);
+        }
 
         $lignesResultat = [];
         foreach ($commandes as $commande) {
             $lignesResultat[] = [
                 'commande' => $commande,
-                'axeLivraison' => $this->axeLivraison($commande, $ligneCdeRepository, $ligneBLRepository, $bonLivraisonRepository),
+                'axeLivraison' => $etatCommandeCalculateur->etatLivraison($commande),
                 'axeRegularisation' => $this->axeRegularisation($commande),
             ];
         }
@@ -122,6 +158,8 @@ final class RechercheVenteController extends AbstractController
             'filtreNumBlOuFacture' => $numBlOuFactureFiltre,
             'filtreDateDebut' => $filtreDateDebut,
             'filtreDateFin' => $filtreDateFin,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
         ]);
     }
 
@@ -137,11 +175,55 @@ final class RechercheVenteController extends AbstractController
      * / `EntreeStockController::verifierPerimetre()` : `createNotFoundException()`
      * (jamais 403) si la commande n'existe pas OU si `estVisiblePar()` renvoie
      * faux — ne jamais confirmer l'existence d'une commande hors périmètre.
+     *
+     * Fix C-1 (revue finale whole-branch, sous-lot ⑤) — un `BonLivraison`
+     * modifié ou annulé (`ModifierAnnulerBonLivraisonUseCase`, sous-lot ④)
+     * est supprimé PHYSIQUEMENT et, en cas de modification, recréé avec un
+     * NOUVEL `IDBonLivraison` (même `NumBonLivraison`, RG-VTE-30). Chercher
+     * les mouvements/audit UNIQUEMENT par `IDBonLivraison` ACTUEL (comme
+     * avant ce fix) ne remontait donc que la DERNIÈRE incarnation d'un BL
+     * modifié, et RIEN DU TOUT pour un BL entièrement annulé (T14, aucun
+     * survivant). `docs/Lot3/11_Matrice_Tracabilite.md` §3-4 : la
+     * reconstitution se fait par le NUMÉRO (`NumDocumentSource`/
+     * `NumDocument`, conservé même après suppression physique — CLAUDE.md,
+     * « Les mouvements conservent NumDocumentSource : l'histoire survit à la
+     * suppression du document »), pas par l'ID technique. Pour chaque BL
+     * SURVIVANT, ce fix cherche donc AUSSI par son `NumBonLivraison`
+     * (`trouverParNumDocumentSource()`/`trouverParEntiteEtNumDocument()`,
+     * nouvelles méthodes des deux repositories) et fusionne avec la
+     * recherche par ID existante, dédupliquée par identifiant technique
+     * (`IDMouvement`/`IDAudit`) — un mouvement/une entrée d'audit peut
+     * apparaître dans les deux résultats quand `IDDocumentSource`/`IDEntite`
+     * ET `NumDocumentSource`/`NumDocument` correspondent tous deux au BL
+     * actuel (cas normal, non modifié).
+     *
+     * CAS T14 (BL entièrement annulé, aucun survivant pour ce numéro) : la
+     * boucle ci-dessous itère les BL SURVIVANTS, donc ne peut par
+     * construction couvrir ce cas — `AuditLogRepository::trouverNumerosBonLivraisonSupprimesPourCommande()`
+     * est utilisée en secours pour retrouver TOUS les numéros de BL jamais
+     * supprimés pour cette commande (requête sur `AuditLog.AnciennesValeurs`,
+     * voir son docblock pour la justification de NE PAS utiliser
+     * `Commande.RefBonLivraison` — suggestion initiale du brief de revue,
+     * mais vérifiée insuffisante : ce champ est remis à `null` par le fix
+     * I-4 du sous-lot ④ précisément quand le dernier BL restant est annulé
+     * purement, le cas où il serait le plus utile). Chaque numéro NON
+     * couvert par un BL survivant (donc pas déjà traité par la boucle
+     * ci-dessous) obtient sa propre entrée « historique » dans
+     * `blsAvecDetails` (sans `BonLivraison` vivant à afficher, seulement ses
+     * mouvements/audit reconstitués par numéro).
+     *
+     * LIMITE RESTANTE, documentée (voir aussi le docblock de la méthode du
+     * repository) : ne couvre que les suppressions journalisées par
+     * `AuditTrail::construire()` (tout le code Symfony de ce module) — un
+     * scénario de cohabitation WinDev hors contrat resterait invisible.
+     * Aucun changement de schéma nécessaire (CLAUDE.md règle 1) : la colonne
+     * `AuditLog.AnciennesValeurs` existe déjà.
      */
     #[Route('/ventes/recherche/{id}', name: 'vente_recherche_detail', methods: ['GET'])]
     public function detail(
         string $id,
         CommandeRepository $commandeRepository,
+        EtatCommandeCalculateur $etatCommandeCalculateur,
         LigneCdeRepository $ligneCdeRepository,
         LigneBLRepository $ligneBLRepository,
         BonLivraisonRepository $bonLivraisonRepository,
@@ -170,22 +252,71 @@ final class RechercheVenteController extends AbstractController
         /** @var list<BonLivraison> $bonsLivraison */
         $bonsLivraison = $bonLivraisonRepository->findBy(['commande' => $commande], ['idBonLivraison' => 'ASC']);
 
+        /** @var list<AuditLog> $auditLogsFusionnes */
         $auditLogsFusionnes = $auditLogRepository->trouverParEntiteEtId('Commande', (string) $commande->getIdCommande());
 
         $blsAvecDetails = [];
+        /** @var array<string, true> $numerosDejaTraites */
+        $numerosDejaTraites = [];
+
         foreach ($bonsLivraison as $bonLivraison) {
             $idBonLivraison = (string) $bonLivraison->getIdBonLivraison();
+            $numBonLivraison = $bonLivraison->getNumBonLivraison();
+
+            $mouvements = $mouvementStockRepository->trouverParDocumentSource('BON_LIVRAISON', $idBonLivraison);
+            if (null !== $numBonLivraison) {
+                $mouvements = $this->fusionnerMouvements(
+                    $mouvements,
+                    $mouvementStockRepository->trouverParNumDocumentSource('BON_LIVRAISON', $numBonLivraison),
+                );
+                $numerosDejaTraites[$numBonLivraison] = true;
+            }
 
             $blsAvecDetails[] = [
                 'bonLivraison' => $bonLivraison,
                 'lignes' => $ligneBLRepository->trouverParBonLivraison($bonLivraison),
-                'mouvements' => $mouvementStockRepository->trouverParDocumentSource('BON_LIVRAISON', $idBonLivraison),
+                'mouvements' => $mouvements,
             ];
 
-            $auditLogsFusionnes = [
-                ...$auditLogsFusionnes,
-                ...$auditLogRepository->trouverParEntiteEtId('BonLivraison', $idBonLivraison),
+            $auditLogsFusionnes = $this->fusionnerAudit(
+                $auditLogsFusionnes,
+                $auditLogRepository->trouverParEntiteEtId('BonLivraison', $idBonLivraison),
+            );
+
+            if (null !== $numBonLivraison) {
+                $auditLogsFusionnes = $this->fusionnerAudit(
+                    $auditLogsFusionnes,
+                    $auditLogRepository->trouverParEntiteEtNumDocument('BonLivraison', $numBonLivraison),
+                );
+            }
+        }
+
+        // Fix C-1 : numéros de BL entièrement annulés (T14, aucun BL
+        // survivant pour ce numéro précis) — voir le docblock de la méthode
+        // pour la justification de cette source (AuditLog.AnciennesValeurs)
+        // plutôt que Commande.RefBonLivraison.
+        $numerosHistoriques = $auditLogRepository->trouverNumerosBonLivraisonSupprimesPourCommande((string) $commande->getIdCommande());
+
+        foreach ($numerosHistoriques as $numeroHistorique) {
+            if (isset($numerosDejaTraites[$numeroHistorique])) {
+                // Déjà couvert par un BL survivant portant ce numéro
+                // (modification T13 : ancien supprimé, nouveau recréé avec
+                // le MÊME numéro, déjà fusionné plus haut).
+                continue;
+            }
+            $numerosDejaTraites[$numeroHistorique] = true;
+
+            $mouvementsHistoriques = $mouvementStockRepository->trouverParNumDocumentSource('BON_LIVRAISON', $numeroHistorique);
+            $auditHistorique = $auditLogRepository->trouverParEntiteEtNumDocument('BonLivraison', $numeroHistorique);
+
+            $blsAvecDetails[] = [
+                'bonLivraison' => null,
+                'numBonLivraisonHistorique' => $numeroHistorique,
+                'lignes' => [],
+                'mouvements' => $mouvementsHistoriques,
             ];
+
+            $auditLogsFusionnes = $this->fusionnerAudit($auditLogsFusionnes, $auditHistorique);
         }
 
         // Fusion chronologique (patron `docs/Lot3/11_Matrice_Tracabilite.md`
@@ -204,7 +335,7 @@ final class RechercheVenteController extends AbstractController
 
         return $this->render('vente/recherche/detail.html.twig', [
             'commande' => $commande,
-            'axeLivraison' => $this->axeLivraison($commande, $ligneCdeRepository, $ligneBLRepository, $bonLivraisonRepository),
+            'axeLivraison' => $etatCommandeCalculateur->etatLivraison($commande),
             'axeRegularisation' => $this->axeRegularisation($commande),
             'lignesCommande' => $lignesCommande,
             'blsAvecDetails' => $blsAvecDetails,
@@ -213,65 +344,53 @@ final class RechercheVenteController extends AbstractController
     }
 
     /**
-     * Axe LIVRAISON (`docs/Lot1/03_Etats_Documents.md` §1.1) :
-     * `ENREGISTREE` / `PARTIELLEMENT_LIVREE` / `TOTALEMENT_LIVREE`.
+     * Fix C-1 : fusion de deux listes de `MouvementStock` (recherche par ID
+     * actuel + recherche par numéro, qui remonte aussi les incarnations
+     * passées d'un BL modifié/annulé), dédupliquée par `IDMouvement` — un
+     * même mouvement peut être renvoyé par les deux recherches quand le BL
+     * n'a jamais été modifié (ID et numéro pointent la même incarnation).
+     * Re-triée par `IDMouvement` (patron `trouverParDocumentSource()`/
+     * `trouverParNumDocumentSource()`, toutes deux déjà triées ASC
+     * individuellement, mais pas forcément la concaténation).
      *
-     * Réutilise EXACTEMENT la même agrégation que la méthode privée
-     * `CommandeRepository::estNonSoldee()` (Tâche 1, per produit distinct de
-     * la commande : `quantiteCommandeeParProduit()` vs
-     * `quantiteLivreeParProduit()`, toutes deux publiques sur
-     * `LigneCdeRepository`/`LigneBLRepository`) — mais `estNonSoldee()` est
-     * privée et ne distingue pas ENREGISTREE de PARTIELLEMENT_LIVREE (elle
-     * ne répond qu'à « au moins un produit non soldé ? », pas « existe-t-il
-     * seulement un BL ? »), donc ne peut pas être appelée telle quelle pour
-     * ce calcul d'affichage à 3 valeurs. Aucune modification de
-     * `CommandeRepository` (fondations Tâche 1, gelées pour cette tâche) :
-     * ce calcul vit ici, dans le contrôleur, comme pur assemblage
-     * d'affichage (CLAUDE.md règle 3 — ce n'est pas une règle RG-VTE
-     * nouvelle, juste la mise en forme des trois états déjà DÉFINIS par la
-     * doc à partir de données déjà exposées).
+     * @param list<MouvementStock> $a
+     * @param list<MouvementStock> $b
+     *
+     * @return list<MouvementStock>
      */
-    private function axeLivraison(
-        Commande $commande,
-        LigneCdeRepository $ligneCdeRepository,
-        LigneBLRepository $ligneBLRepository,
-        BonLivraisonRepository $bonLivraisonRepository,
-    ): string {
-        $bonsLivraison = $bonLivraisonRepository->findBy(['commande' => $commande]);
-
-        if ([] === $bonsLivraison) {
-            return 'ENREGISTREE';
+    private function fusionnerMouvements(array $a, array $b): array
+    {
+        $parId = [];
+        foreach ([...$a, ...$b] as $mouvement) {
+            $parId[(string) $mouvement->getIdMouvement()] = $mouvement;
         }
 
-        $lignes = $ligneCdeRepository->findBy(['commande' => $commande]);
+        $fusionnes = array_values($parId);
+        usort($fusionnes, static fn (MouvementStock $x, MouvementStock $y): int => $x->getIdMouvement() <=> $y->getIdMouvement());
 
-        $produitsDejaVus = [];
-        $touteslesLignesSoldees = true;
+        return $fusionnes;
+    }
 
-        foreach ($lignes as $ligne) {
-            $produit = $ligne->getProduit();
-
-            if (null === $produit) {
-                continue;
-            }
-
-            $idProduit = $produit->getIdProduit();
-
-            if (isset($produitsDejaVus[$idProduit])) {
-                continue;
-            }
-
-            $produitsDejaVus[$idProduit] = true;
-
-            $commandee = $ligneCdeRepository->quantiteCommandeeParProduit($commande, $produit);
-            $livree = $ligneBLRepository->quantiteLivreeParProduit($commande, $produit);
-
-            if ($livree < $commandee) {
-                $touteslesLignesSoldees = false;
-            }
+    /**
+     * Fix C-1 : même principe que `fusionnerMouvements()` ci-dessus, pour
+     * les entrées `AuditLog`, dédupliquées par `IDAudit`. Le tri
+     * chronologique global final reste fait une seule fois, par l'appelant
+     * (`detail()`, sur `DateAction`) — cette méthode ne fait que fusionner
+     * et dédupliquer, pas trier par date.
+     *
+     * @param list<AuditLog> $a
+     * @param list<AuditLog> $b
+     *
+     * @return list<AuditLog>
+     */
+    private function fusionnerAudit(array $a, array $b): array
+    {
+        $parId = [];
+        foreach ([...$a, ...$b] as $auditLog) {
+            $parId[(string) $auditLog->getIdAudit()] = $auditLog;
         }
 
-        return $touteslesLignesSoldees ? 'TOTALEMENT_LIVREE' : 'PARTIELLEMENT_LIVREE';
+        return array_values($parId);
     }
 
     /**
