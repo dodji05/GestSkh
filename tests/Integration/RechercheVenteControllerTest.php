@@ -1,0 +1,391 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration;
+
+use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\LigneVenteDirecteCommande;
+use App\Application\Command\SaisirEntreeStockCommande;
+use App\Application\Command\ValiderVenteDirecteCommande;
+use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\SaisirEntreeStockUseCase;
+use App\Application\UseCase\ValiderVenteDirecteUseCase;
+use App\Domain\Entity\Client;
+use App\Domain\Entity\Commande;
+use App\Domain\Entity\Fournisseur;
+use App\Domain\Entity\Magasin;
+use App\Domain\Entity\Produit;
+use App\Domain\Entity\User;
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+
+/**
+ * UC-M4-08 (Tâche 4 du sous-lot ⑤ du module M4) — test HTTP réel de
+ * `RechercheVenteController::liste()`/`detail()`. Écran de LECTURE SEULE
+ * strict : pas de CSRF à extraire (aucune soumission POST), plus simple sur
+ * ce point précis que les patrons précédents (`RegularisationControllerTest`,
+ * `BonLivraisonModificationControllerTest`) dont il reprend par ailleurs la
+ * structure générale (client HTTP Symfony, authentification par rôle,
+ * assertions HTTP + SQL directes).
+ *
+ * Fixtures : un document de vente réel est obtenu en appelant réellement
+ * `ValiderVenteDirecteUseCase::execute()` (Cas 3, VD — toujours totalement
+ * livré ET régularisé immédiatement dès sa création, ce qui donne un couple
+ * d'états distincts pratique pour vérifier que les deux axes d'affichage ne
+ * sont jamais fusionnés : axeLivraison=TOTALEMENT_LIVREE,
+ * axeRegularisation=REGULARISEE).
+ *
+ * ISOLATION — même patron que les tests précédents de ce module :
+ * `disableReboot()` pour garder une seule connexion DBAL sur toute la
+ * séquence de requêtes, et un rollback en tearDown().
+ */
+final class RechercheVenteControllerTest extends WebTestCase
+{
+    private const MOT_DE_PASSE = 'Provisoire-2026-Xk!';
+
+    private KernelBrowser $client;
+
+    private EntityManagerInterface $entityManager;
+
+    private Connection $connection;
+
+    private UserPasswordHasherInterface $passwordHasher;
+
+    private CreerModifierProduitUseCase $creerProduitUseCase;
+
+    private SaisirEntreeStockUseCase $saisirEntreeStockUseCase;
+
+    private ValiderVenteDirecteUseCase $validerVenteDirecteUseCase;
+
+    private Magasin $magasin1;
+
+    private Magasin $magasin2;
+
+    private Fournisseur $fournisseur;
+
+    private int $compteur = 0;
+
+    protected function setUp(): void
+    {
+        $this->client = static::createClient();
+        $this->client->disableReboot();
+
+        $this->entityManager = self::getContainer()->get('doctrine')->getManager();
+        $this->connection = $this->entityManager->getConnection();
+        $this->passwordHasher = self::getContainer()->get(UserPasswordHasherInterface::class);
+        $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
+        $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
+        $this->validerVenteDirecteUseCase = self::getContainer()->get(ValiderVenteDirecteUseCase::class);
+
+        $this->connection->beginTransaction();
+
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+        $this->magasin1 = $magasin1;
+        $this->magasin2 = $magasin2;
+
+        $fournisseur = new Fournisseur();
+        $fournisseur->setNomFournisseur('Fournisseur HTTP T4 UC-M4-08 '.substr(uniqid(), -8));
+        $this->entityManager->persist($fournisseur);
+        $this->entityManager->flush();
+        $this->fournisseur = $fournisseur;
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->connection->isTransactionActive()) {
+            $this->connection->rollBack();
+        }
+
+        parent::tearDown();
+    }
+
+    /**
+     * Un utilisateur non authentifié est refusé (redirection vers le
+     * login).
+     */
+    public function testUnUtilisateurNonAuthentifieEstRefuse(): void
+    {
+        $this->client->request('GET', '/ventes/recherche');
+
+        self::assertResponseRedirects();
+    }
+
+    /**
+     * Permission `Permission::CONSULTER_DOCUMENTS_VENTE` : accordée aux
+     * TROIS rôles de la matrice (ROLE_MAGASINIER, ROLE_SECRETAIRE,
+     * ROLE_ADMIN). Preuve POSITIVE (pas de 403) sur le listing pour chacun.
+     */
+    public function testLesTroisRolesDeLaMatricePeuventAccederAuListing(): void
+    {
+        foreach ([['ROLE_MAGASINIER', 'magasinier'], ['ROLE_SECRETAIRE', 'secretaire'], ['ROLE_ADMIN', 'admin']] as [$role, $label]) {
+            $utilisateur = $this->creerUtilisateurJetable('recherche-role-'.$label, [$role]);
+            if ('ROLE_ADMIN' !== $role) {
+                // Un précédent tour de boucle a pu détacher `$this->magasin1`
+                // (entité chargée en setUp) de l'EntityManager courant — on
+                // le recharge systématiquement pour éviter un
+                // `ORMInvalidArgumentException` (entité "nouvelle" à tort).
+                $magasin1 = $this->entityManager->find(Magasin::class, $this->magasin1->getIdMagasin());
+                self::assertInstanceOf(Magasin::class, $magasin1);
+                $utilisateur->setMagasin($magasin1);
+                $this->entityManager->flush();
+            }
+            $this->client->loginUser($utilisateur);
+
+            $this->client->request('GET', '/ventes/recherche');
+            self::assertResponseIsSuccessful(sprintf('CONSULTER_DOCUMENTS_VENTE doit être accessible en lecture (listing) pour %s (pas de 403).', $label));
+        }
+    }
+
+    /**
+     * Cloisonnement de la recherche (`liste()`) : un non-admin (magasinier
+     * du magasin 1) ne voit, dans les résultats HTML rendus, QUE ses propres
+     * documents — un document du magasin 2 n'apparaît pas.
+     */
+    public function testLaRechercheEstCloisonneePourUnNonAdmin(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('recherche-cloisonnee', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produitMagasin1, 10);
+        $venteMagasin1 = $this->creerVenteDirecteJetable($client, $produitMagasin1, 2);
+
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produitMagasin2, 10);
+        $venteMagasin2 = $this->creerVenteDirecteJetable($client, $produitMagasin2, 3);
+
+        $crawler = $this->client->request('GET', '/ventes/recherche');
+        self::assertResponseIsSuccessful();
+
+        $texte = $crawler->filter('table')->text();
+        self::assertStringContainsString(
+            (string) $venteMagasin1->commande->getNumeroBonCommande(),
+            $texte,
+            'Le document du magasin du magasinier doit apparaître dans les résultats.',
+        );
+        self::assertStringNotContainsString(
+            (string) $venteMagasin2->commande->getNumeroBonCommande(),
+            $texte,
+            'Le document hors périmètre ne doit PAS apparaître dans les résultats.',
+        );
+    }
+
+    /**
+     * Cloisonnement de l'accès direct au détail par ID (`detail()`) : un
+     * non-admin qui accède directement (via l'URL) à une commande hors de
+     * son périmètre reçoit un 404 (jamais 403, qui confirmerait l'existence
+     * de la commande — docblock du contrôleur).
+     */
+    public function testLAccesDirectAuDetailParIdEstCloisonnePourUnNonAdmin(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('recherche-detail-cloisonne', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produitMagasin2, 10);
+        $venteMagasin2 = $this->creerVenteDirecteJetable($client, $produitMagasin2, 3);
+
+        $this->client->request('GET', '/ventes/recherche/'.$venteMagasin2->commande->getIdCommande());
+
+        self::assertResponseStatusCodeSame(404, 'Une commande hors périmètre doit renvoyer 404, pas 403.');
+    }
+
+    /**
+     * Parcours nominal bout en bout : un document de vente directe (Cas 3,
+     * VD) réel est créé via `ValiderVenteDirecteUseCase::execute()` —
+     *   1. `GET /ventes/recherche` avec un filtre (n° de BC) qui doit le
+     *      trouver → le résultat HTML contient le bon numéro de BC ET les
+     *      DEUX axes d'état corrects, affichés distinctement
+     *      (`TOTALEMENT_LIVREE` et `REGULARISEE`, jamais fusionnés) ;
+     *   2. `GET /ventes/recherche/{id}` sur ce document → le HTML contient
+     *      les lignes de commande, le BL lié et ses lignes, au moins un
+     *      mouvement de stock, au moins une entrée d'audit — comparés à la
+     *      VÉRITÉ TERRAIN en SQL direct (mêmes valeurs).
+     */
+    public function testLeParcoursNominalDeRechercheEtDeDetailReproduitLaVeriteTerrainSql(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('recherche-nominal', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+        $vente = $this->creerVenteDirecteJetable($client, $produit, 7);
+
+        $commande = $vente->commande;
+        $bonLivraison = $vente->bonLivraison;
+        $numeroBonCommande = (string) $commande->getNumeroBonCommande();
+
+        // --- (1) Recherche, filtrée par le numéro de BC auto-généré. ---
+        $crawlerListe = $this->client->request('GET', '/ventes/recherche', [
+            'numero_bon_commande' => $numeroBonCommande,
+        ]);
+        self::assertResponseIsSuccessful();
+
+        $texteListe = $crawlerListe->filter('table')->text();
+        self::assertStringContainsString($numeroBonCommande, $texteListe, 'Le résultat filtré doit contenir le numéro de BC du document créé.');
+        self::assertStringContainsString('TOTALEMENT_LIVREE', $texteListe, 'Axe LIVRAISON attendu pour une vente directe (toujours totalement livrée dès sa création).');
+        self::assertStringContainsString('REGULARISEE', $texteListe, 'Axe RÉGULARISATION attendu pour une vente directe (auto-régularisée immédiatement).');
+
+        // Les deux axes sont bien affichés séparément (pas fusionnés en une
+        // seule case/valeur) : recherche des deux libellés distincts, chacun
+        // dans sa propre colonne du tableau.
+        $ligneResultat = $crawlerListe->filter('table tbody tr')->first();
+        $cellules = $ligneResultat->filter('td');
+        self::assertGreaterThanOrEqual(7, $cellules->count(), 'La ligne de résultat doit comporter au moins les 7 colonnes attendues (BC, date, client, magasin, type, livraison, régularisation).');
+        self::assertSame('TOTALEMENT_LIVREE', trim($cellules->eq(5)->text()), 'Colonne "Livraison" : valeur exacte, distincte de la colonne régularisation.');
+        self::assertSame('REGULARISEE', trim($cellules->eq(6)->text()), 'Colonne "Régularisation" : valeur exacte, distincte de la colonne livraison.');
+
+        // --- Vérité terrain SQL, préparée avant la comparaison au détail. ---
+        $ligneCdeSql = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ?',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(1, $ligneCdeSql);
+
+        $ligneBLSql = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneBL WHERE IDBonLivraison = ?',
+            [$bonLivraison->getIdBonLivraison()],
+        );
+        self::assertCount(1, $ligneBLSql);
+
+        $mouvementsSql = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE TypeDocumentSource = ? AND IDDocumentSource = ?',
+            ['BON_LIVRAISON', $bonLivraison->getIdBonLivraison()],
+        );
+        self::assertCount(1, $mouvementsSql, 'Précondition : un mouvement LIVRAISON attendu pour cette ligne de BL.');
+
+        $auditCommandeSql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'Commande' AND IDEntite = ?",
+            [(string) $commande->getIdCommande()],
+        );
+        $auditBLSql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'BonLivraison' AND IDEntite = ?",
+            [(string) $bonLivraison->getIdBonLivraison()],
+        );
+        self::assertCount(1, $auditCommandeSql, 'Précondition : un audit CREATION attendu sur la Commande.');
+        self::assertCount(1, $auditBLSql, 'Précondition : un audit CREATION attendu sur le BonLivraison.');
+
+        // --- (2) Détail du document, comparé à la vérité terrain SQL. ---
+        $crawlerDetail = $this->client->request('GET', '/ventes/recherche/'.$commande->getIdCommande());
+        self::assertResponseIsSuccessful();
+        $texteDetail = $crawlerDetail->text();
+
+        self::assertStringContainsString($numeroBonCommande, $texteDetail);
+        self::assertStringContainsString('TOTALEMENT_LIVREE', $texteDetail);
+        self::assertStringContainsString('REGULARISEE', $texteDetail);
+
+        // Ligne de commande : référence produit + quantité, comparées au SQL.
+        self::assertStringContainsString((string) $produit->getReference(), $texteDetail, 'La ligne de commande doit afficher la référence du produit.');
+        self::assertStringContainsString((string) $ligneCdeSql[0]['Quantité'], $texteDetail, 'La quantité de la ligne de commande doit correspondre à la vérité terrain SQL.');
+
+        // BL lié et ses lignes.
+        self::assertStringContainsString((string) $bonLivraison->getNumBonLivraison(), $texteDetail, 'Le numéro du BL lié doit être affiché.');
+        self::assertStringContainsString((string) $ligneBLSql[0]['Quantité'], $texteDetail, 'La quantité de la ligne de BL doit correspondre à la vérité terrain SQL.');
+
+        // Au moins un mouvement de stock, valeurs comparées au SQL — le
+        // template n'affiche pas `TypeMouvement`, seulement `Sens`/
+        // `Quantité`/`StockAvant`/`StockApres`.
+        self::assertSame('S', (string) $mouvementsSql[0]['Sens'], 'Précondition : le mouvement de livraison doit être en sortie (Sens=S).');
+        self::assertStringContainsString((string) $mouvementsSql[0]['StockAvant'], $texteDetail, 'StockAvant du mouvement doit correspondre à la vérité terrain SQL.');
+        self::assertStringContainsString((string) $mouvementsSql[0]['StockAprès'], $texteDetail, 'StockAprès du mouvement doit correspondre à la vérité terrain SQL.');
+
+        // Au moins une entrée d'audit — les deux CREATION (Commande + BL)
+        // sont fusionnées chronologiquement dans la même piste. Les
+        // libellés de l'enum `Action` (`CREATION`) sont affichés tels
+        // quels par le template (`{{ auditLog.action }}`).
+        self::assertStringContainsString('CREATION', $texteDetail, 'Au moins une entrée d\'audit CREATION doit apparaître dans la piste fusionnée.');
+        self::assertStringContainsString((string) $auditCommandeSql[0]['Utilisateur'], $texteDetail, 'L\'utilisateur ayant saisi doit correspondre à la vérité terrain SQL.');
+    }
+
+    private function creerClientJetable(): Client
+    {
+        $client = new Client();
+        $client->setNom('Client HTTP UC-M4-08 T4 '.substr(uniqid(), -8));
+        $this->entityManager->persist($client);
+        $this->entityManager->flush();
+
+        return $client;
+    }
+
+    private function creerProduitJetable(Magasin $magasin): Produit
+    {
+        $commande = new CreerModifierProduitCommande(
+            idProduit: null,
+            reference: sprintf('T4RCH%s%02d', substr(uniqid(), -8), $this->compteur++),
+            libelle: 'Produit HTTP UC-M4-08 T4',
+            description: null,
+            idMagasin: $magasin->getIdMagasin(),
+        );
+
+        return $this->creerProduitUseCase->execute(null, $commande, 'testeur.uc-m4-08-t4')->produit;
+    }
+
+    private function approvisionnerJetable(Produit $produit, int $quantite): void
+    {
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: (string) $produit->getMagasin()?->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: 'APP-T4-RCH-'.substr(uniqid(), -8).'-'.$this->compteur++,
+            dateAppro: new \DateTimeImmutable('2026-01-01'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        $this->saisirEntreeStockUseCase->execute($commande, 'testeur.uc-m4-08-t4');
+    }
+
+    /**
+     * Vente directe réelle (Cas 3, VD) — patron imposé par le brief :
+     * appelle directement `ValiderVenteDirecteUseCase::execute()` plutôt que
+     * de construire les entités à la main. Toujours TOTALEMENT_LIVREE
+     * (les lignes de BC sont recopiées des lignes livrées) ET REGULARISEE
+     * (RG-VTE-06), dès sa création.
+     */
+    private function creerVenteDirecteJetable(Client $client, Produit $produit, int $quantite): \App\Application\Result\ValiderVenteDirecteResultat
+    {
+        $numBonLivraison = 'BL-T4-RCH-'.substr(uniqid(), -8).'-'.$this->compteur++;
+        $donnees = new ValiderVenteDirecteCommande(
+            idClient: $client->getIdClient(),
+            commun: false,
+            numBonLivraison: $numBonLivraison,
+            lignes: [new LigneVenteDirecteCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->validerVenteDirecteUseCase->execute($donnees, 'testeur.uc-m4-08-t4');
+    }
+
+    /**
+     * @param list<string> $roles
+     */
+    private function creerUtilisateurJetable(string $prefixe, array $roles): User
+    {
+        $utilisateur = new User();
+        $utilisateur->setEmail(sprintf('t4rch.%s.%s@t.test', $prefixe, substr(uniqid(), -8)));
+        $utilisateur->setRoles($roles);
+        $utilisateur->setPassword($this->passwordHasher->hashPassword($utilisateur, self::MOT_DE_PASSE));
+        $utilisateur->setFirstConnexion(false);
+
+        $this->entityManager->persist($utilisateur);
+        $this->entityManager->flush();
+
+        self::assertNotNull($utilisateur->getId(), 'Précondition : l\'utilisateur jetable doit avoir été réellement persisté.');
+
+        return $utilisateur;
+    }
+}
