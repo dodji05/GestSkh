@@ -14,6 +14,19 @@ use App\Domain\Entity\Magasin;
  */
 final class ProduitMagasinIncompatibleException extends \DomainException
 {
+    /*
+     * RG-INV-04 (M6) : « Ce produit appartient au magasin {X}. » — comparé
+     * mot pour mot à la matrice des règles (docs/Lot2/07_Matrice_Regles_Metier.md),
+     * ce texte est IDENTIQUE à celui déjà porté par `pour()` ci-dessous
+     * (RG-APP-05), et DIFFÈRE de `pourVente()` (RG-VTE-04, qui ajoute
+     * l'invite « Cochez "document commun"... », option qui n'existe pas
+     * pour un inventaire — un inventaire porte sur un seul magasin, RG-INV-01).
+     * CLAUDE.md règle 8 interdit de réutiliser SILENCIEUSEMENT un message
+     * écrit pour un autre contexte s'il diffère — ici il ne diffère pas :
+     * pas de nouvelle factory `pourInventaire()`, RG-INV-04 réutilise donc
+     * `pour()` directement (M3, RG-APP-05), documenté ici pour que la
+     * décision soit explicite plutôt que silencieuse.
+     */
     public static function pour(Magasin $magasin): self
     {
         return new self(sprintf(

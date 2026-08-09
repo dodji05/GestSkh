@@ -11,4 +11,22 @@ final class CommentaireObligatoireException extends \DomainException
     {
         return new self('Un commentaire est obligatoire pour une compensation.');
     }
+
+    /**
+     * RG-INV-07 (M6) : toute ligne d'inventaire en écart (`QtéComptée` !=
+     * `QtéThéorique`) exige un commentaire pour être validée — contrôle
+     * ligne à ligne à la validation. Message exact de la matrice des règles
+     * (docs/Lot2/07_Matrice_Regles_Metier.md) — CLAUDE.md règle 8, avec
+     * interpolation de la référence produit et de l'écart signé (`$ecart`
+     * porté en chaîne pour laisser l'appelant choisir le formatage du signe,
+     * ex. `+3`/`-2`, la matrice ne précisant pas le format).
+     */
+    public static function pourEcartInventaire(string $reference, string $ecart): self
+    {
+        return new self(sprintf(
+            'Ligne %s : un commentaire est obligatoire pour justifier l\'écart de %s.',
+            $reference,
+            $ecart,
+        ));
+    }
 }

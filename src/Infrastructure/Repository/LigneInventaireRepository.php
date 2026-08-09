@@ -63,4 +63,19 @@ class LigneInventaireRepository extends ServiceEntityRepository
 
         return $ligne?->getInventaire();
     }
+
+    /**
+     * Lignes d'un inventaire donné — patron exact de
+     * `LigneBLRepository::trouverParBonLivraison()` (M4).
+     *
+     * @return list<LigneInventaire>
+     */
+    public function trouverParInventaire(Inventaire $inventaire): array
+    {
+        return $this->createQueryBuilder('l')
+            ->andWhere('l.inventaire = :inventaire')
+            ->setParameter('inventaire', $inventaire)
+            ->getQuery()
+            ->getResult();
+    }
 }
