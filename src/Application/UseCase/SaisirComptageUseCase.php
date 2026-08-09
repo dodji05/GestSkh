@@ -9,6 +9,8 @@ use App\Domain\Entity\Inventaire;
 use App\Domain\Entity\LigneInventaire;
 use App\Domain\Exception\InventaireNonEnCoursException;
 use App\Domain\Exception\QuantiteInvalideException;
+use App\Infrastructure\Audit\Action;
+use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Repository\LigneInventaireRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -42,39 +44,39 @@ use Doctrine\ORM\EntityManagerInterface;
  * ATTENDU (RG-INV-10/RG-INV-05), empêchant le contrôleur de réafficher le
  * formulaire dans la même requête.
  *
- * DÉCISION — AUCUN audit spécifique pour ce use case (brief Tâche 2,
- * CLAUDE.md « signaler, pas inventer en silence ») :
- * - La matrice des règles (docs/Lot2/07_Matrice_Regles_Metier.md, RG-INV-05
- *   à RG-INV-12) ne mentionne aucune action d'audit pour la SAISIE de
- *   comptage elle-même — seule RG-INV-09 (validation, Tâche 3) en mentionne
- *   une explicitement (mouvements AJUSTEMENT + `Action::INVENTAIRE_VALIDATION`
- *   probable, à confirmer par cette tâche future).
- * - Un comptage est un BROUILLON re-saisissable tant que l'inventaire reste
- *   `EN_COURS` (RG-INV-08 : « les lignes non comptées sont ignorées à la
- *   validation », ce qui suppose qu'une ligne comptée peut aussi être
- *   re-comptée avant validation) : auditer chaque saisie intermédiaire
- *   produirait un bruit d'audit sans valeur métier (potentiellement des
- *   dizaines d'entrées par inventaire), contrairement à une écriture
- *   définitive comme `EntreeStock`/`BonLivraison`.
+ * DÉCISION — audit `Action::MODIFICATION` ajouté (ronde de correction 1,
+ * Tâche 2, décision explicite du porteur de projet, question posée
+ * directement — pas d'interprétation) :
+ * - La version initiale de ce use case n'auditait rien, au motif que la
+ *   matrice des règles (docs/Lot2/07_Matrice_Regles_Metier.md, RG-INV-05 à
+ *   RG-INV-12) ne mentionne aucune action d'audit pour la SAISIE de
+ *   comptage elle-même. Le porteur de projet a tranché l'inverse : cette
+ *   absence casserait l'invariant EMPIRIQUE du projet (tous les autres use
+ *   cases écrivains journalisent), quand bien même la matrice ne l'impose
+ *   pas explicitement pour ce cas précis.
+ * - Un appel à `execute()` = un lot de lignes comptées = UNE entrée
+ *   `Action::MODIFICATION`, pas un audit par ligne individuelle — même si
+ *   un comptage reste un BROUILLON re-saisissable tant que l'inventaire est
+ *   `EN_COURS` (RG-INV-08), chaque re-saisie produit sa propre entrée
+ *   d'audit, patron `CreerInventaireUseCase::journaliserCreation()`.
  * - `LigneInventaire`/`Inventaire` N'IMPLÉMENTENT PAS `App\Domain\Entity\Audited`
  *   (Task 1, fichiers non modifiables par cette tâche) : le filet de
- *   sécurité `AuditableEntityListener` (étage 2, onFlush) ne les couvre donc
- *   pas non plus — cohérent avec le choix ci-dessus, pas un oubli qui serait
- *   masqué par le filet.
- * SIGNALÉ, PAS TRANCHÉ UNILATÉRALEMENT : si le porteur de projet souhaite
- * malgré tout une trace `Action::MODIFICATION` par saisie de comptage, elle
- * est triviale à ajouter (même patron que
- * `SaisirEntreeStockUseCase::journaliserCreation()`) — non ajoutée ici faute
- * de règle documentée l'exigeant.
+ *   sécurité `AuditableEntityListener` (étage 2, onFlush) ne les couvre
+ *   toujours pas — c'est pourquoi cet audit est explicite (étage 1), comme
+ *   pour `CreerInventaireUseCase`.
  */
 final class SaisirComptageUseCase
 {
     /** RG-REF-11 (UC-M2-05) : chaîne exacte, même constante que partout ailleurs dans le module M6. */
     private const STATUT_EN_COURS = 'EN_COURS';
 
+    /** CLAUDE.md règle 7 : toute écriture Symfony est signée SYMFONY. */
+    private const APPLICATION = 'SYMFONY';
+
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly LigneInventaireRepository $ligneInventaireRepository,
+        private readonly AuditTrail $auditTrail,
     ) {
     }
 
@@ -137,23 +139,39 @@ final class SaisirComptageUseCase
         foreach ($donnees->lignes as $ligneCommande) {
             $ligneInventaire = $this->resoudreLigneDeCetInventaire($inventaire, $ligneCommande->idLigneInventaire);
 
-            if ((int) $ligneCommande->quantiteComptee < 0) {
+            // Une saisie non numérique (ex. "abc") doit être refusée
+            // PROPREMENT ici, AVANT le cast : `(int) "abc" === 0` passerait
+            // sinon à tort la validation RG-INV-05 (zéro est valide) et la
+            // chaîne brute non numérique atteindrait la colonne `bigint`
+            // (finding « fix round 1 »). Même message que la borne
+            // négative : la matrice ne distingue pas les deux cas pour
+            // RG-INV-05, `pourComptageInventaire()` est le seul message
+            // disponible pour une quantité comptée invalide.
+            if (!is_numeric($ligneCommande->quantiteComptee)) {
                 throw QuantiteInvalideException::pourComptageInventaire();
             }
 
-            $lignesAMettreAJour[] = [$ligneInventaire, $ligneCommande];
+            $quantiteComptee = (int) $ligneCommande->quantiteComptee;
+
+            if ($quantiteComptee < 0) {
+                throw QuantiteInvalideException::pourComptageInventaire();
+            }
+
+            $lignesAMettreAJour[] = [$ligneInventaire, $quantiteComptee, $ligneCommande->commentaire];
         }
 
-        foreach ($lignesAMettreAJour as [$ligneInventaire, $ligneCommande]) {
+        foreach ($lignesAMettreAJour as [$ligneInventaire, $quantiteComptee, $commentaire]) {
             /** @var LigneInventaire $ligneInventaire */
-            $ligneInventaire->setQteComptee($ligneCommande->quantiteComptee);
-            $ligneInventaire->setCommentaire($ligneCommande->commentaire);
+            $ligneInventaire->setQteComptee((string) $quantiteComptee);
+            $ligneInventaire->setCommentaire($commentaire);
         }
 
         $this->entityManager->flush();
 
         // CLAUDE.md règle 4 : AUCUN appel à GestionnaireStock — voir le
         // docblock de la classe.
+
+        $this->journaliserComptage($inventaire, $utilisateur, $lignesAMettreAJour);
     }
 
     private function exigerUneTransactionOuverte(): void
@@ -193,5 +211,41 @@ final class SaisirComptageUseCase
         }
 
         return $ligne;
+    }
+
+    /**
+     * Audit `Action::MODIFICATION` — un appel à `execute()` (un lot de
+     * lignes comptées) = UNE entrée d'audit, pas un audit par ligne
+     * individuelle (décision porteur de projet, ronde de correction 1).
+     * Même patron que `CreerInventaireUseCase::journaliserCreation()` :
+     * appelée APRÈS le `flush()` métier, dans la même transaction manuelle
+     * déjà ouverte.
+     *
+     * @param list<array{0: LigneInventaire, 1: int, 2: ?string}> $lignesComptees
+     */
+    private function journaliserComptage(Inventaire $inventaire, string $utilisateur, array $lignesComptees): void
+    {
+        $entree = $this->auditTrail->construire(
+            action: Action::MODIFICATION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'Inventaire',
+            idEntite: $inventaire->getIdInventaire(),
+            numDocument: $inventaire->getNumInventaire(),
+            idMagasin: $inventaire->getMagasin()?->getIdMagasin(),
+            nouvellesValeurs: [
+                'nombreLignesComptees' => \count($lignesComptees),
+                'lignes' => array_map(
+                    static fn (array $ligne): array => [
+                        'idLigneInventaire' => $ligne[0]->getIdLigneInventaire(),
+                        'qteComptee' => $ligne[1],
+                    ],
+                    $lignesComptees,
+                ),
+            ],
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
     }
 }

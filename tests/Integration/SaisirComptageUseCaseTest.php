@@ -118,6 +118,82 @@ final class SaisirComptageUseCaseTest extends KernelTestCase
     }
 
     /**
+     * Fix round 1, Finding 2 — décision porteur de projet : un appel réussi
+     * à `execute()` journalise une entrée `Action::MODIFICATION` (un audit
+     * par lot de lignes comptées, pas par ligne).
+     */
+    public function testUneSaisieReussieProduitUneEntreeDAuditModification(): void
+    {
+        $inventaire = $this->creerInventaireDeuxLignes();
+        $lignes = $this->connection->fetchAllAssociative(
+            'SELECT IDLigneInventaire FROM LigneInventaire WHERE IDInventaire = ? ORDER BY IDLigneInventaire ASC',
+            [$inventaire->getIdInventaire()],
+        );
+
+        $avant = (int) $this->connection->fetchOne(
+            "SELECT COUNT(*) FROM AuditLog WHERE Entite = 'Inventaire' AND IDEntite = ? AND Action = 'MODIFICATION'",
+            [$inventaire->getIdInventaire()],
+        );
+        self::assertSame(0, $avant);
+
+        $donnees = new SaisirComptageCommande(lignes: [
+            new LigneComptageCommande(idLigneInventaire: (string) $lignes[0]['IDLigneInventaire'], quantiteComptee: '12', commentaire: null),
+        ]);
+
+        $this->useCase->execute($inventaire, $donnees, 'testeur.uc-m6-02');
+
+        $apres = $this->connection->fetchAssociative(
+            "SELECT Utilisateur, Application, NumDocument, IDMagasin FROM AuditLog WHERE Entite = 'Inventaire' AND IDEntite = ? AND Action = 'MODIFICATION'",
+            [$inventaire->getIdInventaire()],
+        );
+        self::assertNotFalse($apres, 'Une entrée AuditLog Action::MODIFICATION doit exister après un comptage réussi.');
+        self::assertSame('testeur.uc-m6-02', $apres['Utilisateur']);
+        self::assertSame('SYMFONY', $apres['Application']);
+        self::assertSame($inventaire->getNumInventaire(), $apres['NumDocument']);
+        self::assertSame($inventaire->getMagasin()?->getIdMagasin(), (string) $apres['IDMagasin']);
+    }
+
+    /**
+     * Fix round 1, Finding 1 (RG-INV-05) — une quantité comptée non
+     * numérique (ex. "abc") doit être refusée PROPREMENT par
+     * `QuantiteInvalideException`, AVANT toute écriture — pas d'exception
+     * DBAL brute issue d'un cast silencieux `(int) "abc" === 0` qui aurait
+     * laissé passer la validation à tort.
+     */
+    public function testUneQuantiteNonNumeriqueEstRefuseeProprement(): void
+    {
+        $inventaire = $this->creerInventaireDeuxLignes();
+        $lignes = $this->connection->fetchAllAssociative(
+            'SELECT IDLigneInventaire FROM LigneInventaire WHERE IDInventaire = ? ORDER BY IDLigneInventaire ASC',
+            [$inventaire->getIdInventaire()],
+        );
+
+        $donnees = new SaisirComptageCommande(lignes: [
+            new LigneComptageCommande(idLigneInventaire: (string) $lignes[0]['IDLigneInventaire'], quantiteComptee: 'abc', commentaire: null),
+        ]);
+
+        try {
+            $this->useCase->execute($inventaire, $donnees, 'testeur.uc-m6-02');
+            self::fail('QuantiteInvalideException attendue pour une quantité non numérique.');
+        } catch (QuantiteInvalideException $exception) {
+            self::assertSame('La quantité comptée ne peut pas être négative.', $exception->getMessage());
+        }
+
+        $apres = $this->connection->fetchAssociative(
+            'SELECT QtéComptée FROM LigneInventaire WHERE IDLigneInventaire = ?',
+            [$lignes[0]['IDLigneInventaire']],
+        );
+        self::assertNotFalse($apres);
+        self::assertNull($apres['QtéComptée'], 'Refus propre : rien ne doit avoir été écrit.');
+
+        $auditCount = (int) $this->connection->fetchOne(
+            "SELECT COUNT(*) FROM AuditLog WHERE Entite = 'Inventaire' AND IDEntite = ? AND Action = 'MODIFICATION'",
+            [$inventaire->getIdInventaire()],
+        );
+        self::assertSame(0, $auditCount, 'Aucun audit ne doit être créé sur un refus métier.');
+    }
+
+    /**
      * RG-INV-05 : une quantité négative sur UNE SEULE des lignes soumises
      * refuse l'ENSEMBLE de la saisie (contrôle sur toutes les lignes avant
      * toute écriture, patron RG-APP-07) — la ligne valide n'est pas non plus
