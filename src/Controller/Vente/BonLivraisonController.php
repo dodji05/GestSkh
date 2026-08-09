@@ -243,12 +243,17 @@ final class BonLivraisonController extends AbstractController
      *
      * **Restriction TEMPORAIRE Cas 1 (`ALC`) UNIQUEMENT** (finding Critique
      * C-1, revue finale whole-branch du sous-lot ④, décidée avec le porteur
-     * de projet) : `refuserSiCommandeNonAlc()` est appelée en tout DÉBUT de
-     * méthode, avant même le cloisonnement/la permission/le routage
-     * document-entier-vs-ligne-à-ligne — voir le docblock de cette méthode
-     * privée pour le détail des deux mécanismes concrets qu'elle empêche
-     * (RG-VTE-05 cassée en modification, commande fantôme en annulation) et
-     * pour la justification de cet ordre précis.
+     * de projet) : `refuserSiCommandeNonAlc()` est appelée — voir le
+     * docblock de cette méthode privée pour le détail des deux mécanismes
+     * concrets qu'elle empêche (RG-VTE-05 cassée en modification, commande
+     * fantôme en annulation). **Ordre corrigé en round 2 de la revue
+     * finale** : le cloisonnement (`estVisiblePar()`) passe TOUJOURS en
+     * premier, avant ce refus de type — un utilisateur hors périmètre ne
+     * doit jamais recevoir une réponse qui diffère selon le type de la
+     * commande (403 « type non disponible » vs 404), ce qui révélerait
+     * l'existence et le type d'un document qu'il ne devrait même pas
+     * pouvoir soupçonner. La permission (`denyAccessUnlessGranted`) reste
+     * ensuite, comme avant.
      */
     #[Route('/bons-livraison/{id}/modifier', name: 'bon_livraison_modifier', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function modifier(
@@ -275,15 +280,23 @@ final class BonLivraisonController extends AbstractController
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
-        $this->refuserSiCommandeNonAlc($commande);
-
         /** @var User $utilisateur */
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
+        // Cloisonnement AVANT le refus de type (fix revue finale round 2) :
+        // un utilisateur hors périmètre ne doit jamais recevoir la moindre
+        // information distincte selon le type de la commande (VD/SBC vs
+        // ALC) — un tel utilisateur ne devrait même pas savoir que ce
+        // document existe. `estVisiblePar()` reste donc le tout premier
+        // filtre, toujours un 404 générique ; `refuserSiCommandeNonAlc()`
+        // n'est atteinte qu'après, pour quelqu'un qui peut déjà voir le
+        // document.
         if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
+
+        $this->refuserSiCommandeNonAlc($commande);
 
         $this->denyAccessUnlessGranted(Permission::MODIFIER_BL, $bonLivraison);
 
@@ -443,8 +456,9 @@ final class BonLivraisonController extends AbstractController
      * **Restriction TEMPORAIRE Cas 1 (`ALC`) UNIQUEMENT** (finding Critique
      * C-1, revue finale whole-branch du sous-lot ④, décidée avec le porteur
      * de projet) : même `refuserSiCommandeNonAlc()` que `modifier()`, appelée
-     * au même point (avant cloisonnement/permission/routage) — voir son
-     * docblock. Sur `annuler()` en particulier, une annulation VD/SBC
+     * au même point — APRÈS le cloisonnement (`estVisiblePar()`), voir son
+     * docblock pour la raison de cet ordre (round 2 de la revue finale).
+     * Sur `annuler()` en particulier, une annulation VD/SBC
      * laisserait une COMMANDE FANTÔME : le BC auto-généré resterait en base
      * bloqué en régularisation à vie (`SBC`) ou soldé sans aucune livraison
      * réelle (`VD`), sans qu'aucun mécanisme existant ne le nettoie.
@@ -472,15 +486,17 @@ final class BonLivraisonController extends AbstractController
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
-        $this->refuserSiCommandeNonAlc($commande);
-
         /** @var User $utilisateur */
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
+        // Cloisonnement AVANT le refus de type — même correctif et même
+        // raison que `modifier()` (voir son commentaire).
         if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
+
+        $this->refuserSiCommandeNonAlc($commande);
 
         $this->denyAccessUnlessGranted(Permission::ANNULER_BL, $bonLivraison);
 
