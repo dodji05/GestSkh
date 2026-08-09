@@ -37,4 +37,21 @@ final class QuantiteInvalideException extends \DomainException
     {
         return new self('La quantité commandée doit être supérieure à zéro.');
     }
+
+    /**
+     * RG-INV-05 (M6, UC-M6-02) : « La quantité comptée est un entier ≥ 0 » —
+     * le ZÉRO est une valeur VALIDE (un produit compté à zéro est un compte
+     * légitime, distinct d'une ligne non comptée dont `QtéComptée` reste
+     * `NULL`, RG-INV-08). Message dédié, DIFFÉRENT de
+     * `doitEtreStrictementPositive()`/`pourEntreeStock()`/`pourCommande()` :
+     * ces trois-là interdisent le zéro (« supérieure à zéro »), celui-ci
+     * l'autorise explicitement (« ne peut pas être négative ») — les
+     * réutiliser aurait rejeté à tort une saisie de comptage à zéro. Texte
+     * vérifié mot pour mot contre docs/Lot2/07_Matrice_Regles_Metier.md,
+     * RG-INV-05 (CLAUDE.md règle 8).
+     */
+    public static function pourComptageInventaire(): self
+    {
+        return new self('La quantité comptée ne peut pas être négative.');
+    }
 }
