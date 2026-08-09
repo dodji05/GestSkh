@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration;
 
+use App\Application\Command\CreerCommandeCommande;
 use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneBonLivraisonCommande;
+use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\LigneEntreeStockCommande;
 use App\Application\Command\LigneVenteDirecteCommande;
 use App\Application\Command\SaisirEntreeStockCommande;
+use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\Command\ValiderVenteDirecteCommande;
+use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
+use App\Application\UseCase\ValiderBonLivraisonUseCase;
 use App\Application\UseCase\ValiderVenteDirecteUseCase;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
@@ -62,6 +68,10 @@ final class RechercheVenteControllerTest extends WebTestCase
 
     private ValiderVenteDirecteUseCase $validerVenteDirecteUseCase;
 
+    private CreerCommandeUseCase $creerCommandeUseCase;
+
+    private ValiderBonLivraisonUseCase $validerBonLivraisonUseCase;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -81,6 +91,8 @@ final class RechercheVenteControllerTest extends WebTestCase
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
         $this->validerVenteDirecteUseCase = self::getContainer()->get(ValiderVenteDirecteUseCase::class);
+        $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
+        $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -314,6 +326,99 @@ final class RechercheVenteControllerTest extends WebTestCase
         self::assertStringContainsString((string) $auditCommandeSql[0]['Utilisateur'], $texteDetail, 'L\'utilisateur ayant saisi doit correspondre à la vérité terrain SQL.');
     }
 
+    /**
+     * Trou de couverture identifié en revue de la Tâche 4 : le contrôleur
+     * documente explicitement (`RechercheVenteController::detail()`,
+     * lignes 131-134/176-189/200) qu'une commande Cas 1 (`ALC`) peut avoir
+     * PLUSIEURS `BonLivraison` liés, gérés par une boucle
+     * `foreach ($bonsLivraison as $bonLivraison)` ET par une fusion
+     * chronologique multi-source de la piste d'audit (`usort` regroupant les
+     * audits de la Commande ET de TOUS les BL liés) — aucun test HTTP de ce
+     * sous-lot n'exerçait ce cas (seul le mono-BL, VD, l'était).
+     *
+     * Patron : une `Commande` Cas 1 (`ALC`) est créée via
+     * `CreerCommandeUseCase` avec une quantité commandée suffisante pour
+     * deux livraisons partielles successives, chacune validée via
+     * `ValiderBonLivraisonUseCase` sur la MÊME commande — même patron de
+     * fixtures que `CommandeRepositoryRechercheTest::creerCommandeJetable()`/
+     * `validerBLJetable()`. Le détail HTTP est ensuite comparé à la vérité
+     * terrain SQL : deux `BonLivraison` liés, les DEUX numéros de BL
+     * distincts affichés dans le HTML, et la piste d'audit affichée
+     * contenant bien des entrées provenant des DEUX BL (pas seulement du
+     * premier) — même patron de comparaison HTML-vs-SQL que le test nominal
+     * ci-dessus.
+     */
+    public function testLeDetailAffichePlusieursBonsDeLivraisonEtLeurPisteDauditFusionnee(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('recherche-multi-bl', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+
+        // Commande Cas 1 (ALC) : quantité commandée = 10, suffisante pour
+        // deux livraisons partielles successives (4 puis 6).
+        $commande = $this->creerCommandeAlcJetable($client, $produit, 10);
+
+        $numeroBonLivraison1 = 'BL-T4-RCH-MULTI-1-'.substr(uniqid(), -8).'-'.$this->compteur++;
+        $numeroBonLivraison2 = 'BL-T4-RCH-MULTI-2-'.substr(uniqid(), -8).'-'.$this->compteur++;
+        $bonLivraison1 = $this->validerBLJetable($commande, $numeroBonLivraison1, [$produit->getIdProduit() => 4]);
+        $bonLivraison2 = $this->validerBLJetable($commande, $numeroBonLivraison2, [$produit->getIdProduit() => 6]);
+
+        // --- Vérité terrain SQL : deux BonLivraison liés à la commande. ---
+        $bonsLivraisonSql = $this->connection->fetchAllAssociative(
+            'SELECT * FROM BonLivraison WHERE IDCommande = ? ORDER BY IDBonLivraison ASC',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(2, $bonsLivraisonSql, 'Précondition : deux BonLivraison doivent être liés à la commande Cas 1.');
+
+        $auditCommandeSql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'Commande' AND IDEntite = ?",
+            [(string) $commande->getIdCommande()],
+        );
+        $auditBL1Sql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'BonLivraison' AND IDEntite = ?",
+            [(string) $bonLivraison1->getIdBonLivraison()],
+        );
+        $auditBL2Sql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'BonLivraison' AND IDEntite = ?",
+            [(string) $bonLivraison2->getIdBonLivraison()],
+        );
+        self::assertCount(1, $auditCommandeSql, 'Précondition : un audit CREATION attendu sur la Commande.');
+        self::assertCount(1, $auditBL1Sql, 'Précondition : un audit CREATION attendu sur le premier BL.');
+        self::assertCount(1, $auditBL2Sql, 'Précondition : un audit CREATION attendu sur le second BL.');
+
+        // --- Détail HTTP, comparé à la vérité terrain SQL. ---
+        $crawlerDetail = $this->client->request('GET', '/ventes/recherche/'.$commande->getIdCommande());
+        self::assertResponseIsSuccessful();
+        $texteDetail = $crawlerDetail->text();
+
+        // Les DEUX numéros de BL distincts doivent apparaître (boucle
+        // `{% for blAvecDetails in blsAvecDetails %}`, pas seulement le
+        // premier tour).
+        self::assertStringContainsString($numeroBonLivraison1, $texteDetail, 'Le numéro du PREMIER BL lié doit être affiché.');
+        self::assertStringContainsString($numeroBonLivraison2, $texteDetail, 'Le numéro du SECOND BL lié doit être affiché.');
+
+        // La piste d'audit fusionnée doit contenir une entrée CREATION pour
+        // la Commande ET pour CHACUN des deux BL (3 au total) — preuve de la
+        // fusion chronologique multi-source (`usort` sur les audits de la
+        // Commande + de TOUS les BL liés), pas d'un simple `foreach` qui
+        // n'afficherait que le dernier BL traité.
+        self::assertSame(3, substr_count($texteDetail, 'CREATION'), 'La piste d\'audit fusionnée doit contenir 3 entrées CREATION : Commande + PREMIER BL + SECOND BL.');
+
+        // Les horodatages exacts des deux audits BL, distincts en base,
+        // doivent chacun être retrouvés dans le rendu — preuve que les DEUX
+        // sous-listes (pas seulement celle du premier BL) ont bien été
+        // concaténées puis triées avant affichage.
+        $dateAuditBL1 = (new \DateTimeImmutable((string) $auditBL1Sql[0]['DateAction']))->format('d/m/Y H:i:s');
+        $dateAuditBL2 = (new \DateTimeImmutable((string) $auditBL2Sql[0]['DateAction']))->format('d/m/Y H:i:s');
+        self::assertStringContainsString($dateAuditBL1, $texteDetail, 'L\'horodatage de l\'audit du PREMIER BL doit apparaître dans la piste fusionnée.');
+        self::assertStringContainsString($dateAuditBL2, $texteDetail, 'L\'horodatage de l\'audit du SECOND BL doit apparaître dans la piste fusionnée.');
+    }
+
     private function creerClientJetable(): Client
     {
         $client = new Client();
@@ -368,6 +473,51 @@ final class RechercheVenteControllerTest extends WebTestCase
         );
 
         return $this->validerVenteDirecteUseCase->execute($donnees, 'testeur.uc-m4-08-t4');
+    }
+
+    /**
+     * Commande Cas 1 (`ALC`) réelle, via `CreerCommandeUseCase::execute()` —
+     * même patron que `CommandeRepositoryRechercheTest::creerCommandeJetable()`.
+     * Contrairement à `creerVenteDirecteJetable()` (Cas 3, VD, un seul BL
+     * toujours totalement livré dès la création), une commande `ALC` accepte
+     * des livraisons multiples ultérieures via `validerBLJetable()`.
+     */
+    private function creerCommandeAlcJetable(Client $client, Produit $produit, int $quantite): Commande
+    {
+        $donnees = new CreerCommandeCommande(
+            idClient: $client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-01-15'),
+            numeroBonCommande: 'BC-T4-RCH-'.substr(uniqid(), -8).'-'.$this->compteur++,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->creerCommandeUseCase->execute($donnees, 'testeur.uc-m4-08-t4')->commande;
+    }
+
+    /**
+     * Livraison partielle d'une commande Cas 1 (`ALC`) déjà créée, via
+     * `ValiderBonLivraisonUseCase::execute()` — même patron que
+     * `CommandeRepositoryRechercheTest::validerBLJetable()`. Appelable
+     * plusieurs fois sur la MÊME commande pour reproduire le cas multi-BL.
+     *
+     * @param array<string, int> $quantitesParIdProduit
+     */
+    private function validerBLJetable(Commande $commande, string $numBonLivraison, array $quantitesParIdProduit): \App\Domain\Entity\BonLivraison
+    {
+        $lignes = [];
+        foreach ($quantitesParIdProduit as $idProduit => $quantite) {
+            $lignes[] = new LigneBonLivraisonCommande(idProduit: (string) $idProduit, quantite: (string) $quantite);
+        }
+
+        $donnees = new ValiderBonLivraisonCommande(
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $numBonLivraison,
+            lignes: $lignes,
+        );
+
+        return $this->validerBonLivraisonUseCase->execute($commande, $donnees, 'testeur.uc-m4-08-t4')->bonLivraison;
     }
 
     /**
