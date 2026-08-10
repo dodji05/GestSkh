@@ -1,31 +1,31 @@
 <nav>
-    <ul>
-        <li><a href="{{ path('produit_liste') }}"><span class="nav-label">Produits</span></a></li>
+    <ul class="nav flex-column">
+        <li class="nav-item"><a class="nav-link" href="{{ path('produit_liste') }}"><span class="nav-label">Produits</span></a></li>
 
         {% if is_granted('GERER_TIERS') %}
-            <li><a href="{{ path('tiers_liste') }}"><span class="nav-label">Tiers</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ path('tiers_liste') }}"><span class="nav-label">Tiers</span></a></li>
         {% endif %}
 
         {% if is_granted('GERER_MAGASINS') %}
-            <li><a href="{{ path('magasins_liste') }}"><span class="nav-label">Magasins</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ path('magasins_liste') }}"><span class="nav-label">Magasins</span></a></li>
         {% endif %}
 
         {% if is_granted('CONSULTER_HISTORIQUE_APPROVISIONNEMENTS') %}
-            <li><a href="{{ path('entree_stock_historique') }}"><span class="nav-label">Approvisionnements</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ path('entree_stock_historique') }}"><span class="nav-label">Approvisionnements</span></a></li>
         {% endif %}
 
         {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-            <li><a href="{{ path('vente_recherche_liste') }}"><span class="nav-label">Ventes</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ path('vente_recherche_liste') }}"><span class="nav-label">Ventes</span></a></li>
         {% endif %}
 
         {% if is_granted('CREER_SAISIR_INVENTAIRE') %}
-            <li><a href="{{ path('inventaire_liste') }}"><span class="nav-label">Inventaires</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ path('inventaire_liste') }}"><span class="nav-label">Inventaires</span></a></li>
         {% endif %}
 
-        <li><a href="{{ path('edition_etat_stock') }}"><span class="nav-label">Éditions</span></a></li>
+        <li class="nav-item"><a class="nav-link" href="{{ path('edition_etat_stock') }}"><span class="nav-label">Éditions</span></a></li>
 
         {% if app.user %}
-            <li><a href="{{ path('app_logout') }}"><span class="nav-label">Déconnexion</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ path('app_logout') }}"><span class="nav-label">Déconnexion</span></a></li>
         {% endif %}
     </ul>
 </nav>

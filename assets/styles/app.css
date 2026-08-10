@@ -10,6 +10,15 @@
     min-height: 100vh;
 }
 
+/* Fond + espacement de la nav, communs aux 3 dispositions, pour qu'elle ne
+   chevauche jamais le contenu principal (la liste Bootstrap .nav est en
+   elle-même sans padding/fond : c'est ce bloc qui les fournit). */
+#app-shell nav {
+    background-color: #f8f9fa;
+    padding: 0.75rem;
+    box-sizing: border-box;
+}
+
 /* --- Disposition latérale (par défaut) --- */
 
 #app-shell.shell--laterale {
@@ -20,6 +29,7 @@
     flex: 0 0 240px;
     width: 240px;
     overflow: hidden;
+    border-right: 1px solid #dee2e6;
     transition: width 0.2s ease, flex-basis 0.2s ease;
 }
 
@@ -55,10 +65,65 @@
 #app-shell.shell--haute > nav {
     flex: 0 0 auto;
     width: 100%;
+    border-bottom: 1px solid #dee2e6;
     transition: width 0.2s ease;
+}
+
+/* Le twig applique "nav flex-column" par défaut (pensé pour la sidebar
+   latérale) ; en disposition haute on annule cette colonne pour retrouver
+   le comportement en ligne natif de .nav Bootstrap (sans quoi la liste
+   resterait verticale et reproduirait le chevauchement corrigé ici). */
+#app-shell.shell--haute > nav .nav {
+    flex-direction: row;
+    flex-wrap: wrap;
 }
 
 #app-shell.shell--haute > :not(nav) {
     flex: 1 1 auto;
     width: 100%;
+}
+
+/* --- Barre d'outils (bascule disposition / réduction) ---
+ * Le markup de .shell-toolbar / .shell-toolbar__btn vit dans
+ * templates/base.html.twig, hors périmètre autorisé de cette correction
+ * (seuls _navigation.html.twig et app.css peuvent être modifiés ici).
+ * On reproduit donc ici, en CSS pur, l'apparence Bootstrap 5.3
+ * "btn btn-sm btn-outline-secondary" (valeurs reprises telles quelles de
+ * bootstrap.min.css : couleur --bs-secondary #6c757d, densité .btn-sm)
+ * plutôt que d'inventer une palette custom, en attendant qu'une prochaine
+ * ronde applique directement les classes Bootstrap dans le twig. */
+.shell-toolbar {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    background-color: #f8f9fa;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.shell-toolbar__btn {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.5;
+    color: #6c757d;
+    text-align: center;
+    vertical-align: middle;
+    cursor: pointer;
+    background-color: transparent;
+    border: 1px solid #6c757d;
+    border-radius: 0.25rem;
+    transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out,
+        border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.shell-toolbar__btn:hover {
+    color: #fff;
+    background-color: #6c757d;
+    border-color: #6c757d;
+}
+
+.shell-toolbar__btn:focus-visible {
+    box-shadow: 0 0 0 0.25rem rgba(108, 117, 125, 0.5);
+    outline: 0;
 }
