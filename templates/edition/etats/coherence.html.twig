@@ -1,0 +1,47 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rapport de cohérence du stock{% endblock %}
+
+{% block body %}
+    <h1>Rapport de cohérence du stock</h1>
+
+    {# Même cadrage que ControleCoherenceStockCommand::execute() : le périmètre
+       réel du contrôle est annoncé avant son résultat — la chaîne d'un produit
+       démarre à son premier mouvement, les produits sans aucun mouvement sont
+       hors périmètre du contrôle. #}
+    <p class="text-muted">
+        {{ bilan.examines }} produit(s) examiné(s) — {{ bilan.sansMouvement }} produit(s) sans aucun mouvement, hors périmètre du contrôle.
+    </p>
+
+    {% if anomalies is empty %}
+        <div class="alert alert-success">Aucun écart détecté.</div>
+    {% else %}
+        <div class="alert alert-danger">
+            {{ anomalies|length }} anomalie(s) détectée(s) — aucune correction automatique appliquée.
+        </div>
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Type</th>
+                    <th>Produit</th>
+                    <th>Détail</th>
+                </tr>
+            </thead>
+            <tbody>
+                {# Produits potentiellement DÉTACHÉS (purges intermédiaires de
+                   ControleurCoherenceStock::verifier()) : uniquement des champs
+                   simples déjà hydratés (idProduit, reference) — jamais une
+                   relation paresseuse (ex. magasin), qui lèverait une erreur
+                   Doctrine sur une entité détachée. #}
+                {% for anomalie in anomalies %}
+                    <tr>
+                        <td>{{ anomalie.type }}</td>
+                        <td>{{ anomalie.produit.idProduit }} ({{ anomalie.produit.reference }})</td>
+                        <td>{{ anomalie.detail }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+{% endblock %}

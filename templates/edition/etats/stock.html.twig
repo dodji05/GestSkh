@@ -1,0 +1,46 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}État de stock{% endblock %}
+
+{% block body %}
+    <h1>État de stock</h1>
+
+    <form method="get">
+        <label for="selectMagasinFiltre">Magasin</label>
+        <select name="id_magasin" id="selectMagasinFiltre" class="form-control">
+            <option value="">— Tous —</option>
+            {% for magasin in magasins %}
+                <option value="{{ magasin.idMagasin }}" {{ idMagasinFiltre == magasin.idMagasin ? 'selected' : '' }}>{{ magasin.nomMagasin }}</option>
+            {% endfor %}
+        </select>
+
+        <button class="btn btn-primary" type="submit">Filtrer</button>
+        <a class="btn btn-link" href="{{ path('edition_etat_stock') }}">Réinitialiser</a>
+    </form>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Magasin</th>
+                <th>Quantité en stock</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for stock in lignesStock %}
+                {% set produit = stock.produit %}
+                <tr>
+                    <td>{{ produit ? produit.reference : '—' }}</td>
+                    <td>{{ produit ? produit.libelle : '—' }}</td>
+                    <td>{{ produit and produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
+                    <td>{{ stock.quantiteEnStock }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="4">Aucun stock à afficher{{ idMagasinFiltre ? ' pour ce magasin' : '' }}.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
