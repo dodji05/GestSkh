@@ -1,0 +1,20 @@
+{#
+    Tâche 4 (plan UI, coquille de navigation) — écran d'accueil post-connexion.
+
+    DÉCISION — pas de réinclusion de `_navigation.html.twig` ici : `base.html.twig`
+    (Tâche 1) l'inclut déjà automatiquement pour tout utilisateur authentifié
+    (`{% if app.user %}{% include '_navigation.html.twig' %}{% endif %}`), donc
+    les 7 liens/permissions sont déjà visibles sur cette page sans rien ajouter.
+    Contenu volontairement minimal (CLAUDE.md règle 3 : aucune logique métier,
+    aucun chiffre, aucune liste de documents récents) : un simple message de
+    bienvenue.
+#}
+{% extends 'base.html.twig' %}
+
+{% block title %}Accueil{% endblock %}
+
+{% block body %}
+    <h1>Bienvenue{% if app.user %}, {{ app.user.userIdentifier }}{% endif %}</h1>
+
+    <p>Utilisez le menu ci-dessus pour accéder aux différentes fonctions de l'application.</p>
+{% endblock %}
