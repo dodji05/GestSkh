@@ -1,0 +1,71 @@
+{# Mise en page provisoire, en l'absence des modèles d'édition WinDev réels (question ouverte non résolue, CLAUDE.md, dette signalée) — à ajuster si les modèles sont fournis. #}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Inventaire {{ inventaire.numInventaire }}</title>
+    <style>
+        body { font-family: sans-serif; font-size: 12px; color: #222; }
+        h1 { font-size: 18px; margin-bottom: 4px; }
+        .en-tete { margin-bottom: 16px; }
+        .en-tete table { width: 100%; border-collapse: collapse; }
+        .en-tete td { padding: 2px 0; }
+        table.lignes { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        table.lignes th, table.lignes td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+        table.lignes th { background: #eee; }
+        .pied { margin-top: 24px; font-size: 11px; color: #555; }
+    </style>
+</head>
+<body>
+    <h1>Inventaire</h1>
+
+    <div class="en-tete">
+        <table>
+            <tr>
+                <td><strong>Magasin :</strong> {{ inventaire.magasin ? inventaire.magasin.nomMagasin : '—' }}</td>
+                <td><strong>N° d'inventaire :</strong> {{ inventaire.numInventaire }}</td>
+            </tr>
+            <tr>
+                <td><strong>Statut :</strong> {{ inventaire.statut }}</td>
+                <td><strong>Date :</strong> {{ inventaire.dateInventaire ? inventaire.dateInventaire|date('d/m/Y') : '—' }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <table class="lignes">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Qté théorique</th>
+                <th>Qté comptée</th>
+                <th>Écart</th>
+                <th>Commentaire</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignes %}
+                <tr>
+                    <td>{{ ligne.reference }}</td>
+                    <td>{{ ligne.libelle }}</td>
+                    <td>{{ ligne.qteTheorique }}</td>
+                    <td>{{ ligne.qteComptee ?? '—' }}</td>
+                    <td>{{ ligne.ecart ?? '—' }}</td>
+                    <td>{{ ligne.commentaire }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">Aucune ligne dans cet inventaire.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="pied">
+        Saisi par : {{ inventaire.saisiPar ?: '—' }} — le {{ inventaire.saisiLe ? inventaire.saisiLe|date('d/m/Y H:i') : '—' }}<br>
+        {% if inventaire.validePar %}
+            Validé par : {{ inventaire.validePar }} — le {{ inventaire.valideLe ? inventaire.valideLe|date('d/m/Y H:i') : '—' }}
+        {% endif %}
+    </div>
+</body>
+</html>

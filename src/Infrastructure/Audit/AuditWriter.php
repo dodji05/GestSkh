@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Audit;
+
+use App\Domain\Entity\AuditLog;
+use Doctrine\ORM\EntityManagerInterface;
+
+/**
+ * Écriture ponctuelle d'une entrée d'audit DÉJÀ CONSTRUITE
+ * (`AuditTrail::construire()`), hors de toute transaction métier — même
+ * patron que `SecurityAuditSubscriber` (étage 1 de l'audit,
+ * persist()+flush() directs, PAS `wrapInTransaction()` réservé aux
+ * opérations métier CLAUDE.md règle 5).
+ *
+ * Introduit pour `ImpressionController` (UC-M8-01) : `tests/Architecture/ArchitectureRulesTest.php`
+ * (AR-01/AR-02, déjà présents dans la suite avant cette tâche) interdisent
+ * strictement à TOUT contrôleur d'injecter `EntityManagerInterface` ou
+ * d'appeler `->flush(`, y compris pour une écriture d'audit triviale sans
+ * transaction métier — le brief de la Tâche 2 suggérait un `persist()`/
+ * `flush()` directement dans le contrôleur, ce que ces règles interdisent.
+ * Ce petit service, hors `src/Controller`, respecte les deux à la fois : le
+ * contrôleur ne voit plus que ce type, jamais `EntityManagerInterface`.
+ */
+final class AuditWriter
+{
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+    ) {
+    }
+
+    public function enregistrer(AuditLog $entree): void
+    {
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+}
