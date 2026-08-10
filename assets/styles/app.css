@@ -1,3 +1,64 @@
-body {
-    background-color: skyblue;
+/*
+ * Mécanique de disposition de la coquille applicative (#app-shell).
+ * Bootstrap fournit couleurs/espacement/composants ; ce fichier ne gère que
+ * ce que Bootstrap ne fournit pas nativement : le squelette de layout
+ * nav + zone principale et ses deux dispositions (latérale / haute).
+ */
+
+#app-shell {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* --- Disposition latérale (par défaut) --- */
+
+#app-shell.shell--laterale {
+    flex-direction: row;
+}
+
+#app-shell.shell--laterale > nav {
+    flex: 0 0 240px;
+    width: 240px;
+    overflow: hidden;
+    transition: width 0.2s ease, flex-basis 0.2s ease;
+}
+
+#app-shell.shell--laterale > :not(nav) {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Nav réduite à une largeur d'icônes */
+#app-shell.shell--laterale.shell--reduite > nav {
+    flex: 0 0 60px;
+    width: 60px;
+}
+
+#app-shell.shell--laterale.shell--reduite > nav .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* --- Disposition haute --- */
+
+#app-shell.shell--haute {
+    flex-direction: column;
+}
+
+#app-shell.shell--haute > nav {
+    flex: 0 0 auto;
+    width: 100%;
+    transition: width 0.2s ease;
+}
+
+#app-shell.shell--haute > :not(nav) {
+    flex: 1 1 auto;
+    width: 100%;
 }

@@ -19,6 +19,16 @@
         {% endif %}
     </head>
     <body>
-        {% block body %}{% endblock %}
+        {% set disposition = app.session ? app.session.get('ui.disposition', 'laterale') : 'laterale' %}
+        {% set reduite = app.session ? app.session.get('ui.reduite', false) : false %}
+        <div id="app-shell"
+             class="shell--{{ disposition }}{{ reduite and disposition == 'laterale' ? ' shell--reduite' : '' }}"
+             data-controller="layout"
+             data-layout-target="shell">
+            {% if app.user %}
+                {% include '_navigation.html.twig' %}
+            {% endif %}
+            {% block body %}{% endblock %}
+        </div>
     </body>
 </html>
