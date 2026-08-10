@@ -200,18 +200,27 @@ final class ValiderInventaireUseCase
                 );
             }
 
-            $lignesTraitees[] = [$ligne, $produit, $ecart];
+            $lignesTraitees[] = [$ligne, $produit, $ecart, $quantiteEnStockActuelle];
         }
 
         // BOUCLE 2 — toutes les lignes ont passé RG-INV-07 : écrit
         // maintenant. `Écart` est mis à jour sur CHAQUE ligne comptée, y
-        // compris celles à écart nul (trace), avant le flush.
+        // compris celles à écart nul (trace), avant le flush. `QtéThéorique`
+        // est réécrite avec la valeur relue sous verrou en BOUCLE 1 (T-1,
+        // décision du porteur de projet) : docs/Lot1/02_Dictionnaire_Donnees.md
+        // (« Écart = QtéComptée − QtéThéorique, calculé À LA VALIDATION ») et
+        // docs/Lot1/03_Etats_Documents.md T32 (« la QtéThéorique est
+        // recalculée au moment de la validation ») — sans cette réécriture,
+        // QtéThéorique reste figée à sa valeur de création (Tâche 2) et
+        // devient incohérente avec l'écart réellement calculé et appliqué.
         $demandes = [];
-        foreach ($lignesTraitees as [$ligne, $produit, $ecart]) {
+        foreach ($lignesTraitees as [$ligne, $produit, $ecart, $quantiteEnStockActuelle]) {
             /** @var LigneInventaire $ligne */
             /** @var Produit $produit */
             /** @var int $ecart */
+            /** @var int $quantiteEnStockActuelle */
             $ligne->setEcart((string) $ecart);
+            $ligne->setQteTheorique((string) $quantiteEnStockActuelle);
 
             if (0 === $ecart) {
                 continue;
@@ -237,6 +246,12 @@ final class ValiderInventaireUseCase
 
         // RG-INV-09 : UN SEUL appel groupé, avec TOUTES les demandes du lot
         // (CLAUDE.md règle 4) — verrouillage/tri par produit géré en interne.
+        // `StockInsuffisantException` (levée en théorie par `GestionnaireStock`/
+        // `StockRepository` sous-jacents) est INATTEIGNABLE ici par
+        // construction : un écart négatif implique toujours
+        // `stockApres = quantiteComptée ≥ 0`, jamais de passage sous zéro —
+        // c'est pourquoi elle n'est pas interceptée spécifiquement ci-dessus
+        // (`execute()` la laisse remonter via le `catch (\Throwable)` générique).
         $this->gestionnaireStock->enregistrerMouvements($demandes);
 
         $maintenant = new \DateTimeImmutable();
@@ -282,7 +297,7 @@ final class ValiderInventaireUseCase
     /**
      * Audit `Action::VALIDATION` — en-tête de l'inventaire.
      *
-     * @param list<array{0: LigneInventaire, 1: Produit, 2: int}> $lignesTraitees
+     * @param list<array{0: LigneInventaire, 1: Produit, 2: int, 3: int}> $lignesTraitees
      */
     private function journaliserValidation(Inventaire $inventaire, string $utilisateur, array $lignesTraitees): void
     {
@@ -311,7 +326,7 @@ final class ValiderInventaireUseCase
      * DISTINCT de l'audit `VALIDATION` ci-dessus (brief Tâche 3, deux entrées
      * demandées).
      *
-     * @param list<array{0: LigneInventaire, 1: Produit, 2: int}> $lignesTraitees
+     * @param list<array{0: LigneInventaire, 1: Produit, 2: int, 3: int}> $lignesTraitees
      */
     private function journaliserValidationInventaire(Inventaire $inventaire, string $utilisateur, array $lignesTraitees): void
     {

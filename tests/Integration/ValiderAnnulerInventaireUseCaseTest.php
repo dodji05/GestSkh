@@ -513,6 +513,15 @@ final class ValiderAnnulerInventaireUseCaseTest extends KernelTestCase
         );
         self::assertSame('2', (string) $ecart, 'Écart attendu : 15 - 13 = 2 (stock ACTUEL), pas 15 - 10 = 5 (QtéThéorique figée).');
 
+        // T-1 : QtéThéorique est réécrite à la validation avec la valeur
+        // relue sous verrou (13), plus la valeur figée à la création (10) —
+        // docs/Lot1/02_Dictionnaire_Donnees.md et 03_Etats_Documents.md T32.
+        $qteTheoriqueApresValidation = $this->connection->fetchOne(
+            'SELECT QtéThéorique FROM LigneInventaire WHERE IDInventaire = ? AND IDProduit = ?',
+            [$inventaire->getIdInventaire(), $produit->getIdProduit()],
+        );
+        self::assertSame('13', (string) $qteTheoriqueApresValidation, 'QtéThéorique doit être réécrite à la validation avec la quantité en stock relue sous verrou (13), pas rester figée à 10.');
+
         $stockApresValidation = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('15', (string) $stockApresValidation, 'Le stock final doit correspondre au comptage : 13 + 2 = 15.');
 

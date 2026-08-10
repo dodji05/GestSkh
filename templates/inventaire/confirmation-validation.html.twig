@@ -33,6 +33,14 @@
         Date : {{ inventaire.dateInventaire ? inventaire.dateInventaire|date('d/m/Y') : '—' }}
     </p>
 
+    <p class="text-muted">
+        La colonne « Écart prévisionnel » est calculée ici à partir de la <code>Qté théorique</code> affichée
+        (celle figée à la création de l'inventaire) — elle est fournie à titre indicatif seulement. L'écart
+        réellement appliqué est recalculé à la validation contre le stock <strong>actuel</strong>, relu sous
+        verrou à ce moment-là (RG-INV-06) : si des mouvements de stock sont survenus depuis la création de cet
+        inventaire, l'écart définitif peut différer de la valeur affichée ci-dessous.
+    </p>
+
     <table class="table">
         <thead>
             <tr>
@@ -40,6 +48,7 @@
                 <th>Libellé</th>
                 <th>Qté théorique</th>
                 <th>Qté comptée</th>
+                <th>Écart prévisionnel</th>
                 <th>Commentaire</th>
             </tr>
         </thead>
@@ -50,11 +59,18 @@
                     <td>{{ ligne.libelle }}</td>
                     <td>{{ ligne.qteTheorique }}</td>
                     <td>{{ ligne.qteComptee ?? '— (non comptée)' }}</td>
+                    <td>
+                        {% if ligne.qteComptee is not null %}
+                            {{ (ligne.qteComptee|number_format(0, '.', '') - ligne.qteTheorique|number_format(0, '.', '')) > 0 ? '+' : '' }}{{ ligne.qteComptee|number_format(0, '.', '') - ligne.qteTheorique|number_format(0, '.', '') }}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
                     <td>{{ ligne.commentaire }}</td>
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="5">Aucune ligne dans cet inventaire.</td>
+                    <td colspan="6">Aucune ligne dans cet inventaire.</td>
                 </tr>
             {% endfor %}
         </tbody>

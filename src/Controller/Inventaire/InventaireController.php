@@ -71,8 +71,6 @@ use Symfony\Component\Routing\Attribute\Route;
  */
 final class InventaireController extends AbstractController
 {
-    private const STATUT_EN_COURS = 'EN_COURS';
-
     /**
      * Nombre de lignes vierges affichées par défaut en mode « sélection de
      * produits précis » du formulaire de création — même patron/justification
@@ -236,11 +234,11 @@ final class InventaireController extends AbstractController
             } catch (InventaireNonEnCoursException|QuantiteInvalideException $exception) {
                 $erreurs = [$exception->getMessage()];
 
-                // RG-APP-07-like : rien n'a été écrit, l'entité en mémoire
-                // reste cohérente avec la base (patron
-                // EntreeStockController::modifier()) — pas de rechargement
-                // nécessaire ici, aucune écriture partielle n'a pu se
-                // produire (transaction manuelle du use case, tout ou rien).
+                // Rien n'a été écrit, l'entité en mémoire reste cohérente
+                // avec la base (patron EntreeStockController::modifier()) —
+                // pas de rechargement nécessaire ici, aucune écriture
+                // partielle n'a pu se produire (transaction manuelle du use
+                // case, tout ou rien).
             }
         }
 
@@ -267,7 +265,9 @@ final class InventaireController extends AbstractController
         ValiderInventaireUseCase $useCase,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
-        $this->denyAccessUnlessGranted(Permission::VALIDER_INVENTAIRE);
+        // RG-INV-12 : message EXACT (CLAUDE.md règle 8), copié depuis
+        // docs/Lot2/07_Matrice_Regles_Metier.md — ne pas paraphraser.
+        $this->denyAccessUnlessGranted(Permission::VALIDER_INVENTAIRE, null, "Vous n'êtes pas autorisé à valider un inventaire.");
 
         $inventaire = $inventaireRepository->find($id);
 

@@ -161,6 +161,13 @@ final class InventaireControllerTest extends WebTestCase
 
         $this->client->request('GET', '/inventaires/'.$inventaire->getIdInventaire().'/valider');
         self::assertResponseStatusCodeSame(403, 'VALIDER_INVENTAIRE est refusée à un secrétaire.');
+        // RG-INV-12 : message EXACT (CLAUDE.md règle 8), pas seulement le
+        // code de statut.
+        self::assertStringContainsString(
+            "Vous n'êtes pas autorisé à valider un inventaire.",
+            (string) $this->client->getResponse()->getContent(),
+            'RG-INV-12 exige le message exact de la matrice des règles métier.',
+        );
 
         $this->client->request('GET', '/inventaires/'.$inventaire->getIdInventaire().'/annuler');
         self::assertResponseStatusCodeSame(403, 'ANNULER_INVENTAIRE est refusée à un secrétaire.');

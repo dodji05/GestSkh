@@ -68,4 +68,3 @@ when@test:
         App\Command\TestSupportEnregistrerMouvementCommand:
             autowire: true
             autoconfigure: true
-
