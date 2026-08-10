@@ -311,6 +311,326 @@ final class ValiderAnnulerInventaireUseCaseTest extends KernelTestCase
         }
     }
 
+    /**
+     * Écart NÉGATIF : un produit compté à une quantité INFÉRIEURE au stock
+     * réel. `Sens = 'S'` sur le mouvement, `QtéEnStock` diminue, `Écart` est
+     * stocké comme un entier signé simple (`(string) $ecart`, cf.
+     * `ValiderInventaireUseCase::executeCoeur()` BOUCLE 2) — pas de colonne
+     * de sens séparée pour `LigneInventaire.Écart`.
+     */
+    public function testUnEcartNegatifDiminueLeStockEtEstStockeAvecUnSigneMoins(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitAvecStock($magasin, '10');
+
+        $inventaire = $this->creerInventaireUseCase->execute(
+            new CreerInventaireCommande(
+                idMagasin: $magasin->getIdMagasin(),
+                date: null,
+                commentaire: null,
+                lignes: [new LigneInventaireCommande(idProduit: $produit->getIdProduit())],
+            ),
+            'testeur.uc-m6-06',
+        );
+
+        $ligne = $this->connection->fetchAssociative(
+            'SELECT IDLigneInventaire FROM LigneInventaire WHERE IDInventaire = ?',
+            [$inventaire->getIdInventaire()],
+        );
+        self::assertNotFalse($ligne);
+
+        $this->saisirComptageUseCase->execute(
+            $inventaire,
+            new SaisirComptageCommande(lignes: [
+                new LigneComptageCommande(idLigneInventaire: (string) $ligne['IDLigneInventaire'], quantiteComptee: '6', commentaire: 'Vol constaté'),
+            ]),
+            'testeur.uc-m6-06',
+        );
+
+        $inventaireRecharge = $this->entityManager->getRepository(Inventaire::class)->find($inventaire->getIdInventaire());
+        self::assertInstanceOf(Inventaire::class, $inventaireRecharge);
+
+        $this->validerInventaireUseCase->execute($inventaireRecharge, 'testeur.uc-m6-06');
+
+        self::assertSame('VALIDE', $inventaireRecharge->getStatut());
+
+        $stock = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('6', (string) $stock);
+
+        $ecart = $this->connection->fetchOne(
+            'SELECT Écart FROM LigneInventaire WHERE IDInventaire = ? AND IDProduit = ?',
+            [$inventaire->getIdInventaire(), $produit->getIdProduit()],
+        );
+        self::assertSame('-4', (string) $ecart);
+
+        $mouvements = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE TypeDocumentSource = ? AND IDDocumentSource = ?',
+            ['INVENTAIRE', $inventaire->getIdInventaire()],
+        );
+        self::assertCount(1, $mouvements);
+        self::assertSame('AJUSTEMENT_INVENTAIRE', $mouvements[0]['TypeMouvement']);
+        self::assertSame('S', $mouvements[0]['Sens']);
+        self::assertSame('4', (string) $mouvements[0]['Quantité']);
+    }
+
+    /**
+     * Écarts POSITIF et NÉGATIF dans le MÊME inventaire, un seul appel
+     * `execute()` : RG-INV-09 exige un unique lot passé à
+     * `GestionnaireStock::enregistrerMouvements()` — vérifie que les DEUX
+     * mouvements atterrissent bien dans le même lot (même transaction), avec
+     * leurs sens respectifs.
+     */
+    public function testEcartsPositifEtNegatifDansLeMemeInventaireProduisentLesDeuxMouvementsDansLeMemeLot(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produitEnHausse = $this->creerProduitAvecStock($magasin, '10');
+        $produitEnBaisse = $this->creerProduitAvecStock($magasin, '10');
+
+        $inventaire = $this->creerInventaireUseCase->execute(
+            new CreerInventaireCommande(
+                idMagasin: $magasin->getIdMagasin(),
+                date: null,
+                commentaire: null,
+                lignes: [
+                    new LigneInventaireCommande(idProduit: $produitEnHausse->getIdProduit()),
+                    new LigneInventaireCommande(idProduit: $produitEnBaisse->getIdProduit()),
+                ],
+            ),
+            'testeur.uc-m6-06',
+        );
+
+        [$ligneEnHausse, $ligneEnBaisse] = $this->lignesTrieesParProduit($inventaire, [$produitEnHausse, $produitEnBaisse]);
+
+        $this->saisirComptageUseCase->execute(
+            $inventaire,
+            new SaisirComptageCommande(lignes: [
+                new LigneComptageCommande(idLigneInventaire: (string) $ligneEnHausse['IDLigneInventaire'], quantiteComptee: '14', commentaire: 'Réception non enregistrée'),
+                new LigneComptageCommande(idLigneInventaire: (string) $ligneEnBaisse['IDLigneInventaire'], quantiteComptee: '2', commentaire: 'Casse'),
+            ]),
+            'testeur.uc-m6-06',
+        );
+
+        $inventaireRecharge = $this->entityManager->getRepository(Inventaire::class)->find($inventaire->getIdInventaire());
+        self::assertInstanceOf(Inventaire::class, $inventaireRecharge);
+
+        $this->validerInventaireUseCase->execute($inventaireRecharge, 'testeur.uc-m6-06');
+
+        $mouvements = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE TypeDocumentSource = ? AND IDDocumentSource = ? ORDER BY IDProduit ASC',
+            ['INVENTAIRE', $inventaire->getIdInventaire()],
+        );
+        self::assertCount(2, $mouvements, 'Les deux mouvements doivent être écrits dans le même lot.');
+
+        $mouvementsParProduit = [];
+        foreach ($mouvements as $mouvement) {
+            $mouvementsParProduit[(string) $mouvement['IDProduit']] = $mouvement;
+        }
+
+        self::assertSame('E', $mouvementsParProduit[$produitEnHausse->getIdProduit()]['Sens']);
+        self::assertSame('4', (string) $mouvementsParProduit[$produitEnHausse->getIdProduit()]['Quantité']);
+
+        self::assertSame('S', $mouvementsParProduit[$produitEnBaisse->getIdProduit()]['Sens']);
+        self::assertSame('8', (string) $mouvementsParProduit[$produitEnBaisse->getIdProduit()]['Quantité']);
+    }
+
+    /**
+     * RG-INV-06 — LE CAS LE PLUS CRITIQUE DU MODULE : un mouvement de stock
+     * intercalaire survient APRÈS le comptage mais AVANT la validation. La
+     * validation doit calculer l'écart contre la quantité en stock ACTUELLE
+     * (relue sous verrou à la validation), PAS contre `QtéThéorique` figée à
+     * la création de l'inventaire.
+     *
+     * Stock initial 10 (= QtéThéorique figée à la création). Comptage à 15.
+     * Entrée de stock intercalaire de +3 (mécanisme légitime existant,
+     * `SaisirEntreeStockUseCase`) : le stock réel passe à 13 AVANT la
+     * validation. Écart attendu à la validation : 15 - 13 = 2 (PAS 15 - 10 =
+     * 5, qui serait le résultat d'un recalcul erroné contre QtéThéorique).
+     */
+    public function testRgInv06RecalculeLEcartSousVerrouContreLeStockActuelMalgreUnMouvementIntercalaire(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitAvecStock($magasin, '10');
+
+        $inventaire = $this->creerInventaireUseCase->execute(
+            new CreerInventaireCommande(
+                idMagasin: $magasin->getIdMagasin(),
+                date: null,
+                commentaire: null,
+                lignes: [new LigneInventaireCommande(idProduit: $produit->getIdProduit())],
+            ),
+            'testeur.uc-m6-06',
+        );
+
+        // QtéThéorique est figée à 10 à la création — on la vérifie
+        // explicitement pour que le test documente bien la valeur qu'un
+        // recalcul erroné utiliserait à tort.
+        $qteTheorique = $this->connection->fetchOne(
+            'SELECT QtéThéorique FROM LigneInventaire WHERE IDInventaire = ? AND IDProduit = ?',
+            [$inventaire->getIdInventaire(), $produit->getIdProduit()],
+        );
+        self::assertSame('10', (string) $qteTheorique);
+
+        $ligne = $this->connection->fetchAssociative(
+            'SELECT IDLigneInventaire FROM LigneInventaire WHERE IDInventaire = ?',
+            [$inventaire->getIdInventaire()],
+        );
+        self::assertNotFalse($ligne);
+
+        $this->saisirComptageUseCase->execute(
+            $inventaire,
+            new SaisirComptageCommande(lignes: [
+                new LigneComptageCommande(idLigneInventaire: (string) $ligne['IDLigneInventaire'], quantiteComptee: '15', commentaire: 'Comptage physique'),
+            ]),
+            'testeur.uc-m6-06',
+        );
+
+        // Mouvement de stock intercalaire, APRÈS le comptage, AVANT la
+        // validation : le stock réel passe de 10 à 13.
+        $this->saisirEntreeStockUseCase->execute(
+            new SaisirEntreeStockCommande(
+                idMagasin: $magasin->getIdMagasin(),
+                idFournisseur: $this->fournisseur->getIdFournisseur(),
+                refLivraison: sprintf('T6IC%s', substr(uniqid(), -10)),
+                dateAppro: new \DateTimeImmutable('2026-01-11'),
+                lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: '3')],
+            ),
+            'testeur.uc-m6-06',
+        );
+
+        $stockAvantValidation = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('13', (string) $stockAvantValidation, 'Le mouvement intercalaire doit avoir porté le stock réel à 13.');
+
+        $inventaireRecharge = $this->entityManager->getRepository(Inventaire::class)->find($inventaire->getIdInventaire());
+        self::assertInstanceOf(Inventaire::class, $inventaireRecharge);
+
+        $this->validerInventaireUseCase->execute($inventaireRecharge, 'testeur.uc-m6-06');
+
+        self::assertSame('VALIDE', $inventaireRecharge->getStatut());
+
+        $ecart = $this->connection->fetchOne(
+            'SELECT Écart FROM LigneInventaire WHERE IDInventaire = ? AND IDProduit = ?',
+            [$inventaire->getIdInventaire(), $produit->getIdProduit()],
+        );
+        self::assertSame('2', (string) $ecart, 'Écart attendu : 15 - 13 = 2 (stock ACTUEL), pas 15 - 10 = 5 (QtéThéorique figée).');
+
+        $stockApresValidation = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertSame('15', (string) $stockApresValidation, 'Le stock final doit correspondre au comptage : 13 + 2 = 15.');
+
+        $mouvements = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE TypeDocumentSource = ? AND IDDocumentSource = ?',
+            ['INVENTAIRE', $inventaire->getIdInventaire()],
+        );
+        self::assertCount(1, $mouvements);
+        self::assertSame('AJUSTEMENT_INVENTAIRE', $mouvements[0]['TypeMouvement']);
+        self::assertSame('E', $mouvements[0]['Sens']);
+        self::assertSame('2', (string) $mouvements[0]['Quantité'], 'Le mouvement doit correspondre à l\'écart contre le stock ACTUEL (2), pas contre QtéThéorique (5).');
+    }
+
+    /**
+     * RG-INV-08 : les lignes non comptées (`QtéComptée` restée `NULL`) sont
+     * ignorées à la validation — aucun mouvement généré pour leur produit,
+     * `Écart` reste `NULL`, et la validation réussit malgré tout (le statut
+     * passe bien à `VALIDE`).
+     */
+    public function testRgInv08LesLignesNonCompteesSontIgnoreesALaValidation(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produitCompte = $this->creerProduitAvecStock($magasin, '10');
+        $produitNonCompte = $this->creerProduitAvecStock($magasin, '5');
+
+        $inventaire = $this->creerInventaireUseCase->execute(
+            new CreerInventaireCommande(
+                idMagasin: $magasin->getIdMagasin(),
+                date: null,
+                commentaire: null,
+                lignes: [
+                    new LigneInventaireCommande(idProduit: $produitCompte->getIdProduit()),
+                    new LigneInventaireCommande(idProduit: $produitNonCompte->getIdProduit()),
+                ],
+            ),
+            'testeur.uc-m6-06',
+        );
+
+        [$ligneCompte] = $this->lignesTrieesParProduit($inventaire, [$produitCompte, $produitNonCompte]);
+
+        // Seule la ligne du produit compté est soumise — l'autre reste
+        // QtéComptée = NULL.
+        $this->saisirComptageUseCase->execute(
+            $inventaire,
+            new SaisirComptageCommande(lignes: [
+                new LigneComptageCommande(idLigneInventaire: (string) $ligneCompte['IDLigneInventaire'], quantiteComptee: '13', commentaire: 'Casse constatée'),
+            ]),
+            'testeur.uc-m6-06',
+        );
+
+        $inventaireRecharge = $this->entityManager->getRepository(Inventaire::class)->find($inventaire->getIdInventaire());
+        self::assertInstanceOf(Inventaire::class, $inventaireRecharge);
+
+        $this->validerInventaireUseCase->execute($inventaireRecharge, 'testeur.uc-m6-06');
+
+        self::assertSame('VALIDE', $inventaireRecharge->getStatut(), 'La validation réussit malgré la ligne non comptée.');
+
+        $ecartNonCompte = $this->connection->fetchOne(
+            'SELECT Écart FROM LigneInventaire WHERE IDInventaire = ? AND IDProduit = ?',
+            [$inventaire->getIdInventaire(), $produitNonCompte->getIdProduit()],
+        );
+        self::assertNull($ecartNonCompte, 'Écart doit rester NULL, non recalculé, pour la ligne non comptée.');
+
+        $stockNonCompte = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produitNonCompte->getIdProduit()]);
+        self::assertSame('5', (string) $stockNonCompte, 'Le stock du produit non compté ne doit pas bouger.');
+
+        $mouvementsNonCompte = (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM MouvementStock WHERE TypeDocumentSource = ? AND IDDocumentSource = ? AND IDProduit = ?',
+            ['INVENTAIRE', $inventaire->getIdInventaire(), $produitNonCompte->getIdProduit()],
+        );
+        self::assertSame(0, $mouvementsNonCompte, 'Aucun mouvement pour le produit jamais compté.');
+
+        $mouvements = $this->connection->fetchAllAssociative(
+            'SELECT * FROM MouvementStock WHERE TypeDocumentSource = ? AND IDDocumentSource = ?',
+            ['INVENTAIRE', $inventaire->getIdInventaire()],
+        );
+        self::assertCount(1, $mouvements, 'Un seul mouvement : uniquement le produit compté.');
+        self::assertSame($produitCompte->getIdProduit(), (string) $mouvements[0]['IDProduit']);
+    }
+
+    /**
+     * Ré-annulation d'un inventaire DÉJÀ ANNULÉ (RG-INV-10/11) : distinct du
+     * cas « déjà VALIDE » déjà couvert par
+     * `testUnInventaireDejaValideNePeutPasEtreReValideNiAnnule()` — ici
+     * l'inventaire transite par ANNULE, pas par VALIDE, et on vérifie les
+     * DEUX tentatives de sortie (annuler à nouveau, et valider) depuis cet
+     * état terminal.
+     */
+    public function testUnInventaireDejaAnnuleNePeutPasEtreReAnnuleNiValide(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+
+        $inventaire = $this->creerInventaireUseCase->execute(
+            new CreerInventaireCommande(idMagasin: $magasin->getIdMagasin(), date: null, commentaire: null, lignes: []),
+            'testeur.uc-m6-06',
+        );
+
+        $this->annulerInventaireUseCase->execute($inventaire, 'testeur.uc-m6-06');
+
+        self::assertSame('ANNULE', $inventaire->getStatut());
+
+        try {
+            $this->annulerInventaireUseCase->execute($inventaire, 'testeur.uc-m6-06');
+            self::fail('InventaireNonEnCoursException attendue (ré-annulation d\'un inventaire déjà ANNULE).');
+        } catch (InventaireNonEnCoursException $exception) {
+            self::assertSame('Un inventaire validé ne peut pas être modifié.', $exception->getMessage());
+        }
+
+        try {
+            $this->validerInventaireUseCase->execute($inventaire, 'testeur.uc-m6-06');
+            self::fail('InventaireNonEnCoursException attendue (validation d\'un inventaire déjà ANNULE).');
+        } catch (InventaireNonEnCoursException $exception) {
+            self::assertSame('Un inventaire validé ne peut pas être modifié.', $exception->getMessage());
+        }
+
+        self::assertSame('ANNULE', $inventaire->getStatut(), 'Le statut ne doit pas avoir bougé après les deux tentatives refusées.');
+    }
+
     private function creerMagasinJetable(): Magasin
     {
         $magasin = new Magasin();
