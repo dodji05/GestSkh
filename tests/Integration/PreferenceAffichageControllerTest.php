@@ -139,6 +139,43 @@ final class PreferenceAffichageControllerTest extends WebTestCase
     }
 
     /**
+     * Bout en bout Tâche 1 (`base.html.twig` lit `app.session.get('ui.disposition', ...)`)
+     * + Tâche 2 (`PreferenceAffichageController` écrit `ui.disposition` en
+     * session) réunies — le SEUL test du module qui les vérifie ensemble.
+     * Sans lui, une clé de session mal orthographiée d'un côté (ex.
+     * `ui.disposition` écrit ici, `ui.dispositions` lu là) passerait
+     * inaperçue malgré des tests unitaires par tâche tous verts : ce test
+     * enregistre réellement une préférence via `POST /preferences/affichage`,
+     * PUIS vérifie que `GET /` (Tâche 4) rend bien `#app-shell` avec la classe
+     * CSS correspondante.
+     */
+    public function testUnePreferenceEnregistreeEstReflecteeSurLeShellDeLaPageSuivante(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('pref-e2e', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($utilisateur);
+
+        $jeton = $this->genererJetonCsrf();
+
+        $this->client->request(
+            'POST',
+            '/preferences/affichage',
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
+            json_encode(['disposition' => 'haute', 'reduite' => false, '_csrf_token' => $jeton], JSON_THROW_ON_ERROR),
+        );
+
+        self::assertResponseStatusCodeSame(204, 'Précondition : la préférence doit avoir été réellement enregistrée en session.');
+
+        $crawler = $this->client->request('GET', '/');
+
+        self::assertResponseIsSuccessful();
+        $classesAppShell = $crawler->filter('#app-shell')->attr('class');
+        self::assertNotNull($classesAppShell);
+        self::assertStringContainsString('shell--haute', $classesAppShell, 'base.html.twig (Tâche 1) doit lire "ui.disposition" écrit par PreferenceAffichageController (Tâche 2).');
+    }
+
+    /**
      * Endpoint testé exclusivement en JSON (`fetch()`, pas de formulaire
      * HTML rendu) : impossible de récupérer le jeton via
      * `$crawler->filter('input[name="_csrf_token"]')` comme le font les
