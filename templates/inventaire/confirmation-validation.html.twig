@@ -1,0 +1,69 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Valider l'inventaire {{ inventaire.numInventaire }}{% endblock %}
+
+{#
+    Écran de CONFIRMATION explicite avant une action irréversible (RG-INV-10 :
+    aucune transition sortante depuis VALIDE) et génératrice de mouvements de
+    stock (RG-INV-09) — même patron que
+    `templates/vente/bons-livraison/annuler.html.twig` : récapitulatif en
+    lecture seule, déclenchement UNIQUEMENT par un formulaire POST avec jeton
+    CSRF, jamais par un simple lien GET. Voir le docblock de
+    `InventaireController` pour la justification de ce choix (écran dédié
+    plutôt qu'un `confirm()` JS) sur cette action précise.
+#}
+
+{% block body %}
+    <h1>Valider l'inventaire {{ inventaire.numInventaire }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <div class="alert alert-danger">
+        Cette action est <strong>irréversible</strong> : les écarts constatés seront figés et des mouvements de
+        stock d'ajustement seront générés pour chaque ligne en écart. Vérifiez le récapitulatif ci-dessous avant
+        de confirmer. Toute ligne en écart sans commentaire bloquera la validation.
+    </div>
+
+    <p>
+        Magasin : <strong>{{ inventaire.magasin ? inventaire.magasin.nomMagasin : '—' }}</strong><br>
+        Date : {{ inventaire.dateInventaire ? inventaire.dateInventaire|date('d/m/Y') : '—' }}
+    </p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Qté théorique</th>
+                <th>Qté comptée</th>
+                <th>Commentaire</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignes %}
+                <tr>
+                    <td>{{ ligne.reference }}</td>
+                    <td>{{ ligne.libelle }}</td>
+                    <td>{{ ligne.qteTheorique }}</td>
+                    <td>{{ ligne.qteComptee ?? '— (non comptée)' }}</td>
+                    <td>{{ ligne.commentaire }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">Aucune ligne dans cet inventaire.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('inventaire-valider-' ~ inventaire.idInventaire) }}">
+        <button class="btn btn-success" type="submit">Confirmer la validation</button>
+    </form>
+
+    <p><a href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}">Annuler cette opération — retour au comptage</a></p>
+{% endblock %}

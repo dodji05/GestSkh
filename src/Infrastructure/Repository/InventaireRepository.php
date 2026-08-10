@@ -6,6 +6,7 @@ namespace App\Infrastructure\Repository;
 
 use App\Domain\Entity\Inventaire;
 use App\Domain\Entity\Magasin;
+use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -72,5 +73,35 @@ class InventaireRepository extends ServiceEntityRepository
             ->setParameter('fin', new \DateTimeImmutable(sprintf('%d-01-01 00:00:00', $annee + 1)))
             ->getQuery()
             ->getSingleScalarResult();
+    }
+
+    /**
+     * Ajout Tâche 4 (contrôleur) : aucune méthode de listing cloisonné
+     * n'existait sur ce repository (Tâche 1 ne portait que les deux méthodes
+     * ci-dessus, consommées par `CreerInventaireUseCase`). Même patron exact
+     * que `ProduitRepository::listerVisiblesPar()` — administrateur voit
+     * tout, non-administrateur restreint à `idsMagasinsVisibles` (RG-MAG,
+     * CLAUDE.md § Cloisonnement par magasin). Tri par `SaisiLe` décroissant :
+     * les inventaires les plus récents (généralement ceux encore `EN_COURS`)
+     * en tête de liste — cohérent avec `EntreeStockRepository::rechercherHistorique()`,
+     * qui trie aussi du plus récent au plus ancien.
+     *
+     * @return list<Inventaire>
+     */
+    public function listerVisiblesPar(PerimetreMagasin $perimetre): array
+    {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('i')
+            ->orderBy('i.saisiLe', 'DESC');
+
+        if (!$perimetre->estAdministrateur) {
+            $qb->andWhere('i.magasin IN (:idsMagasinsVisibles)')
+                ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
+        return $qb->getQuery()->getResult();
     }
 }

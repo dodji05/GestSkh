@@ -69,33 +69,3 @@ when@test:
             autowire: true
             autoconfigure: true
 
-        # UC-M6-01/02 (Tâche 2 du plan M6) : ces deux use cases n'ont encore
-        # AUCUN contrôleur consommateur (le contrôleur d'inventaire arrive
-        # dans une tâche ultérieure, hors périmètre de cette tâche) —
-        # `RemoveUnusedDefinitionsPass` les élague donc du conteneur compilé,
-        # rendant `self::getContainer()->get(...)` impossible dans les tests
-        # d'intégration (`ServiceNotFoundException`, service « removed or
-        # inlined »). `public: true`, UNIQUEMENT en environnement de test
-        # (même bloc que `TestSupportEnregistrerMouvementCommand` ci-dessus) :
-        # ne change rien en production (déjà privés là-bas, chargés
-        # normalement dès qu'un vrai contrôleur les injectera), lève juste le
-        # blocage pour les tests d'intégration de CETTE tâche. À retirer
-        # quand le contrôleur d'inventaire existera et les gardera en vie.
-        App\Application\UseCase\CreerInventaireUseCase:
-            autowire: true
-            autoconfigure: true
-            public: true
-        App\Application\UseCase\SaisirComptageUseCase:
-            autowire: true
-            autoconfigure: true
-            public: true
-        # UC-M6-03/04 (Tâche 3 du plan M6) : même situation, même justification —
-        # aucun contrôleur consommateur avant Task 4.
-        App\Application\UseCase\ValiderInventaireUseCase:
-            autowire: true
-            autoconfigure: true
-            public: true
-        App\Application\UseCase\AnnulerInventaireUseCase:
-            autowire: true
-            autoconfigure: true
-            public: true

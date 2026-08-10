@@ -1,0 +1,121 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Comptage de l'inventaire {{ inventaire.numInventaire }}{% endblock %}
+
+{% block body %}
+    <h1>Comptage de l'inventaire {{ inventaire.numInventaire }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    <p>
+        Magasin : <strong>{{ inventaire.magasin ? inventaire.magasin.nomMagasin : '—' }}</strong><br>
+        Statut : <strong>{{ inventaire.statut }}</strong><br>
+        Date : {{ inventaire.dateInventaire ? inventaire.dateInventaire|date('d/m/Y') : '—' }}
+    </p>
+
+    {% if inventaire.statut == 'EN_COURS' %}
+        {#
+            RG-INV-08 : le comptage est un BROUILLON re-saisissable tant que
+            l'inventaire reste EN_COURS — toutes les lignes sont pré-remplies
+            avec la quantité déjà comptée (le cas échéant), une ligne sans
+            quantité comptée est simplement ignorée par le contrôleur
+            (`extraireLignesComptage()`), pas une erreur.
+        #}
+        <form method="post">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Qté théorique</th>
+                        <th>Qté comptée</th>
+                        <th>Commentaire</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ligne in lignes %}
+                        <tr>
+                            <td>
+                                {{ ligne.reference }}
+                                <input type="hidden" name="lignes[{{ loop.index0 }}][id_ligne_inventaire]" value="{{ ligne.idLigneInventaire }}">
+                            </td>
+                            <td>{{ ligne.libelle }}</td>
+                            <td>{{ ligne.qteTheorique }}</td>
+                            <td>
+                                <input type="number" min="0" step="1" name="lignes[{{ loop.index0 }}][quantite_comptee]" class="form-control" value="{{ ligne.qteComptee }}">
+                            </td>
+                            <td>
+                                <input type="text" name="lignes[{{ loop.index0 }}][commentaire]" class="form-control" value="{{ ligne.commentaire }}">
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="5">Aucune ligne dans cet inventaire.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('inventaire-comptage-' ~ inventaire.idInventaire) }}">
+
+            <button class="btn btn-primary" type="submit">Enregistrer le comptage</button>
+        </form>
+
+        {% if is_granted('VALIDER_INVENTAIRE') %}
+            <p><a href="{{ path('inventaire_valider', { id: inventaire.idInventaire }) }}" class="btn btn-success">Valider l'inventaire</a></p>
+        {% endif %}
+        {% if is_granted('ANNULER_INVENTAIRE') %}
+            <p><a href="{{ path('inventaire_annuler', { id: inventaire.idInventaire }) }}" class="btn btn-danger">Annuler l'inventaire</a></p>
+        {% endif %}
+    {% else %}
+        {#
+            Inventaire VALIDE ou ANNULE : RG-INV-10/11, plus aucune
+            transition sortante — écran en LECTURE SEULE (pas de formulaire
+            de saisie, un POST serait de toute façon refusé par le use case).
+        #}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Référence</th>
+                    <th>Libellé</th>
+                    <th>Qté théorique</th>
+                    <th>Qté comptée</th>
+                    <th>Écart</th>
+                    <th>Commentaire</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ligne in lignes %}
+                    <tr>
+                        <td>{{ ligne.reference }}</td>
+                        <td>{{ ligne.libelle }}</td>
+                        <td>{{ ligne.qteTheorique }}</td>
+                        <td>{{ ligne.qteComptee ?? '—' }}</td>
+                        <td>{{ ligne.ecart ?? '—' }}</td>
+                        <td>{{ ligne.commentaire }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="6">Aucune ligne dans cet inventaire.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+
+    <p><a href="{{ path('inventaire_liste') }}">Retour à la liste des inventaires</a></p>
+{% endblock %}

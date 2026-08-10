@@ -1,0 +1,56 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Inventaires{% endblock %}
+
+{% block body %}
+    <h1>Inventaires</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <p><a href="{{ path('inventaire_nouveau') }}" class="btn btn-primary">Nouvel inventaire</a></p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° d'inventaire</th>
+                <th>Magasin</th>
+                <th>Statut</th>
+                <th>Date</th>
+                <th>Saisi par</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for inventaire in inventaires %}
+                <tr>
+                    <td>{{ inventaire.numInventaire }}</td>
+                    <td>{{ inventaire.magasin ? inventaire.magasin.nomMagasin : '—' }}</td>
+                    <td>{{ inventaire.statut }}</td>
+                    <td>{{ inventaire.dateInventaire ? inventaire.dateInventaire|date('d/m/Y') : '—' }}</td>
+                    <td>{{ inventaire.saisiPar }}</td>
+                    <td>
+                        {% if inventaire.statut == 'EN_COURS' %}
+                            <a href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}">Comptage</a>
+                            {% if is_granted('VALIDER_INVENTAIRE') %}
+                                · <a href="{{ path('inventaire_valider', { id: inventaire.idInventaire }) }}">Valider</a>
+                            {% endif %}
+                            {% if is_granted('ANNULER_INVENTAIRE') %}
+                                · <a href="{{ path('inventaire_annuler', { id: inventaire.idInventaire }) }}">Annuler</a>
+                            {% endif %}
+                        {% else %}
+                            <a href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}">Consulter</a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">Aucun inventaire.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
