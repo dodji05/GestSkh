@@ -113,6 +113,26 @@ class MouvementStockRepository extends ServiceEntityRepository
      * et `EntreeStockRepository::rechercherHistorique()` (liste vide de
      * magasins visibles → retour `[]` immédiat).
      *
+     * Ronde de correction urgente (revue Tâche 5, défaut réel Tâche 1/3) :
+     * chaque entité `MouvementStock` retournée est marquée `readOnly`
+     * auprès de l'`UnitOfWork` avant le retour. Root cause : sous Doctrine
+     * ORM 3.6, pour une colonne `bigint` mappée en PHP `string` (ex.
+     * `MouvementStock::$idMagasin`), l'`originalEntityData` snapshotée à
+     * l'hydratation porte parfois un PHP `int` alors que le champ typé de
+     * l'entité porte un `string` — `UnitOfWork::computeChangeSets()` compare
+     * par référence stricte (`2 !== '2'`) et planifie un `UPDATE` no-op au
+     * prochain `flush()`, même sans modification réelle.
+     * `ExportController::exporterMouvements()` (Tâche 3) charge cette liste
+     * PUIS appelle `AuditWriter::enregistrer()` → `flush()` dans la MÊME
+     * requête : sans ce correctif, ce `flush()` tentait un `UPDATE` no-op
+     * sur chaque `MouvementStock` retourné — `MouvementStock` n'ayant QUE
+     * des grants MySQL SELECT/INSERT (immuabilité, CLAUDE.md règle 6), ce
+     * `flush()` ÉCHOUAIT avec une exception DBAL dès qu'au moins une ligne
+     * était chargée, cassant l'export de mouvements pour l'usage le plus
+     * naturel (export sans filtre magasin restrictif). `markReadOnly()`
+     * exclut l'entité du calcul de changeset sans la détacher : elle reste
+     * utilisable normalement en lecture par les appelants.
+     *
      * @param list<Magasin> $magasinsVisibles
      * @return list<MouvementStock>
      */
@@ -151,6 +171,13 @@ class MouvementStockRepository extends ServiceEntityRepository
                 ->setParameter('produit', $produit);
         }
 
-        return $qb->getQuery()->getResult();
+        $resultats = $qb->getQuery()->getResult();
+
+        $unitOfWork = $this->getEntityManager()->getUnitOfWork();
+        foreach ($resultats as $resultat) {
+            $unitOfWork->markReadOnly($resultat);
+        }
+
+        return $resultats;
     }
 }

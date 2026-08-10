@@ -254,6 +254,117 @@ final class ExportControllerTest extends WebTestCase
     }
 
     // ------------------------------------------------------------------
+    // Ronde de correction urgente (revue Tâche 5) — défaut d'hydratation
+    // `bigint` (Doctrine ORM 3.6, cf. docblocks de
+    // `StockRepository::trouverEtatStockPourMagasins()` et
+    // `MouvementStockRepository::rechercherParPeriode()`)
+    // ------------------------------------------------------------------
+
+    /**
+     * Cas volontairement SANS filtre `id_magasin` restrictif — le cas qui
+     * aurait échoué AVANT le correctif `markReadOnly()` : un admin sans
+     * filtre balaie tout le périmètre visible (potentiellement toute la
+     * base, y compris les lignes `MouvementStock` de cohabitation WinDev
+     * préexistantes, CLAUDE.md règle 7), exactement le scénario où
+     * `ExportController::exporterMouvements()` charge des `MouvementStock`
+     * PUIS journalise via `AuditWriter::enregistrer()` → `flush()` dans la
+     * même requête. `MouvementStock` n'ayant que des grants SELECT/INSERT
+     * (immuabilité, CLAUDE.md règle 6), ce `flush()` levait une exception
+     * DBAL avant le correctif dès qu'au moins une ligne préexistante était
+     * chargée — c'est précisément le test que
+     * `testExporterMouvementsRenvoieUnCsvAvecLesLignesAttenduesEtJournaliseUnExport()`
+     * ci-dessus contourne en filtrant systématiquement sur un magasin
+     * jetable fraîchement créé (donc sans mouvement préexistant à charger
+     * en confondant les causes). Preuve supplémentaire, patron du reviewer
+     * (brief, section « Vérification du correctif ») : `Com_update` (statut
+     * de session MySQL) ne doit pas progresser entre juste avant et juste
+     * après l'appel HTTP — aucun `UPDATE` no-op sur `MouvementStock`/`Stock`.
+     */
+    public function testExporterMouvementsSansFiltreMagasinNeLeveAucuneExceptionEtNemetAucunUpdate(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitJetable($magasin);
+        $this->approvisionnerJetable($magasin, $produit, 11);
+
+        $admin = $this->creerUtilisateurJetable('t3fix-export-mvt-sans-filtre', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $comUpdateAvant = $this->lireComUpdate();
+
+        // Sans id_magasin : l'admin balaie l'ENSEMBLE de son périmètre
+        // (tous les magasins), y compris les mouvements préexistants de la
+        // base de test — c'est exactement l'usage « exporter tous les
+        // mouvements » décrit comme cassé par le brief.
+        $this->client->request('GET', '/editions/export/mouvements');
+
+        self::assertResponseIsSuccessful('exporterMouvements() sans filtre magasin ne doit lever aucune exception DBAL (flush() no-op sur MouvementStock corrigé par markReadOnly()).');
+
+        $corps = $this->capturerCorpsStreame();
+        $lignes = $this->decoderCsv($corps);
+        self::assertSame(['Date', 'Type', 'Sens', 'Quantité', 'Produit', 'Magasin', 'Document source'], $lignes[0]);
+        self::assertGreaterThan(1, \count($lignes), 'Au moins une ligne de mouvement doit avoir été chargée (précondition du test de non-régression).');
+
+        $comUpdateApres = $this->lireComUpdate();
+
+        self::assertSame(
+            $comUpdateAvant,
+            $comUpdateApres,
+            'Aucun UPDATE ne doit être émis par exporterMouvements() : le chargement en lecture seule de MouvementStock ne doit jamais déclencher de flush() écrivant (markReadOnly()).',
+        );
+
+        $audits = $this->connection->fetchAllAssociative("SELECT * FROM AuditLog WHERE Action = 'EXPORT' AND Entite = 'MouvementStock' AND Utilisateur = ?", [$admin->getUserIdentifier()]);
+        self::assertCount(1, $audits, 'AuditWriter::enregistrer() doit tout de même avoir écrit sa propre ligne EXPORT (flush() réussi, seulement débarrassé de ses UPDATE no-op).');
+    }
+
+    /**
+     * Pendant du test ci-dessus pour `exporterStock()` : `Stock` a des
+     * grants MySQL complets (contrairement à `MouvementStock`), donc le
+     * défaut ne s'y manifestait PAS par une exception mais par des `UPDATE`
+     * no-op silencieux sur CHAQUE ligne `Stock` de la base à chaque export
+     * — violation active de CLAUDE.md règle 4. Preuve par `Com_update`.
+     */
+    public function testExporterStockSansFiltreMagasinNemetAucunUpdate(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitJetable($magasin);
+        $this->approvisionnerJetable($magasin, $produit, 23);
+
+        $admin = $this->creerUtilisateurJetable('t3fix-export-stock-sans-filtre', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $comUpdateAvant = $this->lireComUpdate();
+
+        $this->client->request('GET', '/editions/export/stock');
+
+        self::assertResponseIsSuccessful();
+
+        $lignes = $this->decoderCsv($this->capturerCorpsStreame());
+        self::assertGreaterThan(1, \count($lignes), 'Au moins une ligne de stock doit avoir été chargée (précondition du test de non-régression).');
+
+        $comUpdateApres = $this->lireComUpdate();
+
+        self::assertSame(
+            $comUpdateAvant,
+            $comUpdateApres,
+            'Aucun UPDATE ne doit être émis par exporterStock() : GestionnaireStock est le SEUL composant autorisé à écrire dans Stock (CLAUDE.md règle 4) — markReadOnly() doit empêcher tout UPDATE no-op au flush() d\'audit.',
+        );
+    }
+
+    /**
+     * `SHOW SESSION STATUS LIKE 'Com_update'` — patron réutilisé du
+     * reviewer (brief) pour confirmer empiriquement l'absence d'`UPDATE`
+     * émis par la session courante, sans dépendre d'une exception DBAL
+     * (qui ne se manifeste que pour `MouvementStock`, pas pour `Stock`).
+     */
+    private function lireComUpdate(): int
+    {
+        $ligne = $this->connection->fetchAssociative("SHOW SESSION STATUS LIKE 'Com_update'");
+        self::assertIsArray($ligne, 'SHOW SESSION STATUS LIKE \'Com_update\' doit renvoyer une ligne.');
+
+        return (int) $ligne['Value'];
+    }
+
+    // ------------------------------------------------------------------
     // Décodage CSV (BOM UTF-8 + str_getcsv, séparateur ';')
     // ------------------------------------------------------------------
 

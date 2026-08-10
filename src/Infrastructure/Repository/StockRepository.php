@@ -68,6 +68,25 @@ class StockRepository extends ServiceEntityRepository
      * seule stricte (CLAUDE.md règle 4) : le verrou pessimiste reste
      * exclusif à `trouverOuCreerEtVerrouillerPourProduit()` ci-dessus.
      *
+     * Ronde de correction urgente (revue Tâche 5, défaut réel Tâche 1/3) :
+     * chaque entité `Stock` retournée est marquée `readOnly` auprès de
+     * l'`UnitOfWork` avant le retour. Root cause : sous Doctrine ORM 3.6,
+     * pour une colonne `bigint` mappée en PHP `string` (ex.
+     * `Stock::$idMagasin` via `Produit`), l'`originalEntityData` snapshotée
+     * à l'hydratation porte parfois un PHP `int` alors que le champ typé de
+     * l'entité porte un `string` — `UnitOfWork::computeChangeSets()` compare
+     * par référence stricte (`2 !== '2'`) et planifie un `UPDATE` no-op au
+     * prochain `flush()`, même sans modification réelle. `ExportController::exporterStock()`
+     * (Tâche 3) charge cette liste PUIS appelle `AuditWriter::enregistrer()`
+     * → `flush()` dans la MÊME requête : sans ce correctif, ce `flush()`
+     * déclenchait un `UPDATE` no-op sur CHAQUE ligne `Stock` retournée —
+     * `Stock` ayant des grants MySQL complets, ces écritures réussissaient
+     * SILENCIEUSEMENT, en violation active de CLAUDE.md règle 4
+     * (« `GestionnaireStock` est le SEUL composant autorisé à écrire dans
+     * `Stock` »). `markReadOnly()` exclut l'entité du calcul de changeset
+     * sans la détacher : elle reste utilisable normalement en lecture par
+     * les appelants.
+     *
      * @param list<Magasin> $magasinsVisibles vide = aucun magasin (périmètre non-admin sans rattachement)
      * @return list<Stock> triés par référence produit
      */
@@ -77,12 +96,19 @@ class StockRepository extends ServiceEntityRepository
             return [];
         }
 
-        return $this->createQueryBuilder('s')
+        $resultats = $this->createQueryBuilder('s')
             ->innerJoin('s.produit', 'p')
             ->andWhere('p.magasin IN (:magasins)')
             ->setParameter('magasins', $magasinsVisibles)
             ->orderBy('p.reference', 'ASC')
             ->getQuery()
             ->getResult();
+
+        $unitOfWork = $this->getEntityManager()->getUnitOfWork();
+        foreach ($resultats as $resultat) {
+            $unitOfWork->markReadOnly($resultat);
+        }
+
+        return $resultats;
     }
 }
