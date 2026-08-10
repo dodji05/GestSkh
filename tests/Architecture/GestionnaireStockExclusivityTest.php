@@ -70,6 +70,19 @@ final class GestionnaireStockExclusivityTest extends TestCase
     private const TEST_IMMUTABILITE = __DIR__.'/../Architecture/AuditImmutabilityTest.php';
 
     /**
+     * Tâche 6 (M8) — teste `EtatStockController::rapportCoherence()` via
+     * HTTP réel : une anomalie SOLDE_DIVERGENT doit être RÉELLEMENT présente
+     * en base pour que l'écran ait quelque chose à afficher (même motif que
+     * TEST_COHERENCE ci-dessus, réduit au seul UPDATE Stock.QtéEnStock — le
+     * seul des quatre types d'anomalie qui ne nécessite pas de connexion
+     * root, `skh_app` ayant des grants complets sur `Stock`, contrairement à
+     * `MouvementStock`). Corruption faite via la connexion applicative,
+     * dans la transaction de test annulée en `tearDown()` — aucun résidu
+     * possible.
+     */
+    private const TEST_ETAT_STOCK = __DIR__.'/../Integration/EtatStockControllerTest.php';
+
+    /**
      * DML brut visant Stock ou MouvementStock, backticks tolérés
      * (`UPDATE `Stock``), casse et saut de ligne entre le verbe et la table
      * tolérés (`/i`, `\s+`). Un lint, pas un analyseur : il attrape la forme
@@ -138,6 +151,7 @@ final class GestionnaireStockExclusivityTest extends TestCase
             self::CE_FICHIER,
             self::TEST_COHERENCE,
             self::TEST_IMMUTABILITE,
+            self::TEST_ETAT_STOCK,
         );
 
         $violations = $this->fichiersContenant(
