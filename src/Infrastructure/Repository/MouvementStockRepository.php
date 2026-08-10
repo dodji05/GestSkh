@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\Magasin;
 use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\Produit;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -97,5 +98,59 @@ class MouvementStockRepository extends ServiceEntityRepository
             ->orderBy('m.idMouvement', 'ASC')
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * UC-M8-02 (export) / UC-M8-03 (état de stock) : recherche de mouvements
+     * par période, filtrée par périmètre magasin et, optionnellement, par
+     * produit. Lecture seule stricte (CLAUDE.md règle 4), aucun verrou.
+     *
+     * `IDMagasin` est une colonne dénormalisée directe sur `MouvementStock`
+     * (toujours celle du produit, jamais de l'en-tête document — cf.
+     * CLAUDE.md « Invariants du stock ») : le filtre compare la valeur
+     * scalaire `Magasin::getIdMagasin()`, pas de jointure. Même patron de
+     * filtre périmètre que `StockRepository::trouverEtatStockPourMagasins()`
+     * et `EntreeStockRepository::rechercherHistorique()` (liste vide de
+     * magasins visibles → retour `[]` immédiat).
+     *
+     * @param list<Magasin> $magasinsVisibles
+     * @return list<MouvementStock>
+     */
+    public function rechercherParPeriode(
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+        array $magasinsVisibles,
+        ?Produit $produit = null,
+    ): array {
+        if ([] === $magasinsVisibles) {
+            return [];
+        }
+
+        $idsMagasinsVisibles = array_map(
+            static fn (Magasin $magasin): ?string => $magasin->getIdMagasin(),
+            $magasinsVisibles,
+        );
+
+        $qb = $this->createQueryBuilder('m')
+            ->andWhere('m.idMagasin IN (:idsMagasinsVisibles)')
+            ->setParameter('idsMagasinsVisibles', $idsMagasinsVisibles)
+            ->orderBy('m.idMouvement', 'DESC');
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('m.saisiLe >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('m.saisiLe <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
+
+        if (null !== $produit) {
+            $qb->andWhere('m.produit = :produit')
+                ->setParameter('produit', $produit);
+        }
+
+        return $qb->getQuery()->getResult();
     }
 }

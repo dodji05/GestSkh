@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Repository;
 
+use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\Stock;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -56,5 +57,32 @@ class StockRepository extends ServiceEntityRepository
         $this->getEntityManager()->flush();
 
         return $stock;
+    }
+
+    /**
+     * UC-M8-02 (export) / UC-M8-03 (état de stock) : consultation NON
+     * verrouillée de l'état de stock, filtrée par périmètre magasin — même
+     * patron de filtrage que `EntreeStockRepository::rechercherHistorique()`
+     * (liste vide de magasins visibles pour un non-admin sans rattachement
+     * → retour `[]` immédiat, pas de `IN ()` invalide en base). Lecture
+     * seule stricte (CLAUDE.md règle 4) : le verrou pessimiste reste
+     * exclusif à `trouverOuCreerEtVerrouillerPourProduit()` ci-dessus.
+     *
+     * @param list<Magasin> $magasinsVisibles vide = aucun magasin (périmètre non-admin sans rattachement)
+     * @return list<Stock> triés par référence produit
+     */
+    public function trouverEtatStockPourMagasins(array $magasinsVisibles): array
+    {
+        if ([] === $magasinsVisibles) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('s')
+            ->innerJoin('s.produit', 'p')
+            ->andWhere('p.magasin IN (:magasins)')
+            ->setParameter('magasins', $magasinsVisibles)
+            ->orderBy('p.reference', 'ASC')
+            ->getQuery()
+            ->getResult();
     }
 }
