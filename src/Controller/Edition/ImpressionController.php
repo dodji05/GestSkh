@@ -124,6 +124,15 @@ final class ImpressionController extends AbstractController
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
+        // Ronde de correction 1 (revue finale) : marquer readOnly le
+        // document ET chaque ligne chargée AVANT l'appel à `enregistrer()`
+        // ci-dessous — même patron que `StockRepository::trouverEtatStockPourMagasins()`,
+        // cf. docblock d'`AuditWriter::markReadOnly()`.
+        $auditWriter->markReadOnly($commande);
+        foreach ($lignes as $ligne) {
+            $auditWriter->markReadOnly($ligne);
+        }
+
         $entree = $auditTrail->construire(
             action: Action::IMPRESSION,
             utilisateur: $utilisateur->getUserIdentifier(),
@@ -185,6 +194,16 @@ final class ImpressionController extends AbstractController
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
+        // Ronde de correction 1 (revue finale) — même patron que ci-dessus :
+        // cf. docblock d'`AuditWriter::markReadOnly()`. `$commande` est
+        // également chargée en lecture ici (résolution du BL) : marquée
+        // readOnly elle aussi pour éviter le même défaut sur Commande.
+        $auditWriter->markReadOnly($bonLivraison);
+        $auditWriter->markReadOnly($commande);
+        foreach ($lignes as $ligne) {
+            $auditWriter->markReadOnly($ligne);
+        }
+
         $entree = $auditTrail->construire(
             action: Action::IMPRESSION,
             utilisateur: $utilisateur->getUserIdentifier(),
@@ -238,6 +257,13 @@ final class ImpressionController extends AbstractController
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
 
+        // Ronde de correction 1 (revue finale) — même patron : cf. docblock
+        // d'`AuditWriter::markReadOnly()`.
+        $auditWriter->markReadOnly($entreeStock);
+        foreach ($lignes as $ligne) {
+            $auditWriter->markReadOnly($ligne);
+        }
+
         $entree = $auditTrail->construire(
             action: Action::IMPRESSION,
             utilisateur: $utilisateur->getUserIdentifier(),
@@ -255,6 +281,16 @@ final class ImpressionController extends AbstractController
         ]);
     }
 
+    /**
+     * Pas de vérification de statut ici — le template affiche déjà le
+     * statut réel en en-tête (`templates/edition/impression/inventaire.html.twig`,
+     * « Statut : {{ inventaire.statut }} »), un inventaire `EN_COURS`
+     * imprimé s'auto-identifie donc comme non finalisé ; bloquer
+     * l'impression retirerait la possibilité d'utiliser ce PDF comme
+     * feuille de comptage papier. Choix examiné et confirmé par la revue
+     * finale (ronde de correction 1) — gap déjà signalé par la Tâche 5,
+     * volontairement laissé tel quel.
+     */
     #[Route('/editions/inventaire/{id}/imprimer', name: 'edition_imprimer_inventaire', methods: ['GET'])]
     public function imprimerInventaire(
         string $id,
@@ -289,6 +325,13 @@ final class ImpressionController extends AbstractController
         ]));
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
+
+        // Ronde de correction 1 (revue finale) — même patron : cf. docblock
+        // d'`AuditWriter::markReadOnly()`.
+        $auditWriter->markReadOnly($inventaire);
+        foreach ($lignes as $ligne) {
+            $auditWriter->markReadOnly($ligne);
+        }
 
         $entree = $auditTrail->construire(
             action: Action::IMPRESSION,

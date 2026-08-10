@@ -94,7 +94,7 @@ final class ExportController extends AbstractController
         $reponse = new StreamedResponse(function () use ($lignesStock): void {
             $handle = fopen('php://output', 'w');
             $this->ecrireEnTeteBom($handle);
-            fputcsv($handle, ['Référence', 'Libellé', 'Magasin', 'Quantité en stock'], ';');
+            fputcsv($handle, ['Référence', 'Libellé', 'Magasin', 'Quantité en stock'], ';', escape: '');
 
             foreach ($lignesStock as $stock) {
                 $produit = $stock->getProduit();
@@ -104,7 +104,7 @@ final class ExportController extends AbstractController
                     $produit?->getLibelle(),
                     $produit?->getMagasin()?->getNomMagasin(),
                     $stock->getQuantiteEnStock(),
-                ], ';');
+                ], ';', escape: '');
             }
 
             fclose($handle);
@@ -178,7 +178,7 @@ final class ExportController extends AbstractController
         $reponse = new StreamedResponse(function () use ($mouvements, $magasinsParId): void {
             $handle = fopen('php://output', 'w');
             $this->ecrireEnTeteBom($handle);
-            fputcsv($handle, ['Date', 'Type', 'Sens', 'Quantité', 'Produit', 'Magasin', 'Document source'], ';');
+            fputcsv($handle, ['Date', 'Type', 'Sens', 'Quantité', 'Produit', 'Magasin', 'Document source'], ';', escape: '');
 
             foreach ($mouvements as $mouvement) {
                 $produitMouvement = $mouvement->getProduit();
@@ -192,7 +192,7 @@ final class ExportController extends AbstractController
                     trim($produitMouvement->getReference().' - '.$produitMouvement->getLibelle(), ' -'),
                     $magasinMouvement?->getNomMagasin() ?? $mouvement->getIdMagasin(),
                     $mouvement->getNumDocumentSource(),
-                ], ';');
+                ], ';', escape: '');
             }
 
             fclose($handle);

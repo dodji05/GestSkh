@@ -295,6 +295,127 @@ final class ImpressionControllerTest extends WebTestCase
     }
 
     // ------------------------------------------------------------------
+    // Ronde de correction 1 (revue finale) : aucun UPDATE parasite
+    // ------------------------------------------------------------------
+
+    /**
+     * Preuve empirique (patron du reviewer, brief section « Vérification du
+     * correctif ») : `Com_update` (statut de session MySQL) ne doit pas
+     * progresser entre juste avant et juste après l'appel HTTP — même
+     * mécanisme/root cause que `ExportControllerTest::testExporterStockSansFiltreMagasinNemetAucunUpdate()`
+     * (`StockRepository::trouverEtatStockPourMagasins()`, Tâche 5
+     * fix-round-1) : un `flush()` d'audit calculant un changeset sur des
+     * entités juste chargées en lecture (document + lignes) émettait un
+     * `UPDATE` no-op sur chacune d'elles avant `AuditWriter::markReadOnly()`.
+     * Cas mesuré et confirmé par la revue finale : `imprimerBonLivraison()`
+     * (1 `BonLivraison` + N `LigneBL`).
+     */
+    public function testImprimerUnBonDeLivraisonNemetAucunUpdateParasite(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitJetable($magasin);
+        $this->approvisionnerJetable($magasin, $produit, 10);
+        $commande = $this->creerCommandeJetable($produit, 5, 'BC-T5FIX-BL-'.substr(uniqid(), -8));
+        $bonLivraison = $this->validerBonLivraisonJetable($commande, $produit, '5');
+
+        $magasinier = $this->creerUtilisateurJetable('t5fix-imp-bl', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $comUpdateAvant = $this->lireComUpdate();
+
+        $this->client->request('GET', sprintf('/editions/bon-livraison/%s/imprimer', $bonLivraison->getIdBonLivraison()));
+
+        self::assertResponseIsSuccessful();
+
+        $comUpdateApres = $this->lireComUpdate();
+
+        self::assertSame(
+            $comUpdateAvant,
+            $comUpdateApres,
+            'Aucun UPDATE ne doit être émis par imprimerBonLivraison() : le chargement en lecture seule du BonLivraison/de la Commande/des LigneBL ne doit jamais déclencher de flush() écrivant (AuditWriter::markReadOnly()).',
+        );
+    }
+
+    public function testImprimerUnBonDeCommandeNemetAucunUpdateParasite(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitJetable($magasin);
+        $commande = $this->creerCommandeJetable($produit, 5, 'BC-T5FIX-BC-'.substr(uniqid(), -8));
+
+        $magasinier = $this->creerUtilisateurJetable('t5fix-imp-bc', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $comUpdateAvant = $this->lireComUpdate();
+
+        $this->client->request('GET', sprintf('/editions/bon-commande/%s/imprimer', $commande->getIdCommande()));
+
+        self::assertResponseIsSuccessful();
+
+        $comUpdateApres = $this->lireComUpdate();
+
+        self::assertSame($comUpdateAvant, $comUpdateApres, 'Aucun UPDATE ne doit être émis par imprimerBonCommande().');
+    }
+
+    public function testImprimerUneEntreeDeStockNemetAucunUpdateParasite(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $produit = $this->creerProduitJetable($magasin);
+        $entreeStock = $this->creerEntreeStockJetable($magasin, $produit);
+
+        $magasinier = $this->creerUtilisateurJetable('t5fix-imp-es', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $comUpdateAvant = $this->lireComUpdate();
+
+        $this->client->request('GET', sprintf('/editions/entree-stock/%s/imprimer', $entreeStock->getIdEntreeStock()));
+
+        self::assertResponseIsSuccessful();
+
+        $comUpdateApres = $this->lireComUpdate();
+
+        self::assertSame($comUpdateAvant, $comUpdateApres, 'Aucun UPDATE ne doit être émis par imprimerEntreeStock().');
+    }
+
+    public function testImprimerUnInventaireNemetAucunUpdateParasite(): void
+    {
+        $magasin = $this->creerMagasinJetable();
+        $inventaire = $this->creerInventaireValideJetable($magasin);
+
+        $magasinier = $this->creerUtilisateurJetable('t5fix-imp-inv', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $comUpdateAvant = $this->lireComUpdate();
+
+        $this->client->request('GET', sprintf('/editions/inventaire/%s/imprimer', $inventaire->getIdInventaire()));
+
+        self::assertResponseIsSuccessful();
+
+        $comUpdateApres = $this->lireComUpdate();
+
+        self::assertSame($comUpdateAvant, $comUpdateApres, 'Aucun UPDATE ne doit être émis par imprimerInventaire().');
+    }
+
+    /**
+     * `SHOW SESSION STATUS LIKE 'Com_update'` — patron réutilisé du
+     * reviewer (brief), déjà repris tel quel dans `ExportControllerTest`.
+     */
+    private function lireComUpdate(): int
+    {
+        $ligne = $this->connection->fetchAssociative("SHOW SESSION STATUS LIKE 'Com_update'");
+        self::assertIsArray($ligne, 'SHOW SESSION STATUS LIKE \'Com_update\' doit renvoyer une ligne.');
+
+        return (int) $ligne['Value'];
+    }
+
+    // ------------------------------------------------------------------
     // Document inexistant → 404
     // ------------------------------------------------------------------
 
