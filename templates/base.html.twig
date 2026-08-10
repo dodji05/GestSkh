@@ -24,8 +24,19 @@
         <div id="app-shell"
              class="shell--{{ disposition }}{{ reduite and disposition == 'laterale' ? ' shell--reduite' : '' }}"
              data-controller="layout"
-             data-layout-target="shell">
+             data-layout-target="shell"
+             data-layout-csrf-token-value="{{ csrf_token('preference-affichage') }}">
             {% if app.user %}
+                <div class="shell-toolbar">
+                    <button type="button" class="shell-toolbar__btn" data-action="layout#toggleDisposition">
+                        {{ disposition == 'laterale' ? 'Disposition haute' : 'Disposition latérale' }}
+                    </button>
+                    {% if disposition == 'laterale' %}
+                        <button type="button" class="shell-toolbar__btn" data-action="layout#toggleReduction">
+                            {{ reduite ? 'Étendre' : 'Réduire' }}
+                        </button>
+                    {% endif %}
+                </div>
                 {% include '_navigation.html.twig' %}
             {% endif %}
             {% block body %}{% endblock %}
