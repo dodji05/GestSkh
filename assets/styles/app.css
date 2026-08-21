@@ -38,6 +38,16 @@
     min-width: 0;
 }
 
+/* La classe utilitaire Bootstrap ".flex-column" porte !important : une
+   règle sans !important en face ne peut jamais la contredire, quelle que
+   soit sa spécificité (constaté en Tâche 6, ronde 3 — la disposition haute
+   restait verticale malgré la règle "row" ci-dessous). Le twig ne pose donc
+   plus "flex-column" du tout (seulement class="nav") : c'est ce fichier qui
+   fixe entièrement le sens de la liste par disposition. */
+#app-shell.shell--laterale > nav .nav {
+    flex-direction: column;
+}
+
 /* Nav réduite à une largeur d'icônes */
 #app-shell.shell--laterale.shell--reduite > nav {
     flex: 0 0 60px;
@@ -69,10 +79,10 @@
     transition: width 0.2s ease;
 }
 
-/* Le twig applique "nav flex-column" par défaut (pensé pour la sidebar
-   latérale) ; en disposition haute on annule cette colonne pour retrouver
-   le comportement en ligne natif de .nav Bootstrap (sans quoi la liste
-   resterait verticale et reproduirait le chevauchement corrigé ici). */
+/* Pendant de la règle "column" ci-dessus pour la disposition latérale :
+   ici la liste passe en ligne (voir le commentaire sur !important plus
+   haut — c'est pour cette même raison qu'aucune classe Bootstrap
+   "flex-row"/"flex-column" n'est posée côté Twig). */
 #app-shell.shell--haute > nav .nav {
     flex-direction: row;
     flex-wrap: wrap;
