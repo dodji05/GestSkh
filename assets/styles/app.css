@@ -94,6 +94,7 @@
  * ronde applique directement les classes Bootstrap dans le twig. */
 .shell-toolbar {
     display: flex;
+    align-items: flex-start;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     background-color: #f8f9fa;
