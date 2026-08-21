@@ -21,25 +21,48 @@
     <body>
         {% set disposition = app.session ? app.session.get('ui.disposition', 'laterale') : 'laterale' %}
         {% set reduite = app.session ? app.session.get('ui.reduite', false) : false %}
+        {#
+         # #app-shell n'a JAMAIS plus de 2 enfants directs (.shell-nav-wrapper
+         # + .shell-main), authentifié ou non — Tâche 6 (revue finale
+         # whole-branch, findings Critical 1/2/3) : avec le body livré tel
+         # quel (plusieurs éléments racine par écran : h1, formulaire, table,
+         # nav de pagination...) et un sélecteur ":not(nav)" générique, ces
+         # éléments devenaient eux-mêmes des items de la rangée flex de
+         # #app-shell — chaque écran s'affichait en colonnes juxtaposées, et
+         # tout <nav> de pagination du contenu métier (ex.
+         # vente/recherche/liste.html.twig) était capturé par les règles CSS
+         # de la barre latérale. Un seul conteneur <main> enveloppe
+         # maintenant TOUT {% block body %}, et la barre d'outils vit dans le
+         # même wrapper que la nav (jamais un 3e item de la rangée) — voir
+         # assets/styles/app.css pour la mécanique de disposition qui en
+         # découle, entièrement par classes explicites, plus aucun
+         # sélecteur de type "nav" générique ni ":not()".
+         #}
         <div id="app-shell"
              class="shell--{{ disposition }}{{ reduite and disposition == 'laterale' ? ' shell--reduite' : '' }}"
+             {% if app.user %}
              data-controller="layout"
              data-layout-target="shell"
-             data-layout-csrf-token-value="{{ csrf_token('preference-affichage') }}">
+             data-layout-csrf-token-value="{{ csrf_token('preference-affichage') }}"
+             {% endif %}>
             {% if app.user %}
-                <div class="shell-toolbar">
-                    <button type="button" class="shell-toolbar__btn" data-action="layout#toggleDisposition">
-                        {{ disposition == 'laterale' ? 'Disposition haute' : 'Disposition latérale' }}
-                    </button>
-                    {% if disposition == 'laterale' %}
-                        <button type="button" class="shell-toolbar__btn" data-action="layout#toggleReduction">
-                            {{ reduite ? 'Étendre' : 'Réduire' }}
+                <div class="shell-nav-wrapper">
+                    <div class="shell-toolbar">
+                        <button type="button" class="shell-toolbar__btn" data-action="layout#toggleDisposition">
+                            {{ disposition == 'laterale' ? 'Disposition haute' : 'Disposition latérale' }}
                         </button>
-                    {% endif %}
+                        {% if disposition == 'laterale' %}
+                            <button type="button" class="shell-toolbar__btn" data-action="layout#toggleReduction">
+                                {{ reduite ? 'Étendre' : 'Réduire' }}
+                            </button>
+                        {% endif %}
+                    </div>
+                    {% include '_navigation.html.twig' %}
                 </div>
-                {% include '_navigation.html.twig' %}
             {% endif %}
-            {% block body %}{% endblock %}
+            <main class="shell-main">
+                {% block body %}{% endblock %}
+            </main>
         </div>
     </body>
 </html>

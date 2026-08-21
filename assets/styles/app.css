@@ -3,6 +3,19 @@
  * Bootstrap fournit couleurs/espacement/composants ; ce fichier ne gère que
  * ce que Bootstrap ne fournit pas nativement : le squelette de layout
  * nav + zone principale et ses deux dispositions (latérale / haute).
+ *
+ * Revue finale whole-branch (Tâche 6, findings Critical 1/2/3) : la
+ * version précédente utilisait des sélecteurs de TYPE ("nav", ":not(nav)")
+ * plutôt que des CLASSES explicites. #app-shell est un flex container ;
+ * tout élément racine de {% block body %} (h1, formulaire, table, <nav>
+ * de pagination d'un écran métier...) devenait donc lui-même un item de
+ * la rangée flex — écrans affichés en colonnes juxtaposées, tout <nav> de
+ * contenu capturé par le style de la barre latérale. Corrigé en donnant à
+ * CHAQUE zone de la coquille une classe dédiée (.shell-nav-wrapper,
+ * .shell-nav, .shell-main) et en ne ciblant plus jamais un sélecteur de
+ * type générique ni ":not()" — #app-shell n'a par construction que 2
+ * enfants directs (template base.html.twig), donc plus aucun risque de
+ * capturer un élément de contenu imprévu.
  */
 
 #app-shell {
@@ -10,51 +23,139 @@
     min-height: 100vh;
 }
 
-/* Fond + espacement de la nav, communs aux 3 dispositions, pour qu'elle ne
-   chevauche jamais le contenu principal (la liste Bootstrap .nav est en
-   elle-même sans padding/fond : c'est ce bloc qui les fournit). */
-#app-shell nav {
-    background-color: #f8f9fa;
-    padding: 0.75rem;
-    box-sizing: border-box;
-}
-
-/* --- Disposition latérale (par défaut) --- */
-
 #app-shell.shell--laterale {
     flex-direction: row;
 }
 
-#app-shell.shell--laterale > nav {
+#app-shell.shell--haute {
+    flex-direction: column;
+}
+
+/* --- Zone de contenu principal (toujours le 2e/dernier enfant) --- */
+
+.shell-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* --- Wrapper nav + barre d'outils (toolbar ET nav dans le MÊME item de
+   la rangée/colonne : jamais un 3e item flex séparé, ce qui causait
+   l'étirement en hauteur/largeur du finding Critical 3) --- */
+
+.shell-nav-wrapper {
+    display: flex;
+    background-color: #f8f9fa;
+}
+
+#app-shell.shell--laterale > .shell-nav-wrapper {
     flex: 0 0 240px;
     width: 240px;
+    flex-direction: column;
     overflow: hidden;
     border-right: 1px solid #dee2e6;
     transition: width 0.2s ease, flex-basis 0.2s ease;
 }
 
-#app-shell.shell--laterale > :not(nav) {
+#app-shell.shell--laterale.shell--reduite > .shell-nav-wrapper {
+    flex: 0 0 60px;
+    width: 60px;
+}
+
+#app-shell.shell--haute > .shell-nav-wrapper {
+    flex: 0 0 auto;
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    border-bottom: 1px solid #dee2e6;
+}
+
+/* --- Barre d'outils (bascule disposition / réduction) --- */
+
+.shell-toolbar {
+    display: flex;
+    align-items: flex-start;
+    flex-shrink: 0;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+}
+
+#app-shell.shell--haute .shell-toolbar {
+    padding: 0.5rem;
+}
+
+/* Reproduit l'apparence Bootstrap 5.3 "btn btn-sm btn-outline-secondary"
+ * en CSS pur (le markup des boutons vit dans base.html.twig, pas dans un
+ * template que .shell-toolbar__btn pourrait référencer via une classe
+ * Bootstrap directement sans y toucher). var(--bs-secondary) reprend la
+ * variable réellement exposée par bootstrap.min.css, avec repli sur sa
+ * valeur connue si la variable n'était pas définie pour une raison
+ * quelconque. */
+.shell-toolbar__btn {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--bs-secondary, #6c757d);
+    text-align: center;
+    vertical-align: middle;
+    cursor: pointer;
+    background-color: transparent;
+    border: 1px solid var(--bs-secondary, #6c757d);
+    border-radius: 0.25rem;
+    transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out,
+        border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.shell-toolbar__btn:hover {
+    color: #fff;
+    background-color: var(--bs-secondary, #6c757d);
+    border-color: var(--bs-secondary, #6c757d);
+}
+
+.shell-toolbar__btn:focus-visible {
+    box-shadow: 0 0 0 0.25rem rgba(108, 117, 125, 0.5);
+    outline: 0;
+}
+
+/* --- Nav (liste des liens par domaine) --- */
+
+.shell-nav {
+    padding: 0.75rem;
     flex: 1 1 auto;
     min-width: 0;
 }
 
 /* La classe utilitaire Bootstrap ".flex-column" porte !important : une
    règle sans !important en face ne peut jamais la contredire, quelle que
-   soit sa spécificité (constaté en Tâche 6, ronde 3 — la disposition haute
-   restait verticale malgré la règle "row" ci-dessous). Le twig ne pose donc
+   soit sa spécificité (constaté en Tâche 6, ronde 3). Le twig ne pose donc
    plus "flex-column" du tout (seulement class="nav") : c'est ce fichier qui
    fixe entièrement le sens de la liste par disposition. */
-#app-shell.shell--laterale > nav .nav {
+#app-shell.shell--laterale .shell-nav .nav {
     flex-direction: column;
 }
 
-/* Nav réduite à une largeur d'icônes */
-#app-shell.shell--laterale.shell--reduite > nav {
-    flex: 0 0 60px;
-    width: 60px;
+#app-shell.shell--haute .shell-nav .nav {
+    flex-direction: row;
+    flex-wrap: wrap;
 }
 
-#app-shell.shell--laterale.shell--reduite > nav .nav-label {
+/* Nav réduite à une largeur d'icônes : le libellé texte est masqué
+ * (visually-hidden, lisible aux lecteurs d'écran) et remplacé visuellement
+ * par une initiale (.nav-abbr) + un `title` HTML natif au survol — pas de
+ * véritable jeu d'icônes SVG (hors périmètre de ce module), mais jamais
+ * une colonne vide de liens aveugles (finding Important 4). */
+.nav-abbr {
+    display: none;
+}
+
+#app-shell.shell--laterale.shell--reduite .shell-nav .nav-abbr {
+    display: inline-block;
+    font-weight: 600;
+}
+
+#app-shell.shell--laterale.shell--reduite .shell-nav .nav-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -64,77 +165,4 @@
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border: 0;
-}
-
-/* --- Disposition haute --- */
-
-#app-shell.shell--haute {
-    flex-direction: column;
-}
-
-#app-shell.shell--haute > nav {
-    flex: 0 0 auto;
-    width: 100%;
-    border-bottom: 1px solid #dee2e6;
-    transition: width 0.2s ease;
-}
-
-/* Pendant de la règle "column" ci-dessus pour la disposition latérale :
-   ici la liste passe en ligne (voir le commentaire sur !important plus
-   haut — c'est pour cette même raison qu'aucune classe Bootstrap
-   "flex-row"/"flex-column" n'est posée côté Twig). */
-#app-shell.shell--haute > nav .nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-}
-
-#app-shell.shell--haute > :not(nav) {
-    flex: 1 1 auto;
-    width: 100%;
-}
-
-/* --- Barre d'outils (bascule disposition / réduction) ---
- * Le markup de .shell-toolbar / .shell-toolbar__btn vit dans
- * templates/base.html.twig, hors périmètre autorisé de cette correction
- * (seuls _navigation.html.twig et app.css peuvent être modifiés ici).
- * On reproduit donc ici, en CSS pur, l'apparence Bootstrap 5.3
- * "btn btn-sm btn-outline-secondary" (valeurs reprises telles quelles de
- * bootstrap.min.css : couleur --bs-secondary #6c757d, densité .btn-sm)
- * plutôt que d'inventer une palette custom, en attendant qu'une prochaine
- * ronde applique directement les classes Bootstrap dans le twig. */
-.shell-toolbar {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    background-color: #f8f9fa;
-    border-bottom: 1px solid #dee2e6;
-}
-
-.shell-toolbar__btn {
-    display: inline-block;
-    padding: 0.25rem 0.5rem;
-    font-size: 0.875rem;
-    font-weight: 400;
-    line-height: 1.5;
-    color: #6c757d;
-    text-align: center;
-    vertical-align: middle;
-    cursor: pointer;
-    background-color: transparent;
-    border: 1px solid #6c757d;
-    border-radius: 0.25rem;
-    transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out,
-        border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
-}
-
-.shell-toolbar__btn:hover {
-    color: #fff;
-    background-color: #6c757d;
-    border-color: #6c757d;
-}
-
-.shell-toolbar__btn:focus-visible {
-    box-shadow: 0 0 0 0.25rem rgba(108, 117, 125, 0.5);
-    outline: 0;
 }
