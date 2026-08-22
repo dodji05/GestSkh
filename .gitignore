@@ -10,8 +10,12 @@
 
 ###> symfony/asset-mapper ###
 /public/assets/
-/assets/vendor/
+/assets/vendor/*
 ###< symfony/asset-mapper ###
+
+# AdminLTE 4.8.5 (MIT) — fichiers vendorisés manuellement (pas gérés par importmap:install,
+# doivent donc être versionnés pour survivre à un clone/CI propre).
+!/assets/vendor/adminlte/
 
 ###> phpunit/phpunit ###
 /phpunit.xml

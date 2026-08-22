@@ -5,8 +5,10 @@ import './stimulus_bootstrap.js';
  * This file will be included onto the page via the importmap() Twig function,
  * which should already be in your base.html.twig.
  */
-// Bootstrap 5 : CSS uniquement (pas le bundle JS — toute l'interactivité passe par Stimulus).
-import 'bootstrap/dist/css/bootstrap.min.css';
+// AdminLTE 4 (bundle Bootstrap 5 complet + composants) remplace bootstrap.min.css seul —
+// ne JAMAIS charger les deux CSS ensemble (adminlte.css redéfinit déjà toutes les
+// variables --bs-*, un second chargement de bootstrap.min.css les écraserait).
+import './vendor/adminlte/adminlte.min.css';
+import './vendor/adminlte/adminlte.min.js';
+import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './styles/app.css';
-
-console.log('This log comes from assets/app.js - welcome to AssetMapper! 🎉');
