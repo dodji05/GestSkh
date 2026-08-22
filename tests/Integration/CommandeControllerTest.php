@@ -25,6 +25,10 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  * `EntreeStockControllerTest` vis-à-vis de `SaisirEntreeStockUseCaseTest`
  * (M3).
  *
+ * Rôle habilité à créer un bon de commande (Cas 1) : révisé en v2.2
+ * (docs/00_REVISION_v2.2_Permission_Creation_Commande.md) — c'est le
+ * magasinier, pas la secrétaire (qui garde `REGULARISER_COMMANDE`).
+ *
  * ISOLATION — même patron que `EntreeStockControllerTest` : `disableReboot()`
  * pour garder une seule connexion DBAL sur toute la séquence de requêtes, et
  * un rollback en tearDown().
@@ -79,14 +83,14 @@ final class CommandeControllerTest extends WebTestCase
     }
 
     /**
-     * Permission `Permission::CREER_COMMANDE` (secrétaire + admin) : un
-     * magasinier n'a pas ce droit, refus réel (403) prouvé via HTTP, pas
-     * seulement via `PermissionVoter` en isolation.
+     * Permission `Permission::CREER_COMMANDE` (magasinier + admin, révision
+     * v2.2) : une secrétaire n'a plus ce droit, refus réel (403) prouvé via
+     * HTTP, pas seulement via `PermissionVoter` en isolation.
      */
-    public function testUnMagasinierEstRefuseAvec403(): void
+    public function testUneSecretaireEstRefuseeAvec403(): void
     {
-        $magasinier = $this->creerUtilisateurJetable('magasinier', ['ROLE_MAGASINIER']);
-        $this->client->loginUser($magasinier);
+        $secretaire = $this->creerUtilisateurJetable('secretaire', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
 
         $this->client->request('GET', '/commandes/nouveau');
 
@@ -95,17 +99,17 @@ final class CommandeControllerTest extends WebTestCase
 
     /**
      * Cloisonnement (décision #4, défense en profondeur posée dans le
-     * CONTRÔLEUR) : une secrétaire rattachée au magasin 1 qui soumet, via
+     * CONTRÔLEUR) : un magasinier rattaché au magasin 1 qui soumet, via
      * une requête forgée, un produit du magasin 2 (que `commun` soit coché
-     * ou non) est refusée avec un 403 — AVANT tout appel au use case, donc
+     * ou non) est refusé avec un 403 — AVANT tout appel au use case, donc
      * avant même la vérification RG-VTE-04. Rien n'est écrit.
      */
     public function testUnProduitHorsPerimetreEstRefuseMemeSansCommun(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('secretaire-perimetre', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
+        $magasinier = $this->creerUtilisateurJetable('magasinier-perimetre', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        $this->client->loginUser($magasinier);
 
         $client = $this->creerClientJetable();
         $produitMagasin2 = $this->creerProduitJetable($this->magasin2);
@@ -136,17 +140,17 @@ final class CommandeControllerTest extends WebTestCase
     }
 
     /**
-     * Cas nominal bout en bout : une secrétaire du magasin 1 crée un bon de
+     * Cas nominal bout en bout : un magasinier du magasin 1 crée un bon de
      * commande sur un produit de son propre magasin — la commande est
      * enregistrée, le magasin du document est dérivé de ce produit (décision
      * #1bis), aucun mouvement de stock n'est généré.
      */
-    public function testUneSecretaireDuMagasin1PeutCreerUneCommandeSurSonMagasin(): void
+    public function testUnMagasinierDuMagasin1PeutCreerUneCommandeSurSonMagasin(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('secretaire-nominal', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
+        $magasinier = $this->creerUtilisateurJetable('magasinier-nominal', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        $this->client->loginUser($magasinier);
 
         $client = $this->creerClientJetable();
         $produit = $this->creerProduitJetable($this->magasin1);
@@ -156,7 +160,7 @@ final class CommandeControllerTest extends WebTestCase
         self::assertStringContainsString(
             (string) $produit->getReference(),
             $crawler->filter('form')->last()->text(),
-            'Le sélecteur de produits doit proposer les produits du magasin de la secrétaire.',
+            'Le sélecteur de produits doit proposer les produits du magasin du magasinier.',
         );
 
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
@@ -198,10 +202,10 @@ final class CommandeControllerTest extends WebTestCase
      */
     public function testUneSoumissionSansDateNiNumeroDeBonDeCommandeEstRefusee(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('secretaire-sans-date', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
+        $magasinier = $this->creerUtilisateurJetable('magasinier-sans-date', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        $this->client->loginUser($magasinier);
 
         $client = $this->creerClientJetable();
         $produit = $this->creerProduitJetable($this->magasin1);
@@ -234,20 +238,20 @@ final class CommandeControllerTest extends WebTestCase
     }
 
     /**
-     * Fix I-1 (revue finale sous-lot ①, Important tranché) : une secrétaire
-     * non-admin rattachée au magasin 1 qui coche `commun` DOIT pouvoir créer
+     * Fix I-1 (revue finale sous-lot ①, Important tranché) : un magasinier
+     * non-admin rattaché au magasin 1 qui coche `commun` DOIT pouvoir créer
      * un document `commun` avec des lignes des DEUX magasins — le
      * cloisonnement (défense en profondeur) doit être levé dans ce cas
      * précis, cohérent avec RG-VTE-04 (use case) qui l'autorise déjà.
      * Preuve HTTP réelle : succès (redirection), pas 403, et les deux
      * lignes sont bien persistées.
      */
-    public function testUneSecretaireNonAdminPeutCreerUnDocumentCommunAvecLesDeuxMagasins(): void
+    public function testUnMagasinierNonAdminPeutCreerUnDocumentCommunAvecLesDeuxMagasins(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('secretaire-commun', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
+        $magasinier = $this->creerUtilisateurJetable('magasinier-commun', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        $this->client->loginUser($magasinier);
 
         $client = $this->creerClientJetable();
         $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
@@ -294,10 +298,10 @@ final class CommandeControllerTest extends WebTestCase
      */
     public function testUnRefusEnPostAvecCommunCocheReaffricheLaCaseToujoursCochee(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('secretaire-refus-commun', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
+        $magasinier = $this->creerUtilisateurJetable('magasinier-refus-commun', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        $this->client->loginUser($magasinier);
 
         $produitMagasin1 = $this->creerProduitJetable($this->magasin1);
 

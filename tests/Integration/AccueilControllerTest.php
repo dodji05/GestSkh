@@ -173,12 +173,12 @@ final class AccueilControllerTest extends WebTestCase
 
     /**
      * VENTE_DIRECTE et LIVRAISON_SANS_BC sont ouvertes à
-     * ROLE_MAGASINIER/ROLE_SECRETAIRE/ROLE_ADMIN (`PermissionVoter::ROLES_PAR_PERMISSION`) :
-     * un magasinier doit voir ses 2 liens de création. CREER_COMMANDE est
-     * réservée secrétaire/admin : le lien `commande_nouveau` doit lui rester
-     * invisible.
+     * ROLE_MAGASINIER/ROLE_SECRETAIRE/ROLE_ADMIN (`PermissionVoter::ROLES_PAR_PERMISSION`).
+     * CREER_COMMANDE est réservée magasinier/admin depuis la révision v2.2
+     * (docs/00_REVISION_v2.2_Permission_Creation_Commande.md) : un
+     * magasinier doit donc voir ses 3 liens de création.
      */
-    public function testUnMagasinierVoitSesDeuxLiensDeCreationMaisPasCommande(): void
+    public function testUnMagasinierVoitSesTroisLiensDeCreation(): void
     {
         $utilisateur = $this->creerUtilisateurJetable('nav-magasinier-creation', ['ROLE_MAGASINIER']);
         $this->client->loginUser($utilisateur);
@@ -196,7 +196,26 @@ final class AccueilControllerTest extends WebTestCase
         self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlLivraisonSansBc)), 'LIVRAISON_SANS_BC (magasinier/secrétaire/admin) : un magasinier doit voir le lien Livraison sans BC.');
 
         $urlCommande = $router->generate('commande_nouveau');
-        self::assertCount(0, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (secrétaire/admin) : un magasinier ne doit pas voir le lien Commande.');
+        self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (magasinier/admin, révision v2.2) : un magasinier doit voir le lien Nouveau bon de commande.');
+    }
+
+    /**
+     * Pendant de `testUnMagasinierVoitSesTroisLiensDeCreation` : depuis la
+     * révision v2.2, CREER_COMMANDE est retirée à ROLE_SECRETAIRE — le lien
+     * `commande_nouveau` doit désormais lui être invisible, alors qu'il
+     * lui était accessible avant cette révision.
+     */
+    public function testUneSecretaireNeVoitPasLeLienCommande(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('nav-secretaire-commande', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($utilisateur);
+
+        $crawler = $this->client->request('GET', '/');
+
+        self::assertResponseIsSuccessful();
+
+        $urlCommande = self::getContainer()->get('router')->generate('commande_nouveau');
+        self::assertCount(0, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (magasinier/admin, révision v2.2) : une secrétaire ne doit plus voir le lien Nouveau bon de commande.');
     }
 
     /**

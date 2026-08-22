@@ -413,19 +413,21 @@ final class BonLivraisonControllerTest extends WebTestCase
 
     /**
      * Tâche 7 (brief) : parcours nominal COMPLET de bout en bout, en une
-     * seule séquence de requêtes HTTP — création du BC (secrétaire,
-     * `CREER_COMMANDE`) → préparation du BL (magasinier, `VALIDER_BL`) →
-     * validation par POST → stock décrémenté (lecture SQL directe) →
-     * `RefBonLivraison` mis à jour. Chaque étape est déjà couverte
+     * seule séquence de requêtes HTTP — création du BC (magasinier,
+     * `CREER_COMMANDE`, révision v2.2) → préparation du BL (secrétaire,
+     * `VALIDER_BL`) → validation par POST → stock décrémenté (lecture SQL
+     * directe) → `RefBonLivraison` mis à jour. Deux rôles différents à
+     * chaque étape, volontairement : prouve que le workflow ne dépend pas
+     * du même utilisateur de bout en bout. Chaque étape est déjà couverte
      * isolément (ici ou dans `CommandeControllerTest`), mais aucun test
      * existant n'enchaîne les trois dans la même séquence HTTP.
      */
     public function testParcoursNominalCompletDeLaCreationDuBCALaValidationDuBL(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('secretaire-e2e', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
+        $magasinierBc = $this->creerUtilisateurJetable('magasinier-e2e-bc', ['ROLE_MAGASINIER']);
+        $magasinierBc->setMagasin($this->magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        $this->client->loginUser($magasinierBc);
 
         $produit = $this->creerProduitJetable($this->magasin1);
         $this->approvisionnerJetable($produit, 25);
@@ -459,17 +461,18 @@ final class BonLivraisonControllerTest extends WebTestCase
         self::assertNotFalse($commandeRow, 'Le BC doit avoir été créé via HTTP.');
         $idCommande = (string) $commandeRow['IDCommande'];
 
-        // Étape suivante : le magasinier du même magasin prépare puis valide
-        // le BL. `$this->magasin1` a été chargé en setUp() avant toute
-        // requête HTTP ; après deux requêtes déjà effectuées ci-dessus, la
-        // référence en mémoire peut être détachée de l'identity map — on la
-        // recharge donc explicitement avant de l'associer.
-        $magasinier = $this->creerUtilisateurJetable('magasinier-e2e', ['ROLE_MAGASINIER']);
+        // Étape suivante : une secrétaire du même magasin prépare puis valide
+        // le BL (VALIDER_BL reste magasinier + secrétaire + admin, inchangé
+        // par la révision v2.2). `$this->magasin1` a été chargé en setUp()
+        // avant toute requête HTTP ; après deux requêtes déjà effectuées
+        // ci-dessus, la référence en mémoire peut être détachée de l'identity
+        // map — on la recharge donc explicitement avant de l'associer.
+        $secretaireBl = $this->creerUtilisateurJetable('secretaire-e2e-bl', ['ROLE_SECRETAIRE']);
         $magasin1Recharge = $this->entityManager->getRepository(Magasin::class)->find($this->magasin1->getIdMagasin());
         self::assertInstanceOf(Magasin::class, $magasin1Recharge);
-        $magasinier->setMagasin($magasin1Recharge);
+        $secretaireBl->setMagasin($magasin1Recharge);
         $this->entityManager->flush();
-        $this->client->loginUser($magasinier);
+        $this->client->loginUser($secretaireBl);
 
         $crawlerPreparation = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $idCommande));
         self::assertResponseIsSuccessful();

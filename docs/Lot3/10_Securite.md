@@ -7,8 +7,8 @@
 
 | Rôle | Code Symfony | Correspondance actuelle | Périmètre |
 |---|---|---|---|
-| Magasinier | `ROLE_MAGASINIER` | MAGASINIER (comptes MAGASIN1, MAGASIN2) | Approvisionnements, livraisons, inventaires, stock de **son** magasin |
-| Secrétaire / Commerciale | `ROLE_SECRETAIRE` | SECRETAIRE (comptes SECRETAIRE, COMMERCIALE) | Commandes, ventes, régularisations, référentiels tiers |
+| Magasinier | `ROLE_MAGASINIER` | MAGASINIER (comptes MAGASIN1, MAGASIN2) | Commandes (création, Cas 1), approvisionnements, livraisons, inventaires, stock de **son** magasin |
+| Secrétaire / Commerciale | `ROLE_SECRETAIRE` | SECRETAIRE (comptes SECRETAIRE, COMMERCIALE) | Ventes, régularisations de commandes, référentiels tiers |
 | Administrateur | `ROLE_ADMIN` | Administrateur = 1 | Tout, plus paramétrage, compensations, audit, exports |
 
 Hiérarchie : `ROLE_ADMIN` hérite de `ROLE_SECRETAIRE` et `ROLE_MAGASINIER`. Comptes **nominatifs obligatoires** (RG-SEC-01) : l'imputabilité de l'audit repose dessus. Les 4 comptes fonctionnels actuels sont convertis en comptes nominatifs à la bascule.
@@ -32,7 +32,7 @@ Légende : ● autorisé · ○ lecture seule · — interdit
 | Modifier / annuler une entrée | ● | — | ● |
 | Consulter l'historique | ● | ● | ● |
 | **Ventes** | | | |
-| Créer un bon de commande (Cas 1, SLC) | — | ● | ● |
+| Créer un bon de commande (Cas 1, SLC) | ● | — | ● |
 | Vente directe (VD, Cas 3) | ● | ● | ● |
 | Livraison sans BC (SBC, Cas 2) | ● | ● | ● |
 | Valider un bon de livraison | ● | ● | ● |

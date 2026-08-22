@@ -201,9 +201,9 @@ final class CommandeController extends AbstractController
      *
      * Permission `Permission::VALIDER_BL` (magasinier + secrétaire + admin) :
      * celui qui peut valider un BL doit pouvoir voir quelles commandes en
-     * attendent un — pas `CREER_COMMANDE` (secrétaire + admin uniquement,
-     * exclurait à tort le magasinier de ce listing alors que c'est
-     * précisément lui qui livre).
+     * attendent un — pas `CREER_COMMANDE` (magasinier + admin uniquement
+     * depuis la révision de la matrice, exclurait à tort la secrétaire de ce
+     * listing alors qu'elle reste habilitée à valider un BL).
      *
      * Cloisonnement déjà appliqué par
      * `EtatCommandeCalculateur::commandesNonSoldeesVisiblesPar()` →

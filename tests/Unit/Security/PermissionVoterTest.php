@@ -66,7 +66,7 @@ final class PermissionVoterTest extends TestCase
     public function testIsGrantedAvecInstanceDEnumAccordeLAccesPourUnRoleAutorise(): void
     {
         $voter = $this->creerVoter();
-        $token = $this->creerToken($this->creerUtilisateur('secretaire@skh.test'), ['ROLE_SECRETAIRE']);
+        $token = $this->creerToken($this->creerUtilisateur('magasinier@skh.test'), ['ROLE_MAGASINIER']);
 
         // Appel naturel : l'INSTANCE de l'enum, pas Permission::CREER_COMMANDE->value.
         $resultat = $voter->vote($token, null, [Permission::CREER_COMMANDE]);
@@ -74,7 +74,7 @@ final class PermissionVoterTest extends TestCase
         self::assertSame(
             VoterInterface::ACCESS_GRANTED,
             $resultat,
-            'isGranted(Permission::CREER_COMMANDE, ...) doit accorder l\'accès à ROLE_SECRETAIRE — '
+            'isGranted(Permission::CREER_COMMANDE, ...) doit accorder l\'accès à ROLE_MAGASINIER — '
             .'si ce test échoue avec ACCESS_ABSTAIN, supports() rejette silencieusement l\'instance d\'enum.'
         );
     }
@@ -82,10 +82,11 @@ final class PermissionVoterTest extends TestCase
     public function testIsGrantedAvecInstanceDEnumRefuseLAccesPourUnRoleNonAutorise(): void
     {
         $voter = $this->creerVoter();
-        $token = $this->creerToken($this->creerUtilisateur('magasinier@skh.test'), ['ROLE_MAGASINIER']);
+        $token = $this->creerToken($this->creerUtilisateur('secretaire@skh.test'), ['ROLE_SECRETAIRE']);
 
-        // CREER_COMMANDE est réservé à ROLE_SECRETAIRE/ROLE_ADMIN : un magasinier
-        // seul doit être refusé — et non pas abstenu (ce qui masquerait le bug).
+        // CREER_COMMANDE est réservé à ROLE_MAGASINIER/ROLE_ADMIN (révision v2.2,
+        // docs/00_REVISION_v2.2_Permission_Creation_Commande.md) : une secrétaire
+        // seule doit être refusée — et non pas abstenue (ce qui masquerait le bug).
         $resultat = $voter->vote($token, null, [Permission::CREER_COMMANDE]);
 
         self::assertSame(VoterInterface::ACCESS_DENIED, $resultat);
@@ -94,7 +95,7 @@ final class PermissionVoterTest extends TestCase
     public function testIsGrantedAvecLaValeurStringFonctionneAussi(): void
     {
         $voter = $this->creerVoter();
-        $token = $this->creerToken($this->creerUtilisateur('secretaire@skh.test'), ['ROLE_SECRETAIRE']);
+        $token = $this->creerToken($this->creerUtilisateur('magasinier@skh.test'), ['ROLE_MAGASINIER']);
 
         $resultat = $voter->vote($token, null, [Permission::CREER_COMMANDE->value]);
 
@@ -223,8 +224,8 @@ final class PermissionVoterTest extends TestCase
         yield 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS × Admin (●)' => [Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS, ['ROLE_ADMIN'], true];
 
         // Ventes.
-        yield 'CREER_COMMANDE × Magasinier (—)' => [Permission::CREER_COMMANDE, ['ROLE_MAGASINIER'], false];
-        yield 'CREER_COMMANDE × Secrétaire (●)' => [Permission::CREER_COMMANDE, ['ROLE_SECRETAIRE'], true];
+        yield 'CREER_COMMANDE × Magasinier (●)' => [Permission::CREER_COMMANDE, ['ROLE_MAGASINIER'], true];
+        yield 'CREER_COMMANDE × Secrétaire (—)' => [Permission::CREER_COMMANDE, ['ROLE_SECRETAIRE'], false];
         yield 'CREER_COMMANDE × Admin (●)' => [Permission::CREER_COMMANDE, ['ROLE_ADMIN'], true];
 
         yield 'VENTE_DIRECTE × Magasinier (●)' => [Permission::VENTE_DIRECTE, ['ROLE_MAGASINIER'], true];

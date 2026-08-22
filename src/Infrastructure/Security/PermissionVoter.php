@@ -65,13 +65,17 @@ final class PermissionVoter extends Voter
 
         // Secrétaire ou administrateur (la hiérarchie de rôle fait le reste :
         // ROLE_ADMIN se résout aussi en ROLE_SECRETAIRE, cf. security.yaml).
-        Permission::CREER_COMMANDE->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::REGULARISER_COMMANDE->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::GERER_TIERS->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::SUPPRIMER_COMMANDE_SANS_BL->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::CREER_MODIFIER_PRODUIT->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
 
         // Magasinier ou administrateur.
+        // Décision révisée (docs/Lot3/10_Securite.md §2) : la création d'un bon
+        // de commande (Cas 1, ALC) revient au magasinier, pas à la secrétaire —
+        // c'est lui qui connaît les besoins réels de son magasin. Retiré de
+        // ROLE_SECRETAIRE (précédemment seul rôle habilité avec ROLE_ADMIN).
+        Permission::CREER_COMMANDE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::SAISIR_ENTREE_STOCK->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::MODIFIER_ANNULER_ENTREE_STOCK->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::CREER_SAISIR_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
