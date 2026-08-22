@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Integration;
 
 use App\Application\Command\CreerModifierProduitCommande;
+use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
@@ -47,6 +50,8 @@ final class CommandeControllerTest extends WebTestCase
 
     private CreerModifierProduitUseCase $creerProduitUseCase;
 
+    private SaisirEntreeStockUseCase $saisirEntreeStockUseCase;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -62,6 +67,7 @@ final class CommandeControllerTest extends WebTestCase
         $this->connection = $this->entityManager->getConnection();
         $this->passwordHasher = self::getContainer()->get(UserPasswordHasherInterface::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
+        $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -176,7 +182,11 @@ final class CommandeControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/commandes/nouveau');
+        self::assertResponseRedirects();
+        self::assertMatchesRegularExpression(
+            '#^/commandes/\d+/confirmation$#',
+            (string) $this->client->getResponse()->headers->get('Location'),
+        );
 
         $commande = $this->connection->fetchAssociative(
             'SELECT * FROM Commande WHERE IDClient = ?',
@@ -274,7 +284,12 @@ final class CommandeControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/commandes/nouveau', 302, 'Un document commun avec des produits des deux magasins doit réussir (pas de 403).');
+        self::assertResponseRedirects();
+        self::assertMatchesRegularExpression(
+            '#^/commandes/\d+/confirmation$#',
+            (string) $this->client->getResponse()->headers->get('Location'),
+            'Un document commun avec des produits des deux magasins doit réussir (pas de 403).',
+        );
 
         $commande = $this->connection->fetchAssociative(
             'SELECT * FROM Commande WHERE IDClient = ?',
@@ -352,6 +367,24 @@ final class CommandeControllerTest extends WebTestCase
         return $this->creerProduitUseCase->execute(null, $commande, 'testeur.uc-m4-01')->produit;
     }
 
+    private function approvisionnerJetable(Produit $produit, int $quantite): void
+    {
+        $fournisseur = new \App\Domain\Entity\Fournisseur();
+        $fournisseur->setNomFournisseur('Fournisseur T7 '.substr(uniqid(), -8));
+        $this->entityManager->persist($fournisseur);
+        $this->entityManager->flush();
+
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $this->magasin1->getIdMagasin(),
+            idFournisseur: $fournisseur->getIdFournisseur(),
+            refLivraison: 'APP-T7-'.substr(uniqid(), -8),
+            dateAppro: new \DateTimeImmutable('2026-01-01'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        $this->saisirEntreeStockUseCase->execute($commande, 'testeur.t7-confirmation');
+    }
+
     /**
      * @param list<string> $roles
      */
@@ -369,5 +402,107 @@ final class CommandeControllerTest extends WebTestCase
         self::assertNotNull($utilisateur->getId(), 'Précondition : l\'utilisateur jetable doit avoir été réellement persisté.');
 
         return $utilisateur;
+    }
+
+    public function testLecranDeConfirmationAffichesLesTroisActions(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-confirmation', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-CONFIRMATION-ECRAN',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-CONFIRMATION-ECRAN']);
+
+        $crawlerConfirmation = $this->client->request('GET', sprintf('/commandes/%s/confirmation', $idCommande));
+
+        self::assertResponseIsSuccessful();
+
+        $router = self::getContainer()->get('router');
+        self::assertCount(1, $crawlerConfirmation->filter(sprintf('a[href="%s"]', $router->generate('bon_livraison_preparer', ['id' => $idCommande]))));
+        self::assertCount(1, $crawlerConfirmation->filter(sprintf('a[href="%s"]', $router->generate('commande_nouveau'))));
+        self::assertCount(1, $crawlerConfirmation->filter(sprintf('a[href="%s"]', $router->generate('commande_modifier', ['id' => $idCommande]))));
+    }
+
+    public function testLecranDeConfirmationRedirigeVersLaListeSiUnBlExisteDeja(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-confirmation-livree', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $this->approvisionnerJetable($produit, 20);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-DEJA-LIVREE-CTRL',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-DEJA-LIVREE-CTRL']);
+
+        $crawlerPreparation = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $idCommande));
+        $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
+            'num_bon_livraison' => 'BL-DEJA-LIVREE-CTRL',
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfTokenBl,
+        ]);
+        $this->client->request('GET', sprintf('/commandes/%s/confirmation', $idCommande));
+
+        self::assertResponseRedirects('/commandes/livrables');
+    }
+
+    public function testLecranDeConfirmationEstRefuseHorsPerimetre(): void
+    {
+        $magasinierM2 = $this->creerUtilisateurJetable('magasinier-confirmation-hp', ['ROLE_MAGASINIER']);
+        $magasinierM2->setMagasin($this->magasin2);
+        $this->entityManager->flush();
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $magasinierM1 = $this->creerUtilisateurJetable('magasinier-confirmation-m1', ['ROLE_MAGASINIER']);
+        $magasinierM1->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierM1);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-HORS-PERIMETRE-CONF',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-HORS-PERIMETRE-CONF']);
+
+        $this->client->loginUser($magasinierM2);
+        $this->client->request('GET', sprintf('/commandes/%s/confirmation', $idCommande));
+
+        self::assertResponseStatusCodeSame(404);
     }
 }

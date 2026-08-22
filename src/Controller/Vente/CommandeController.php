@@ -7,6 +7,7 @@ namespace App\Controller\Vente;
 use App\Application\Command\CreerCommandeCommande;
 use App\Application\Command\LigneCommandeCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
+use App\Domain\Entity\Commande;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
 use App\Domain\Exception\ClientObligatoireException;
@@ -16,6 +17,8 @@ use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Service\EtatCommandeCalculateur;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\ClientRepository;
+use App\Infrastructure\Repository\CommandeRepository;
+use App\Infrastructure\Repository\LigneCdeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -166,11 +169,9 @@ final class CommandeController extends AbstractController
 
             if ([] === $erreurs) {
                 try {
-                    $useCase->execute($commande, $utilisateur->getUserIdentifier());
+                    $resultat = $useCase->execute($commande, $utilisateur->getUserIdentifier());
 
-                    $this->addFlash('success', 'Bon de commande enregistré.');
-
-                    return $this->redirectToRoute('commande_nouveau');
+                    return $this->redirectToRoute('commande_confirmation', ['id' => $resultat->commande->getIdCommande()]);
                 } catch (
                     ClientObligatoireException|
                     LigneRequiseException|
@@ -191,6 +192,48 @@ final class CommandeController extends AbstractController
             'estAdministrateur' => $perimetre->estAdministrateur,
             'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
             'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+        ]);
+    }
+
+    /**
+     * Écran de confirmation après enregistrement d'un BC — docs/superpowers/specs/2026-08-22-confirmation-bl-et-modification-bc-design.md,
+     * §2. Propose d'enchaîner directement sur `bon_livraison_preparer`
+     * (déjà préempli), de revenir au formulaire vide, ou de modifier le BC
+     * qui vient d'être enregistré. Écran de lecture seule, aucune écriture.
+     */
+    #[Route('/commandes/{id}/confirmation', name: 'commande_confirmation', methods: ['GET'], requirements: ['id' => '\d+'])]
+    public function confirmation(
+        string $id,
+        CommandeRepository $commandeRepository,
+        LigneCdeRepository $ligneCdeRepository,
+        EtatCommandeCalculateur $etatCommandeCalculateur,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CREER_COMMANDE);
+
+        $commande = $commandeRepository->find($id);
+
+        if (!$commande instanceof Commande) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
+        if ('ENREGISTREE' !== $etatCommandeCalculateur->etatLivraison($commande)) {
+            $this->addFlash('info', 'Cette commande a déjà été livrée.');
+
+            return $this->redirectToRoute('commande_livrables');
+        }
+
+        return $this->render('vente/commandes/confirmation.html.twig', [
+            'commande' => $commande,
+            'lignes' => $ligneCdeRepository->findBy(['commande' => $commande]),
         ]);
     }
 

@@ -452,7 +452,11 @@ final class BonLivraisonControllerTest extends WebTestCase
             ],
             '_csrf_token' => $csrfTokenBc,
         ]);
-        self::assertResponseRedirects('/commandes/nouveau');
+        self::assertResponseRedirects();
+        self::assertMatchesRegularExpression(
+            '#^/commandes/\d+/confirmation$#',
+            (string) $this->client->getResponse()->headers->get('Location'),
+        );
 
         $commandeRow = $this->connection->fetchAssociative(
             'SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?',

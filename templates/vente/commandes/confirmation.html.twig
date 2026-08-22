@@ -1,0 +1,36 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Bon de commande enregistré{% endblock %}
+
+{% block body %}
+    <h1>Bon de commande enregistré</h1>
+
+    <p>
+        N° <strong>{{ commande.numeroBonCommande }}</strong> —
+        client : <strong>{{ commande.client ? commande.client.nom : '—' }}</strong> —
+        date : <strong>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</strong>
+    </p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Produit</th>
+                <th>Quantité</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignes %}
+                <tr>
+                    <td>{{ ligne.reference }} — {{ ligne.libProd }}</td>
+                    <td>{{ ligne.quantite }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <p>Voulez-vous enregistrer le Bon de Livraison maintenant ?</p>
+
+    <a class="btn btn-primary" href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}">Oui, livrer maintenant</a>
+    <a class="btn btn-secondary" href="{{ path('commande_nouveau') }}">Non, plus tard</a>
+    <a class="btn btn-secondary" href="{{ path('commande_modifier', { id: commande.idCommande }) }}">Modifier</a>
+{% endblock %}
