@@ -375,13 +375,27 @@ class CommandeRepository extends ServiceEntityRepository
 
     /**
      * Cas 1 (`ALC`) : nombre de commandes déjà enregistrées pour ce magasin
-     * sur ce mois — alimente `GenerateurNumeroBonCommandeCas1` (Task 1).
-     * Implémentation réelle en Task 2 de ce plan ; ce corps est un
-     * placeholder temporaire uniquement pour que `createMock()` reconnaisse
-     * la méthode dans le test unitaire du générateur.
+     * sur ce mois — alimente `GenerateurNumeroBonCommandeCas1` (séquence du
+     * numéro auto-généré). Filtre sur `SaisiLe` (date réelle
+     * d'enregistrement), PAS `DateCommande` (saisie utilisateur,
+     * potentiellement antidatée) — même choix que `SaisiLe` utilisé partout
+     * ailleurs pour l'horodatage technique (`InventaireRepository::compterPourMagasinEtAnnee()`
+     * utilise le même champ sur `Inventaire`).
      */
     public function compterPourMagasinEtMois(string $idMagasin, int $annee, int $mois): int
     {
-        throw new \LogicException('Implémentée en Task 2 de docs/superpowers/plans/2026-08-22-confirmation-bl-et-modification-bc.md.');
+        $debut = new \DateTimeImmutable(sprintf('%d-%02d-01 00:00:00', $annee, $mois));
+        $fin = $debut->modify('+1 month');
+
+        return (int) $this->createQueryBuilder('c')
+            ->select('COUNT(c.idCommande)')
+            ->andWhere('c.idMagasin = :idMagasin')
+            ->andWhere('c.saisiLe >= :debut')
+            ->andWhere('c.saisiLe < :fin')
+            ->setParameter('idMagasin', $idMagasin)
+            ->setParameter('debut', $debut)
+            ->setParameter('fin', $fin)
+            ->getQuery()
+            ->getSingleScalarResult();
     }
 }
