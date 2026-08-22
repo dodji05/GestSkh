@@ -160,10 +160,12 @@ final class CommandeController extends AbstractController
                 lignes: $lignes,
             );
 
-            // `dateCommande`/`numeroBonCommande` portent `Assert\NotBlank`
-            // (revue du finding Important de Tâche 2, round de fix) : le
-            // validateur Symfony les vérifie ICI, avant tout appel au use
-            // case — même patron que `EntreeStockController::formulaire()`.
+            // `dateCommande` porte `Assert\NotBlank` (revue du finding
+            // Important de Tâche 2, round de fix) : le validateur Symfony la
+            // vérifie ICI, avant tout appel au use case — même patron que
+            // `EntreeStockController::formulaire()`. `numeroBonCommande` n'en
+            // porte plus depuis la révision docs/superpowers/specs/2026-08-22-confirmation-bl-et-modification-bc-design.md
+            // §4 (facultatif, auto-généré si vide).
             // RG-VTE-01 (lignes vides) reste, elle, levée par le use case :
             // pas de contrainte `Assert` dédiée sur le DTO (même décision
             // que `SaisirEntreeStockCommande`), le message exact vient donc
