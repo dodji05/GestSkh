@@ -1,21 +1,46 @@
-<nav class="shell-nav">
-    <ul class="nav">
-        <li class="nav-item"><a class="nav-link" href="{{ path('produit_liste') }}" title="Produits"><span class="nav-abbr" aria-hidden="true">P</span><span class="nav-label">Produits</span></a></li>
+<nav class="mt-2" aria-label="Main navigation">
+    <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" data-accordion="false">
+        <li class="nav-item">
+            <a href="{{ path('produit_liste') }}" class="nav-link">
+                <i class="nav-icon bi bi-box-seam"></i>
+                <p>Produits</p>
+            </a>
+        </li>
 
         {% if is_granted('GERER_TIERS') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('tiers_liste') }}" title="Tiers"><span class="nav-abbr" aria-hidden="true">T</span><span class="nav-label">Tiers</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('tiers_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-people"></i>
+                    <p>Tiers</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('GERER_MAGASINS') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('magasins_liste') }}" title="Magasins"><span class="nav-abbr" aria-hidden="true">M</span><span class="nav-label">Magasins</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('magasins_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-shop"></i>
+                    <p>Magasins</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('CONSULTER_HISTORIQUE_APPROVISIONNEMENTS') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('entree_stock_historique') }}" title="Approvisionnements"><span class="nav-abbr" aria-hidden="true">A</span><span class="nav-label">Approvisionnements</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('entree_stock_historique') }}" class="nav-link">
+                    <i class="nav-icon bi bi-truck"></i>
+                    <p>Approvisionnements</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('vente_recherche_liste') }}" title="Ventes"><span class="nav-abbr" aria-hidden="true">V</span><span class="nav-label">Ventes</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('vente_recherche_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-search"></i>
+                    <p>Ventes</p>
+                </a>
+            </li>
         {% endif %}
 
         {# Les 3 chemins de création (Cas 1/2/3, CLAUDE.md) n'avaient aucun
@@ -25,25 +50,46 @@
            faute de lien vers ces écrans (les permissions, elles, étaient
            déjà correctes). #}
         {% if is_granted('VENTE_DIRECTE') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('vente_directe_nouveau') }}" title="Vente directe"><span class="nav-abbr" aria-hidden="true">VD</span><span class="nav-label">Vente directe</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('vente_directe_nouveau') }}" class="nav-link">
+                    <i class="nav-icon bi bi-cart-plus"></i>
+                    <p>Vente directe</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('LIVRAISON_SANS_BC') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('livraison_sans_bc_nouveau') }}" title="Livraison sans bon de commande"><span class="nav-abbr" aria-hidden="true">LB</span><span class="nav-label">Livraison sans BC</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('livraison_sans_bc_nouveau') }}" class="nav-link">
+                    <i class="nav-icon bi bi-box-arrow-in-right"></i>
+                    <p>Livraison sans BC</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('CREER_COMMANDE') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('commande_nouveau') }}" title="Nouveau bon de commande"><span class="nav-abbr" aria-hidden="true">BC</span><span class="nav-label">Nouveau bon de commande</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('commande_nouveau') }}" class="nav-link">
+                    <i class="nav-icon bi bi-file-earmark-text"></i>
+                    <p>Nouveau bon de commande</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('CREER_SAISIR_INVENTAIRE') %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('inventaire_liste') }}" title="Inventaires"><span class="nav-abbr" aria-hidden="true">I</span><span class="nav-label">Inventaires</span></a></li>
+            <li class="nav-item">
+                <a href="{{ path('inventaire_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-clipboard-check"></i>
+                    <p>Inventaires</p>
+                </a>
+            </li>
         {% endif %}
 
-        <li class="nav-item"><a class="nav-link" href="{{ path('edition_etat_stock') }}" title="Éditions"><span class="nav-abbr" aria-hidden="true">É</span><span class="nav-label">Éditions</span></a></li>
-
-        {% if app.user %}
-            <li class="nav-item"><a class="nav-link" href="{{ path('app_logout') }}" title="Déconnexion"><span class="nav-abbr" aria-hidden="true">D</span><span class="nav-label">Déconnexion</span></a></li>
-        {% endif %}
+        <li class="nav-item">
+            <a href="{{ path('edition_etat_stock') }}" class="nav-link">
+                <i class="nav-icon bi bi-printer"></i>
+                <p>Éditions</p>
+            </a>
+        </li>
     </ul>
 </nav>
