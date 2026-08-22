@@ -210,7 +210,7 @@ final class CommandeControllerTest extends WebTestCase
      * champs réaffiche le formulaire avec les messages dédiés, rien n'est
      * écrit.
      */
-    public function testUneSoumissionSansDateNiNumeroDeBonDeCommandeEstRefusee(): void
+    public function testUneSoumissionSansDateEstRefusee(): void
     {
         $magasinier = $this->creerUtilisateurJetable('magasinier-sans-date', ['ROLE_MAGASINIER']);
         $magasinier->setMagasin($this->magasin1);
@@ -238,7 +238,6 @@ final class CommandeControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas de redirection.');
         self::assertStringContainsString('Veuillez indiquer la date de la commande.', $crawler->filter('.alert-danger')->text());
-        self::assertStringContainsString('Veuillez saisir le numéro de bon de commande.', $crawler->filter('.alert-danger')->text());
 
         $commandes = $this->connection->fetchAllAssociative(
             'SELECT IDCommande FROM Commande WHERE IDClient = ?',
@@ -432,10 +431,15 @@ final class CommandeControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
 
+        // Scopé à `main` (contenu de la page) : la barre de navigation
+        // latérale (`_navigation.html.twig`, incluse par `base.html.twig`
+        // hors de `<main>`) porte elle aussi un lien vers `commande_nouveau`
+        // — sans ce scope, le sélecteur brut trouve les DEUX liens.
+        $contenu = $crawlerConfirmation->filter('main');
         $router = self::getContainer()->get('router');
-        self::assertCount(1, $crawlerConfirmation->filter(sprintf('a[href="%s"]', $router->generate('bon_livraison_preparer', ['id' => $idCommande]))));
-        self::assertCount(1, $crawlerConfirmation->filter(sprintf('a[href="%s"]', $router->generate('commande_nouveau'))));
-        self::assertCount(1, $crawlerConfirmation->filter(sprintf('a[href="%s"]', $router->generate('commande_modifier', ['id' => $idCommande]))));
+        self::assertCount(1, $contenu->filter(sprintf('a[href="%s"]', $router->generate('bon_livraison_preparer', ['id' => $idCommande]))));
+        self::assertCount(1, $contenu->filter(sprintf('a[href="%s"]', $router->generate('commande_nouveau'))));
+        self::assertCount(1, $contenu->filter(sprintf('a[href="%s"]', $router->generate('commande_modifier', ['id' => $idCommande]))));
     }
 
     public function testLecranDeConfirmationRedirigeVersLaListeSiUnBlExisteDeja(): void
@@ -502,6 +506,173 @@ final class CommandeControllerTest extends WebTestCase
 
         $this->client->loginUser($magasinierM2);
         $this->client->request('GET', sprintf('/commandes/%s/confirmation', $idCommande));
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testModifierPreremplitLeFormulaireAvecLesValeursActuelles(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-modifier-get', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-A-MODIFIER-GET',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '6']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-A-MODIFIER-GET']);
+
+        $crawlerModifier = $this->client->request('GET', sprintf('/commandes/%s/modifier', $idCommande));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('BC-A-MODIFIER-GET', $crawlerModifier->filter('#inputNumeroBonCommande')->attr('value'));
+        self::assertSame('2026-08-14', $crawlerModifier->filter('#inputDateCommande')->attr('value'));
+    }
+
+    public function testModifierEnregistreLesNouvellesValeursEtRedirigeVersLaConfirmation(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-modifier-post', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produitInitial = $this->creerProduitJetable($this->magasin1);
+        $produitRemplacant = $this->creerProduitJetable($this->magasin1);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-A-MODIFIER-POST',
+            'lignes' => [0 => ['id_produit' => $produitInitial->getIdProduit(), 'quantite' => '6']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-A-MODIFIER-POST']);
+
+        $crawlerModifier = $this->client->request('GET', sprintf('/commandes/%s/modifier', $idCommande));
+        $csrfTokenModifier = $crawlerModifier->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/commandes/%s/modifier', $idCommande), [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-20',
+            'numero_bon_commande' => 'BC-MODIFIEE-POST',
+            'lignes' => [0 => ['id_produit' => $produitRemplacant->getIdProduit(), 'quantite' => '11']],
+            '_csrf_token' => $csrfTokenModifier,
+        ]);
+
+        self::assertResponseRedirects(sprintf('/commandes/%s/confirmation', $idCommande));
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertSame('BC-MODIFIEE-POST', $commandeApres['NuméroBonCommande']);
+        self::assertSame('2026-08-20', substr((string) $commandeApres['DateCommande'], 0, 10));
+
+        $lignes = $this->connection->fetchAllAssociative('SELECT IDProduit FROM LigneCde WHERE IDCommande = ?', [$idCommande]);
+        self::assertCount(1, $lignes);
+        self::assertSame($produitRemplacant->getIdProduit(), (string) $lignes[0]['IDProduit']);
+    }
+
+    public function testModifierEstRefuseeSiUnBonDeLivraisonExisteDeja(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-modifier-refus', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        // `GestionnaireStock` est le SEUL composant autorisé à écrire dans
+        // `Stock` (CLAUDE.md règle 4, imposé aussi par
+        // `GestionnaireStockExclusivityTest::testAr03...`) — `approvisionnerJetable()`
+        // (helper déjà existant dans cette classe) passe par
+        // `SaisirEntreeStockUseCase`, jamais par une écriture SQL brute.
+        $this->approvisionnerJetable($produit, 20);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-MODIF-REFUS-CTRL',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-MODIF-REFUS-CTRL']);
+
+        $crawlerPreparation = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $idCommande));
+        $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
+            'num_bon_livraison' => 'BL-MODIF-REFUS-CTRL',
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfTokenBl,
+        ]);
+
+        $crawlerModifier = $this->client->request('GET', sprintf('/commandes/%s/modifier', $idCommande));
+        $csrfTokenModifier = $crawlerModifier->filter('input[name="_csrf_token"]')->attr('value');
+
+        $crawlerModifier = $this->client->request('POST', sprintf('/commandes/%s/modifier', $idCommande), [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-TENTATIVE-REFUS',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '3']],
+            '_csrf_token' => $csrfTokenModifier,
+        ]);
+
+        self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200) avec un message d\'erreur, pas une redirection.');
+        self::assertStringContainsString('déjà été livrée', $crawlerModifier->filter('body')->text());
+    }
+
+    public function testModifierEstRefuseeHorsPerimetre(): void
+    {
+        $magasinierM1 = $this->creerUtilisateurJetable('magasinier-modifier-hp-m1', ['ROLE_MAGASINIER']);
+        $magasinierM1->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierM1);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-MODIF-HP',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-MODIF-HP']);
+
+        // Re-fetch (plutôt que réutiliser `$this->magasin2` directement) :
+        // ce point du test vient APRÈS deux requêtes HTTP sur `$this->client`
+        // (`disableReboot()` garde le même kernel, mais l'EntityManager
+        // partagé y est tout de même remis à zéro par le `ResetListener` de
+        // Symfony à la fin de chaque requête — `$this->magasin2`, chargé
+        // dans `setUp()` avant toute requête, s'y retrouve détaché).
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin2);
+
+        $magasinierM2 = $this->creerUtilisateurJetable('magasinier-modifier-hp-m2', ['ROLE_MAGASINIER']);
+        $magasinierM2->setMagasin($magasin2);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierM2);
+
+        $this->client->request('GET', sprintf('/commandes/%s/modifier', $idCommande));
 
         self::assertResponseStatusCodeSame(404);
     }

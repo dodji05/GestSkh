@@ -43,8 +43,13 @@ use Doctrine\ORM\EntityManagerInterface;
  * écriture — même patron que `AnnulationEntreeImpossibleException`
  * (`ModifierAnnulerEntreeStockUseCase`, M3).
  *
- * Transaction gérée MANUELLEMENT — même patron et même justification que
- * `CreerCommandeUseCase`.
+ * Transaction gérée MANUELLEMENT (`beginTransaction()`/`commit()`/
+ * `rollBack()`), PAS via `EntityManagerInterface::wrapInTransaction()` —
+ * même patron et même justification que `CreerCommandeUseCase` : les
+ * exceptions métier attendues (`CommandeDejaLivreeException`, etc.) doivent
+ * être RELANCÉES après rollback pour que le contrôleur les affiche comme
+ * une erreur de formulaire, ce que `wrapInTransaction()` ne permet pas
+ * (il encapsule aussi le rollback et masquerait cette distinction).
  */
 final class ModifierCommandeUseCase
 {

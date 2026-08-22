@@ -6,11 +6,14 @@ namespace App\Controller\Vente;
 
 use App\Application\Command\CreerCommandeCommande;
 use App\Application\Command\LigneCommandeCommande;
+use App\Application\Command\ModifierCommandeCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
+use App\Application\UseCase\ModifierCommandeUseCase;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
 use App\Domain\Exception\ClientObligatoireException;
+use App\Domain\Exception\CommandeDejaLivreeException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
@@ -185,6 +188,8 @@ final class CommandeController extends AbstractController
 
         return $this->render('vente/commandes/formulaire.html.twig', [
             'commande' => $commande,
+            'commandeExistante' => null,
+            'lignesExistantes' => [],
             'erreurs' => $erreurs,
             'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
             'produits' => $this->produitsSelectionnables($produitRepository),
@@ -234,6 +239,125 @@ final class CommandeController extends AbstractController
         return $this->render('vente/commandes/confirmation.html.twig', [
             'commande' => $commande,
             'lignes' => $ligneCdeRepository->findBy(['commande' => $commande]),
+        ]);
+    }
+
+    /**
+     * Modification d'un BC tant qu'aucun BL n'y est associé — docs/superpowers/specs/2026-08-22-confirmation-bl-et-modification-bc-design.md,
+     * §3. Réutilise le même template que la création (`formulaire.html.twig`),
+     * préempli avec les valeurs actuelles. Même patron de garde d'accès que
+     * `confirmation()` (404 hors périmètre) ; le garde-fou d'ÉTAT (commande
+     * déjà livrée) est en revanche levé par `ModifierCommandeUseCase`
+     * (CommandeDejaLivreeException) et affiché comme une erreur de
+     * formulaire — même patron que `AnnulationEntreeImpossibleException`
+     * dans `EntreeStockController::modifier()`.
+     */
+    #[Route('/commandes/{id}/modifier', name: 'commande_modifier', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
+    public function modifier(
+        string $id,
+        Request $request,
+        ValidatorInterface $validator,
+        ModifierCommandeUseCase $useCase,
+        CommandeRepository $commandeRepository,
+        LigneCdeRepository $ligneCdeRepository,
+        ClientRepository $clientRepository,
+        ProduitRepository $produitRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CREER_COMMANDE);
+
+        $commandeExistante = $commandeRepository->find($id);
+
+        if (!$commandeExistante instanceof Commande) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        if (!$commandeRepository->estVisiblePar($commandeExistante, $perimetre)) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
+        $erreurs = [];
+        $commande = null;
+
+        $communSelectionne = $request->isMethod('POST')
+            ? '1' === (string) $request->request->get('commun', '')
+            : true === $commandeExistante->isCommun();
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('commande-modifier-'.$id, (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            $lignes = $this->extraireLignes($request);
+            $commun = $communSelectionne;
+
+            if (!$perimetre->estAdministrateur && !$commun) {
+                foreach ($lignes as $ligne) {
+                    $produit = $produitRepository->find($ligne->idProduit);
+
+                    if ($produit instanceof Produit
+                        && null !== $produit->getMagasin()
+                        && !$perimetre->peutVoirMagasin((string) $produit->getMagasin()->getIdMagasin())
+                    ) {
+                        throw $this->createAccessDeniedException('Produit hors périmètre.');
+                    }
+                }
+            }
+
+            $commande = new ModifierCommandeCommande(
+                idCommande: $id,
+                idClient: $this->valeurOuNull($request, 'id_client'),
+                commun: $commun,
+                dateCommande: $this->dateOuNull($request, 'date_commande'),
+                numeroBonCommande: $this->valeurOuNull($request, 'numero_bon_commande'),
+                lignes: $lignes,
+            );
+
+            $erreurs = $this->extraireMessages($validator->validate($commande));
+
+            if ([] === $erreurs) {
+                try {
+                    $resultat = $useCase->execute($commandeExistante, $commande, $utilisateur->getUserIdentifier());
+
+                    return $this->redirectToRoute('commande_confirmation', ['id' => $resultat->commande->getIdCommande()]);
+                } catch (
+                    CommandeDejaLivreeException|
+                    ClientObligatoireException|
+                    LigneRequiseException|
+                    QuantiteInvalideException|
+                    ProduitMagasinIncompatibleException $exception
+                ) {
+                    $erreurs = [$exception->getMessage()];
+                    // Même patron que EntreeStockController::modifier() : la
+                    // transaction a été annulée, on recharge l'état RÉEL
+                    // avant de réafficher (le formulaire doit refléter la
+                    // base, pas la tentative refusée).
+                    $commandeExistante = $commandeRepository->find($id);
+
+                    if (!$commandeExistante instanceof Commande) {
+                        throw $this->createNotFoundException('Commande introuvable.');
+                    }
+                }
+            }
+        }
+
+        $lignesExistantes = $ligneCdeRepository->findBy(['commande' => $commandeExistante]);
+
+        return $this->render('vente/commandes/formulaire.html.twig', [
+            'commande' => $commande,
+            'commandeExistante' => $commandeExistante,
+            'lignesExistantes' => $lignesExistantes,
+            'erreurs' => $erreurs,
+            'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
+            'produits' => $this->produitsSelectionnables($produitRepository),
+            'communSelectionne' => $communSelectionne,
+            'estAdministrateur' => $perimetre->estAdministrateur,
+            'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
+            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
         ]);
     }
 
