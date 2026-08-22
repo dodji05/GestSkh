@@ -676,4 +676,57 @@ final class CommandeControllerTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(404);
     }
+
+    /**
+     * I-3 (revue finale sous-lot ①) : un POST refusé (client manquant) doit
+     * réafficher les LIGNES telles que SOUMISES, pas rechargées depuis la
+     * base — avant le fix, l'en-tête gardait la saisie mais les lignes
+     * revenaient silencieusement à l'état enregistré.
+     */
+    public function testModifierReaffricheLesLignesSoumisesApresUnRefus(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-modifier-i3', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produitInitial = $this->creerProduitJetable($this->magasin1);
+        $produitSoumis = $this->creerProduitJetable($this->magasin1);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfToken = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-I3-REAFFICHAGE',
+            'lignes' => [0 => ['id_produit' => $produitInitial->getIdProduit(), 'quantite' => '6']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        $idCommande = $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-I3-REAFFICHAGE']);
+
+        $crawlerModifier = $this->client->request('GET', sprintf('/commandes/%s/modifier', $idCommande));
+        $csrfTokenModifier = $crawlerModifier->filter('input[name="_csrf_token"]')->attr('value');
+
+        // Client vidé (refus RG-VTE-01) + ligne changée pour un nouveau
+        // produit : le POST doit être refusé (200, formulaire réaffiché),
+        // et la ligne réaffichée doit porter le NOUVEAU produit soumis, pas
+        // l'ancien resté en base.
+        $crawlerRefus = $this->client->request('POST', sprintf('/commandes/%s/modifier', $idCommande), [
+            'id_client' => '',
+            'commun' => '0',
+            'date_commande' => '2026-08-20',
+            'numero_bon_commande' => 'BC-I3-TENTATIVE',
+            'lignes' => [0 => ['id_produit' => $produitSoumis->getIdProduit(), 'quantite' => '11']],
+            '_csrf_token' => $csrfTokenModifier,
+        ]);
+
+        self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200) avec un message d\'erreur, pas une redirection.');
+
+        $optionSelectionnee = $crawlerRefus->filter('select.selectProduit')->first()->filter('option[selected]');
+        self::assertCount(1, $optionSelectionnee, 'Une option doit être présélectionnée sur la première ligne.');
+        self::assertSame($produitSoumis->getIdProduit(), $optionSelectionnee->attr('value'), 'La ligne réaffichée doit porter le produit SOUMIS, pas celui resté en base.');
+        self::assertSame('11', $crawlerRefus->filter('input[name="lignes[0][quantite]"]')->attr('value'));
+    }
 }

@@ -20,6 +20,7 @@ use App\Application\UseCase\ValiderBonLivraisonUseCase;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\Fournisseur;
+use App\Domain\Entity\LigneCde;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\CommandeDejaLivreeException;
@@ -148,6 +149,13 @@ final class ModifierCommandeUseCaseTest extends KernelTestCase
         self::assertSame('SYMFONY', $auditModification['Application']);
         self::assertSame('BC-MODIFIE', $auditModification['NumDocument']);
 
+        // I-1 (revue finale sous-lot ①) : l'audit MODIFICATION doit
+        // journaliser l'état AVANT modification, pas seulement le nouveau —
+        // sinon impossible de reconstituer ce qui a changé.
+        $anciennesValeurs = json_decode((string) $auditModification['AnciennesValeurs'], true);
+        self::assertIsArray($anciennesValeurs);
+        self::assertSame('BC-ORIGINAL', $anciennesValeurs['numeroBonCommande']);
+
         $lignes = $this->connection->fetchAllAssociative(
             'SELECT IDProduit, Quantité FROM LigneCde WHERE IDCommande = ?',
             [$commande->getIdCommande()],
@@ -229,6 +237,60 @@ final class ModifierCommandeUseCaseTest extends KernelTestCase
                 lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '3')],
             ),
             'testeur.modif-refus',
+        );
+    }
+
+    /**
+     * I-2 (revue finale sous-lot ①) : garde-fou de TYPE — un BC de Cas 2
+     * (`SBC`) ou Cas 3 (`VD`) ne doit jamais être modifiable par ce use case
+     * (régularisation réservée à `REGULARISER_COMMANDE`). `CreerCommandeUseCase`
+     * force toujours `ALC` (Cas 1) : on construit donc la commande
+     * MANUELLEMENT ici, même patron que
+     * `CommandeRepositoryCompterTest::creerCommandeJetable()`.
+     */
+    public function testRefuseLaModificationSiLeTypeNestPasAlc(): void
+    {
+        $produit = $this->creerProduitJetable();
+
+        $commande = new Commande();
+        $commande->setType('SBC');
+        $commande->setClient($this->client);
+        $commande->setIdMagasin($this->magasin1->getIdMagasin());
+        $commande->setDateCommande(new \DateTimeImmutable('2026-08-01'));
+        $commande->setNumeroBonCommande('BC-SBC-NON-MODIFIABLE');
+        $commande->setSaisiPar('testeur.modif-type');
+        $commande->setSaisiLe(new \DateTimeImmutable());
+        $commande->setModifiePar('testeur.modif-type');
+        $commande->setModifieLe(new \DateTimeImmutable());
+        $commande->setEstTraitee(false);
+        $commande->setEstCompleted(false);
+        $commande->setEstRegularise(false);
+
+        $this->entityManager->persist($commande);
+        $this->entityManager->flush();
+
+        $ligneCde = new LigneCde();
+        $ligneCde->setCommande($commande);
+        $ligneCde->setProduit($produit);
+        $ligneCde->setReference($produit->getReference());
+        $ligneCde->setLibProd($produit->getLibelle());
+        $ligneCde->setQuantite(2);
+        $this->entityManager->persist($ligneCde);
+        $this->entityManager->flush();
+
+        $this->expectException(CommandeDejaLivreeException::class);
+
+        $this->useCase->execute(
+            $commande,
+            new ModifierCommandeCommande(
+                idCommande: (string) $commande->getIdCommande(),
+                idClient: $this->client->getIdClient(),
+                commun: false,
+                dateCommande: new \DateTimeImmutable('2026-08-01'),
+                numeroBonCommande: 'BC-TENTATIVE-TYPE',
+                lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '3')],
+            ),
+            'testeur.modif-type',
         );
     }
 

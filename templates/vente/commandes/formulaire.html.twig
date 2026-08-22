@@ -82,7 +82,7 @@
                             <select name="lignes[{{ i }}][id_produit]" class="form-control selectProduit">
                                 <option value="">—</option>
                                 {% for produit in produits %}
-                                    <option value="{{ produit.idProduit }}" data-magasin="{{ produit.magasin ? produit.magasin.idMagasin : '' }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
+                                    <option value="{{ produit.idProduit }}" data-magasin="{{ produit.magasin ? produit.magasin.idMagasin : '' }}" {{ ligneExistante and ligneExistante.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
                                 {% endfor %}
                             </select>
                         </td>

@@ -69,7 +69,7 @@ final class ModifierCommandeUseCase
     }
 
     /**
-     * @throws CommandeDejaLivreeException          au moins un BL déjà associé
+     * @throws CommandeDejaLivreeException          au moins un BL déjà associé, ou type non-ALC
      * @throws ClientObligatoireException           RG-VTE-01, client manquant
      * @throws LigneRequiseException                 RG-VTE-01, aucune ligne
      * @throws QuantiteInvalideException             RG-VTE-02, quantité ≤ 0
@@ -122,6 +122,34 @@ final class ModifierCommandeUseCase
         if ('ENREGISTREE' !== $this->etatCommandeCalculateur->etatLivraison($commande)) {
             throw CommandeDejaLivreeException::pourModification();
         }
+
+        // Garde-fou de TYPE (I-2, revue finale sous-lot ①) : seul un BC du
+        // Cas 1 (`ALC`) passe par ce use case. Un BC de Cas 2 (`SBC`) ou
+        // Cas 3 (`VD`) ne doit jamais être modifiable ici — sa régularisation
+        // (numéro de BC définitif) est une opération distincte, réservée à
+        // `REGULARISER_COMMANDE` (secrétaire/admin) ; le laisser passer ici
+        // permettrait à un magasinier d'écraser le numéro provisoire en
+        // contournant ce contrôle.
+        if ('ALC' !== $commande->getType()) {
+            throw CommandeDejaLivreeException::pourTypeNonModifiable();
+        }
+
+        // Capture de l'état AVANT modification (I-1, revue finale sous-lot
+        // ①) : l'audit MODIFICATION doit journaliser l'ancien état, pas
+        // seulement le nouveau — sinon impossible de reconstituer ce qui a
+        // changé (CLAUDE.md, traçabilité). Capturé ICI, avant tout setter sur
+        // `$commande` ou toute résolution de client/produit.
+        $lignesAvant = [];
+        foreach ($this->ligneCdeRepository->findBy(['commande' => $commande]) as $ligneAvant) {
+            $lignesAvant[(string) $ligneAvant->getProduit()?->getIdProduit()] = $ligneAvant->getQuantite();
+        }
+        $etatAvant = [
+            'idClient' => $commande->getClient()?->getIdClient(),
+            'commun' => $commande->isCommun(),
+            'dateCommande' => $commande->getDateCommande()?->format('Y-m-d'),
+            'numeroBonCommande' => $commande->getNumeroBonCommande(),
+            'lignes' => $lignesAvant,
+        ];
 
         $client = $this->resoudreClientObligatoire($donnees->idClient);
 
@@ -196,7 +224,7 @@ final class ModifierCommandeUseCase
 
         $this->entityManager->flush();
 
-        $this->journaliserModification($commande, $utilisateur, $lignesAudit);
+        $this->journaliserModification($commande, $utilisateur, $lignesAudit, $etatAvant);
 
         return new ModifierCommandeResultat($commande);
     }
@@ -228,9 +256,10 @@ final class ModifierCommandeUseCase
     }
 
     /**
-     * @param array<string, int> $lignesAudit
+     * @param array<string, int>   $lignesAudit
+     * @param array<string, mixed> $etatAvant
      */
-    private function journaliserModification(Commande $commande, string $utilisateur, array $lignesAudit): void
+    private function journaliserModification(Commande $commande, string $utilisateur, array $lignesAudit, array $etatAvant): void
     {
         $entree = $this->auditTrail->construire(
             action: Action::MODIFICATION,
@@ -240,6 +269,7 @@ final class ModifierCommandeUseCase
             idEntite: $commande->getIdCommande(),
             numDocument: $commande->getNumeroBonCommande(),
             idMagasin: $commande->getIdMagasin(),
+            anciennesValeurs: $etatAvant,
             nouvellesValeurs: [
                 'idClient' => $commande->getClient()?->getIdClient(),
                 'commun' => $commande->isCommun(),

@@ -10,6 +10,7 @@ use App\Application\Command\ModifierCommandeCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\ModifierCommandeUseCase;
 use App\Domain\Entity\Commande;
+use App\Domain\Entity\LigneCde;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
 use App\Domain\Exception\ClientObligatoireException;
@@ -232,6 +233,16 @@ final class CommandeController extends AbstractController
             throw $this->createNotFoundException('Commande introuvable.');
         }
 
+        // I-2 (revue finale sous-lot ①) : l'écran de confirmation n'a de
+        // sens que pour un BC du Cas 1 (`ALC`) — un BC de Cas 2/3 n'y passe
+        // jamais (créé directement via un BL, jamais par ce formulaire), le
+        // filtrer ici évite d'exposer par erreur un lien vers la
+        // modification pour un type qui ne devrait jamais l'atteindre (même
+        // patron 404 que le cloisonnement ci-dessus).
+        if ('ALC' !== $commande->getType()) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
         if ('ENREGISTREE' !== $etatCommandeCalculateur->etatLivraison($commande)) {
             $this->addFlash('info', 'Cette commande a déjà été livrée.');
 
@@ -347,7 +358,30 @@ final class CommandeController extends AbstractController
             }
         }
 
-        $lignesExistantes = $ligneCdeRepository->findBy(['commande' => $commandeExistante]);
+        // I-3 (revue finale sous-lot ①) : source UNIQUE des lignes
+        // réaffichées — si un POST a été tenté et refusé, `$commande` (le
+        // DTO soumis) porte la saisie de l'utilisateur ; la rechargement
+        // depuis la base (`$commandeExistante`) ferait perdre silencieusement
+        // ses modifications de lignes alors que l'en-tête, lui, resterait
+        // celui saisi. Normalisation complète en `list<array{idProduit:
+        // string, quantite: int}>` que la source soit le DTO (POST refusé)
+        // ou la base (GET initial) : le template n'a plus à distinguer les
+        // deux formes.
+        $lignesExistantes = null !== $commande
+            ? array_map(
+                static fn (LigneCommandeCommande $ligne): array => [
+                    'idProduit' => $ligne->idProduit,
+                    'quantite' => (int) $ligne->quantite,
+                ],
+                $commande->lignes,
+            )
+            : array_map(
+                static fn (LigneCde $ligne): array => [
+                    'idProduit' => (string) $ligne->getProduit()?->getIdProduit(),
+                    'quantite' => $ligne->getQuantite(),
+                ],
+                $ligneCdeRepository->findBy(['commande' => $commandeExistante]),
+            );
 
         return $this->render('vente/commandes/formulaire.html.twig', [
             'commande' => $commande,

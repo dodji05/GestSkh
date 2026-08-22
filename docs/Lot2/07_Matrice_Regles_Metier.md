@@ -66,7 +66,7 @@ Modules : STK (stock/mouvements) · VTE (ventes) · APP (approvisionnements) · 
 | RG-VTE-31 | Les contrôles de cumul et de stock s'appliquent aux nouvelles quantités lors d'une modification | ⛔ | Modification | RG-VTE-20 et RG-VTE-21 rejouées | Cohérence préservée | idem |
 | RG-VTE-32 | L'annulation d'un BL restocke intégralement les quantités livrées | ⛔ | Annulation | Mouvements d'annulation puis suppression | Stock restitué, commande réouverte | — |
 | RG-VTE-33 | Toute suppression physique de BL est précédée de son snapshot d'audit dans la même transaction | ⛔ | Suppression | AuditLog avant DELETE | Reconstitution possible | — |
-| RG-VTE-34 | Un bon de commande (Cas 1) est modifiable intégralement tant qu'aucun bon de livraison n'y est associé | ⛔ | `EtatCommandeCalculateur::etatLivraison() === 'ENREGISTREE'` | « Cette commande a déjà été livrée, elle ne peut plus être modifiée. » | Refus, rien n'est écrit | UC-M4-01bis |
+| RG-VTE-34 | Un bon de commande (Cas 1, `ALC`) est modifiable intégralement tant qu'aucun bon de livraison n'y est associé, ni s'il n'est pas de type `ALC` | ⛔ | `EtatCommandeCalculateur::etatLivraison() === 'ENREGISTREE'` et `type === 'ALC'` | Refus levé par `ModifierCommandeUseCase` avant toute écriture | Refus, rien n'est écrit | « Cette commande a déjà été livrée, elle ne peut plus être modifiée. » |
 
 ---
 

@@ -32,7 +32,7 @@ Légende : ● autorisé · ○ lecture seule · — interdit
 | Modifier / annuler une entrée | ● | — | ● |
 | Consulter l'historique | ● | ● | ● |
 | **Ventes** | | | |
-| Créer un bon de commande (Cas 1, SLC) | ● | — | ● |
+| Créer un bon de commande (Cas 1, ALC) | ● | — | ● |
 | Vente directe (VD, Cas 3) | ● | ● | ● |
 | Livraison sans BC (SBC, Cas 2) | ● | ● | ● |
 | Valider un bon de livraison | ● | ● | ● |
