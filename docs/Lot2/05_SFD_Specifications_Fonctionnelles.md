@@ -135,7 +135,7 @@ Recherche par fournisseur, magasin, période, référence. Accès au détail des
 **Scénario nominal :**
 1. Menu « Commande avec livraison ». Sélection du client, date, n° de bon de commande (celui du client).
 2. Ajout des lignes : produit, quantité commandée. **Aucun impact stock** (invariant).
-3. Enregistrement du BC → audit `CREATION`.
+3. Enregistrement du BC → audit `CREATION`. Le numéro de bon de commande est FACULTATIF : laissé vide, il est auto-généré (`BC-{IDMagasin}-{année}-{mois}-{séquence}`). Le système demande alors : « Voulez-vous enregistrer le Bon de Livraison maintenant ? » — Oui enchaîne directement sur l'étape 4 (préparation du BL), Non revient au formulaire vide (la commande reste accessible plus tard via la liste des commandes non soldées, alternatif A1). Un troisième choix, « Modifier », permet de corriger le BC qui vient d'être enregistré (voir UC-M4-01bis).
 4. Le système **génère automatiquement un BL prérempli** : une ligne par produit, quantité proposée = **restant à livrer** (commandé − déjà livré).
 5. L'utilisateur ajuste les quantités effectivement livrées (peut mettre 0 ou retirer une ligne).
 6. Validation du BL → **une transaction** : création BonLivraison + LigneBL, un mouvement `LIVRAISON` (Sens S) par ligne, décrément de `QtéEnStock`, mise à jour de `Commande.RefBonLivraison` (dernier BL émis, Q6), audit.
@@ -146,6 +146,18 @@ Recherche par fournisseur, magasin, période, référence. Accès au détail des
 - E1 — **quantité livrée > restant à livrer** : refus bloquant. Contrôle par couple (IDCommande, IDProduit) : Σ livré tous BL + quantité en cours ≤ Σ commandé.
 - E2 — **stock insuffisant** : refus bloquant (Q1, comportement WinDev reconduit). Message indiquant produit, stock disponible, quantité demandée.
 - E3 — produit du mauvais magasin : autorisé uniquement si le document est marqué `commun`.
+
+### UC-M4-01bis — Modification d'un bon de commande non livré
+
+**Acteur :** magasinier ou administrateur (même permission que la création) · **Précondition :** aucun bon de livraison associé à ce BC.
+
+**Scénario nominal :**
+1. Depuis l'écran de confirmation (UC-M4-01, étape 3) ou plus tard, ouverture du formulaire de modification, préempli avec les valeurs actuelles.
+2. Modification de n'importe quel champ : client, date, numéro de BC (y compris le vider pour le régénérer), lignes produit/quantité (remplacement intégral, pas une fusion).
+3. Enregistrement → mise à jour EN PLACE de la commande existante (même IDCommande) et de ses lignes, audit `MODIFICATION`. Aucun mouvement de stock (une commande ne touche jamais le stock, CLAUDE.md).
+4. Retour à l'écran de confirmation (étape 3 de UC-M4-01) avec les nouvelles valeurs.
+
+**Exceptions :** E1 — un bon de livraison existe déjà (même partiel) pour cette commande : modification refusée, message « Cette commande a déjà été livrée, elle ne peut plus être modifiée. » E2/E3 — mêmes règles RG-VTE-01/02/04 que la création (UC-M4-01).
 
 ### UC-M4-02 — Cas 3 : Vente directe — *type VD*
 

@@ -24,7 +24,7 @@ Rôle : en-tête des bons de commande, quel que soit le cas de workflow (saisi p
 | SaisiLe | DATETIME NOT NULL | Horodatage de création |
 | ModifiéPar | VARCHAR(40) NOT NULL | Dernier modificateur (souvent '' en historique) |
 | ModifiéLe | DATETIME ∅ | Horodatage de modification |
-| NuméroBonCommande | VARCHAR(50) ∅ | N° du BC. Provisoire `BC-{date}-BL-{numBL}` si auto-généré, remplacé par le vrai n° client à la **régularisation** (Cas 2) |
+| NuméroBonCommande | VARCHAR(50) ∅ | N° du BC. Provisoire `BC-{date}-BL-{numBL}` si auto-généré (Cas 2), remplacé par le vrai n° client à la **régularisation**. Pour le Cas 1 (`ALC`), facultatif — auto-généré au format `BC-{IDMagasin}-{année}-{mois}-{séquence}` si laissé vide à la création ou à la modification |
 | Esttraite | TINYINT déf. 0 | Flag traitement |
 | EstCompleted | TINYINT déf. 0 | Flag complétion |
 | type | VARCHAR(50) NOT NULL | `VD` Vente Directe · `SLC` Sans Livraison Commande · `SBC` Sans Bon de Commande · `ALC` Avec Livraison de Commande ('' sur 54 lignes historiques) |
