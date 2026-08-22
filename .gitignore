@@ -11,6 +11,10 @@
 ###> symfony/asset-mapper ###
 /public/assets/
 /assets/vendor/*
+# Le `*` ci-dessus (au lieu de `/assets/vendor/`) est nécessaire pour que
+# l'exception AdminLTE plus bas puisse réinclure un sous-dossier — un
+# `composer recipes:update` pourrait le réécrire en `/assets/vendor/`,
+# ce qui réignorerait silencieusement les fichiers AdminLTE versionnés.
 ###< symfony/asset-mapper ###
 
 # AdminLTE 4.8.5 (MIT) — fichiers vendorisés manuellement (pas gérés par importmap:install,

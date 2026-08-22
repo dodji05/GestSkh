@@ -12,11 +12,10 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Tâche 4 (plan UI, coquille de navigation) — test de fumée HTTP de
- * `AccueilController::index()` : couverture exhaustive volontairement hors
- * périmètre (Task 5 du plan, brief Tâche 4). Ce test couvre uniquement le
- * parcours nominal (200 pour un utilisateur authentifié) et le rejet d'accès
- * anonyme (redirection vers la connexion, via `access_control` générique).
+ * Test HTTP de `AccueilController::index()` : parcours nominal (200 pour un
+ * utilisateur authentifié), rejet d'accès anonyme (redirection vers la
+ * connexion), et couverture des liens de navigation par rôle/permission
+ * (ajoutée en Tâche 5 du plan de refonte AdminLTE).
  */
 final class AccueilControllerTest extends WebTestCase
 {
