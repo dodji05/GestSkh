@@ -1,23 +1,45 @@
-{% extends 'base.html.twig' %}
+{% extends 'base_auth.html.twig' %}
 
 {% block title %}Connexion{% endblock %}
 
 {% block body %}
-    <h1>Connexion</h1>
+    <main class="login-box">
+        <h1 class="login-logo">
+            <a href="{{ path('app_accueil') }}"><b>SKH</b></a>
+        </h1>
 
-    {% if error %}
-        <div class="alert alert-danger">{{ error.messageKey|trans(error.messageData, 'security') }}</div>
-    {% endif %}
+        <div class="card">
+            <div class="card-body login-card-body">
+                <p class="login-box-msg">Connectez-vous pour accéder à l'application</p>
 
-    <form method="post">
-        <label for="inputEmail">Email</label>
-        <input type="email" value="{{ last_username }}" name="_username" id="inputEmail" class="form-control" autocomplete="email" required autofocus>
+                {% if error %}
+                    <div class="alert alert-danger">{{ error.messageKey|trans(error.messageData, 'security') }}</div>
+                {% endif %}
 
-        <label for="inputPassword">Mot de passe</label>
-        <input type="password" name="_password" id="inputPassword" class="form-control" autocomplete="current-password" required>
+                <form method="post">
+                    <label class="visually-hidden" for="inputEmail">Email</label>
+                    <div class="input-group mb-3">
+                        <input type="email" value="{{ last_username }}" name="_username" id="inputEmail" class="form-control" placeholder="Email" autocomplete="email" required autofocus>
+                        <div class="input-group-text">
+                            <span class="bi bi-envelope"></span>
+                        </div>
+                    </div>
 
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+                    <label class="visually-hidden" for="inputPassword">Mot de passe</label>
+                    <div class="input-group mb-3">
+                        <input type="password" name="_password" id="inputPassword" class="form-control" placeholder="Mot de passe" autocomplete="current-password" required>
+                        <div class="input-group-text">
+                            <span class="bi bi-lock-fill"></span>
+                        </div>
+                    </div>
 
-        <button class="btn btn-primary" type="submit">Se connecter</button>
-    </form>
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+
+                    <div class="d-grid">
+                        <button class="btn btn-primary" type="submit">Se connecter</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </main>
 {% endblock %}

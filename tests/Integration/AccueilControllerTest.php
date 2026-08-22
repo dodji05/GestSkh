@@ -208,15 +208,31 @@ final class AccueilControllerTest extends WebTestCase
      */
     public function testAucuneReferenceALancienneMecaniqueDeShell(): void
     {
-        $repertoireTests = __DIR__ . '/../..';
-        $sortie = [];
-        exec(sprintf(
-            'grep -rln "PreferenceAffichageController\|layout_controller\|shell--" %s 2>/dev/null | grep -v %s',
-            escapeshellarg($repertoireTests . '/tests'),
-            escapeshellarg(basename(__FILE__))
-        ), $sortie);
+        $racineProjet = __DIR__ . '/../..';
+        $motifs = ['PreferenceAffichageController', 'layout_controller', 'shell--'];
+        $fichiersAvecReference = [];
 
-        self::assertSame([], $sortie, 'Aucun test ne doit plus référencer PreferenceAffichageController, layout_controller ou une classe shell--* (ancienne mécanique pré-AdminLTE).');
+        foreach (['src', 'templates', 'assets', 'tests'] as $repertoire) {
+            $iterateur = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($racineProjet . '/' . $repertoire, \FilesystemIterator::SKIP_DOTS)
+            );
+
+            foreach ($iterateur as $fichier) {
+                if (!$fichier->isFile() || $fichier->getRealPath() === __FILE__) {
+                    continue;
+                }
+
+                $contenu = file_get_contents($fichier->getRealPath());
+                foreach ($motifs as $motif) {
+                    if (str_contains($contenu, $motif)) {
+                        $fichiersAvecReference[] = $fichier->getPathname() . ' (' . $motif . ')';
+                        break;
+                    }
+                }
+            }
+        }
+
+        self::assertSame([], $fichiersAvecReference, 'Aucun fichier de src/, templates/, assets/ ou tests/ ne doit plus référencer PreferenceAffichageController, layout_controller ou une classe shell--* (ancienne mécanique pré-AdminLTE).');
     }
 
     /**
