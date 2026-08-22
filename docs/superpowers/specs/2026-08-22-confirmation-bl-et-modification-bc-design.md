@@ -39,7 +39,7 @@ Après un `POST /commandes/nouveau` réussi, le contrôleur redirige vers `comma
 **Nouvelle route** `GET|POST /commandes/{id}/modifier`, nom `commande_modifier`.
 
 - **Champs modifiables** : tous — client, date, numéro de BC, et toutes les lignes (produit/quantité). Même formulaire que la création (`vente/commandes/formulaire.html.twig`, réutilisé avec les valeurs actuelles préemplies), mêmes règles de validation (client obligatoire, lignes obligatoires, cohérence produit/magasin RG-VTE-04, cloisonnement défense-en-profondeur déjà en place dans `CommandeController::nouveau()`).
-- **Garde-fou métier** : modification autorisée **seulement si** `EtatCommandeCalculateur::etatLivraison($commande) === 'ENREGISTREE'` (aucun `BonLivraison` associé). Dès qu'un BL existe — même partiel — modification refusée (`createAccessDeniedException`, 403, message explicite : « Cette commande a déjà été livrée, elle ne peut plus être modifiée. »).
+- **Garde-fou métier** : modification autorisée **seulement si** `EtatCommandeCalculateur::etatLivraison($commande) === 'ENREGISTREE'` (aucun `BonLivraison` associé). Dès qu'un BL existe — même partiel — modification refusée. **Décision affinée en phase de planification** (précédent constant du code existant, `AnnulationEntreeImpossibleException`/`EntreeStockController::modifier()`) : ce garde-fou d'état est une exception métier levée par le use case (`CommandeDejaLivreeException`), rattrapée par le contrôleur et affichée comme une erreur de formulaire — **réaffichage à 200**, message explicite « Cette commande a déjà été livrée, elle ne peut plus être modifiée. » — PAS un 403 (`createAccessDeniedException`), qui reste réservé aux violations de cloisonnement par magasin (IDOR).
 - **Permission** : `Permission::CREER_COMMANDE` (même acteur, même document, avant toute livraison — pas de nouvelle permission créée).
 - **Mécanisme de persistance** : **simple mise à jour en une transaction** — PAS le mécanisme lourd snapshot/annulation/recréation (CLAUDE.md, section « Modification d'un BL validé ») réservé aux documents ayant déjà impacté le stock. Une commande seule ne touche jamais le stock (invariant CLAUDE.md : « Une commande ne modifie jamais le stock ») ; tant qu'aucun BL n'existe, rien n'a été impacté, donc une mise à jour directe des champs de `Commande` et de ses `LigneCde` est sûre et suffisante.
 - **Audit** : une entrée `AuditLog` `MODIFICATION` est écrite (ancien/nouvel état), cohérent avec le reste de l'application (ex. transfert de produit, régularisation de commande).
@@ -91,7 +91,7 @@ Après un `POST /commandes/nouveau` réussi, le contrôleur redirige vers `comma
 - Écran de confirmation : GET `/commandes/{id}/confirmation` affiche les 3 liens, avec les bonnes URLs (`bon_livraison_preparer`, `commande_nouveau`, `commande_modifier`).
 - Confirmation refusée (redirection + flash) si la commande a déjà un BL.
 - Modification : cas nominal (tous les champs changés, redirection vers confirmation, valeurs persistées).
-- Modification refusée (403) si un BL existe déjà pour cette commande.
+- Modification refusée (réaffichage 200 avec message d'erreur, pas 403 — voir §3) si un BL existe déjà pour cette commande.
 - Modification hors périmètre magasin (404, même patron que la création).
 - Audit `MODIFICATION` bien écrit après une modification réussie.
 - Numéro vide à la création → format `BC-{magasin}-{année}-{mois}-{séquence}` généré et persisté.
