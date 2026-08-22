@@ -372,4 +372,16 @@ class CommandeRepository extends ServiceEntityRepository
 
         return false;
     }
+
+    /**
+     * Cas 1 (`ALC`) : nombre de commandes déjà enregistrées pour ce magasin
+     * sur ce mois — alimente `GenerateurNumeroBonCommandeCas1` (Task 1).
+     * Implémentation réelle en Task 2 de ce plan ; ce corps est un
+     * placeholder temporaire uniquement pour que `createMock()` reconnaisse
+     * la méthode dans le test unitaire du générateur.
+     */
+    public function compterPourMagasinEtMois(string $idMagasin, int $annee, int $mois): int
+    {
+        throw new \LogicException('Implémentée en Task 2 de docs/superpowers/plans/2026-08-22-confirmation-bl-et-modification-bc.md.');
+    }
 }
