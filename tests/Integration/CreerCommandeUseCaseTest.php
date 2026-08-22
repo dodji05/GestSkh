@@ -416,6 +416,78 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
         self::assertCount(0, $auditsMouvement, 'RT1/RT3 : une création de commande ne doit jamais produire d\'audit MOUVEMENT_STOCK.');
     }
 
+    /**
+     * Révision docs/superpowers/specs/2026-08-22-confirmation-bl-et-modification-bc-design.md
+     * §4 : le numéro de bon de commande devient facultatif — un champ vide
+     * est auto-généré par `GenerateurNumeroBonCommandeCas1` au format
+     * `BC-{IDMagasin}-{année}-{mois}-{séquence}`.
+     */
+    public function testUnNumeroDeBonDeCommandeVideEstAutoGenere(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-08-14'),
+            numeroBonCommande: null,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '3')],
+        );
+
+        $resultat = $this->useCase->execute($commande, 'testeur.numero-auto');
+
+        self::assertMatchesRegularExpression(
+            '/^BC-'.preg_quote($this->magasin1->getIdMagasin(), '/').'-2026-08-\d{4}$/',
+            (string) $resultat->commande->getNumeroBonCommande(),
+        );
+    }
+
+    /**
+     * Un numéro fourni par le client n'est jamais écrasé par
+     * l'auto-génération.
+     */
+    public function testUnNumeroDeBonDeCommandeFourniNEstJamaisEcrase(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $commande = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-08-14'),
+            numeroBonCommande: 'BC-CLIENT-FOURNI-123',
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '2')],
+        );
+
+        $resultat = $this->useCase->execute($commande, 'testeur.numero-fourni');
+
+        self::assertSame('BC-CLIENT-FOURNI-123', $resultat->commande->getNumeroBonCommande());
+    }
+
+    /**
+     * Deux commandes sans numéro, au même magasin et au même mois,
+     * incrémentent la séquence — les deux numéros générés sont distincts.
+     */
+    public function testDeuxCommandesSansNumeroAuMemeMoisIncrementeLaSequence(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $creerCommande = fn () => new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: new \DateTimeImmutable('2026-08-14'),
+            numeroBonCommande: null,
+            lignes: [new LigneCommandeCommande(idProduit: $produit->getIdProduit(), quantite: '1')],
+        );
+
+        $premiere = $this->useCase->execute($creerCommande(), 'testeur.sequence');
+        $seconde = $this->useCase->execute($creerCommande(), 'testeur.sequence');
+
+        self::assertNotSame($premiere->commande->getNumeroBonCommande(), $seconde->commande->getNumeroBonCommande());
+    }
+
     private function creerProduitJetable(Magasin $magasin): Produit
     {
         $commande = new CreerModifierProduitCommande(

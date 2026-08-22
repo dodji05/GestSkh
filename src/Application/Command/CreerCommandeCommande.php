@@ -39,20 +39,13 @@ use Symfony\Component\Validator\Constraints as Assert;
  * vide n'a pas de sens fonctionnel pour un champ que le SFD liste
  * explicitement comme une saisie de l'étape 1.
  *
- * `numeroBonCommande` (même finding, même round de fix) : le numéro RÉEL du
- * bon de commande fourni par le client — à ne pas confondre avec le numéro
- * PROVISOIRE auto-généré des Cas 2/3 (RG-VTE-06/07, `BC-{date}-BL-{numBL}`,
- * hors périmètre de ce sous-lot, qui ne concerne que `ALC`). `Assert\NotBlank`
- * avec message dédié, même justification et même patron que `dateCommande`
- * ci-dessus et que `numBonLivraison` (Tâche 1) : la matrice n'a pas de
- * message dédié à son absence, mais le SFD le liste comme une saisie
- * attendue de l'étape 1 — un numéro vide n'a pas de sens fonctionnel pour un
- * bon de commande de type `ALC` (à la différence de `SBC`/`VD`, où le champ
- * est rempli automatiquement par le système, jamais par l'utilisateur).
- * RG-VTE-10 (numéro déjà utilisé pour le même client → alerte NON bloquante)
- * reste hors périmètre de cette tâche (signalé, pas implémenté : nécessite
- * un écran de confirmation en deux temps, absent de ce sous-lot) — le champ
- * existe désormais, RG-VTE-10 devient possible pour une tâche ultérieure.
+ * `numeroBonCommande` (révision docs/superpowers/specs/2026-08-22-confirmation-bl-et-modification-bc-design.md,
+ * §4) : DEVENU FACULTATIF — décision explicite du porteur de projet. Si
+ * vide au moment de l'enregistrement, `CreerCommandeUseCase` génère un
+ * numéro via `GenerateurNumeroBonCommandeCas1` (format
+ * `BC-{IDMagasin}-{année}-{mois}-{séquence}`). Un numéro fourni n'est
+ * jamais écrasé. Ancienne contrainte `Assert\NotBlank` retirée avec cette
+ * révision.
  *
  * `lignes` n'a volontairement aucune contrainte `Assert` : RG-VTE-01 (« au
  * moins une ligne ») et RG-VTE-02 (quantité par ligne) sont des règles
@@ -71,7 +64,6 @@ final class CreerCommandeCommande
         public readonly ?bool $commun,
         #[Assert\NotBlank(message: 'Veuillez indiquer la date de la commande.')]
         public readonly ?\DateTimeImmutable $dateCommande,
-        #[Assert\NotBlank(message: 'Veuillez saisir le numéro de bon de commande.')]
         public readonly ?string $numeroBonCommande,
         public readonly array $lignes,
     ) {

@@ -15,6 +15,7 @@ use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
+use App\Domain\Service\GenerateurNumeroBonCommandeCas1;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
@@ -83,6 +84,7 @@ final class CreerCommandeUseCase
         private readonly ClientRepository $clientRepository,
         private readonly ProduitRepository $produitRepository,
         private readonly AuditTrail $auditTrail,
+        private readonly GenerateurNumeroBonCommandeCas1 $generateurNumero,
     ) {
     }
 
@@ -184,6 +186,14 @@ final class CreerCommandeUseCase
 
         $maintenant = new \DateTimeImmutable();
 
+        // Révision docs/superpowers/specs/2026-08-22-confirmation-bl-et-modification-bc-design.md
+        // §4 : numéro facultatif, auto-généré si vide. Un numéro fourni
+        // n'est JAMAIS écrasé.
+        $numeroBonCommande = $commande->numeroBonCommande;
+        if (null === $numeroBonCommande || '' === $numeroBonCommande) {
+            $numeroBonCommande = $this->generateurNumero->generer($magasin->getIdMagasin() ?? '0', $maintenant);
+        }
+
         $commandeEntite = new Commande();
         $commandeEntite->setType('ALC');
         $commandeEntite->setClient($client);
@@ -200,7 +210,7 @@ final class CreerCommandeUseCase
         // Même correctif : le numéro RÉEL du bon de commande fourni par le
         // client (pas le numéro provisoire auto-généré des Cas 2/3,
         // RG-VTE-06/07, hors périmètre de ce sous-lot `ALC`).
-        $commandeEntite->setNumeroBonCommande($commande->numeroBonCommande);
+        $commandeEntite->setNumeroBonCommande($numeroBonCommande);
         $commandeEntite->setSaisiPar($identifiantLegacy);
         $commandeEntite->setSaisiLe($maintenant);
         // `ModifiéPar` est NOT NULL (Commande.php) : aucune modification n'a
