@@ -57,6 +57,19 @@ services:
         tags:
             - { name: doctrine.event_listener, event: onFlush }
 
+    # `ModifierCommandeUseCase` n'a pas encore de consommateur applicatif —
+    # le câblage dans `CommandeController` est la Task 8 du plan
+    # (docs/superpowers/plans/2026-08-22-confirmation-bl-et-modification-bc.md).
+    # Sans référence, le compilateur DI le considère mort et le supprime du
+    # conteneur (`RemoveUnusedDefinitionsPass`), y compris en environnement
+    # de test — même sans lui, `self::getContainer()->get()` échouerait avec
+    # « removed or inlined when the container was compiled ». `public: true`
+    # le protège le temps que la Task 8 crée la référence réelle ; à retirer
+    # une fois `CommandeController` l'utilise (le service redevient alors
+    # naturellement gardé par le graphe de dépendances).
+    App\Application\UseCase\ModifierCommandeUseCase:
+        public: true
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
