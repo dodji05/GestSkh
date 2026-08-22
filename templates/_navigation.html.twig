@@ -18,6 +18,24 @@
             <li class="nav-item"><a class="nav-link" href="{{ path('vente_recherche_liste') }}" title="Ventes"><span class="nav-abbr" aria-hidden="true">V</span><span class="nav-label">Ventes</span></a></li>
         {% endif %}
 
+        {# Les 3 chemins de création (Cas 1/2/3, CLAUDE.md) n'avaient aucun
+           point d'entrée dans le menu — seule la consultation ci-dessus en
+           avait un. Signalé par un magasinier réel testant l'application :
+           il pouvait consulter les ventes mais pas en créer une seule,
+           faute de lien vers ces écrans (les permissions, elles, étaient
+           déjà correctes). #}
+        {% if is_granted('VENTE_DIRECTE') %}
+            <li class="nav-item"><a class="nav-link" href="{{ path('vente_directe_nouveau') }}" title="Vente directe"><span class="nav-abbr" aria-hidden="true">VD</span><span class="nav-label">Vente directe</span></a></li>
+        {% endif %}
+
+        {% if is_granted('LIVRAISON_SANS_BC') %}
+            <li class="nav-item"><a class="nav-link" href="{{ path('livraison_sans_bc_nouveau') }}" title="Livraison sans bon de commande"><span class="nav-abbr" aria-hidden="true">LB</span><span class="nav-label">Livraison sans BC</span></a></li>
+        {% endif %}
+
+        {% if is_granted('CREER_COMMANDE') %}
+            <li class="nav-item"><a class="nav-link" href="{{ path('commande_nouveau') }}" title="Nouveau bon de commande"><span class="nav-abbr" aria-hidden="true">BC</span><span class="nav-label">Nouveau bon de commande</span></a></li>
+        {% endif %}
+
         {% if is_granted('CREER_SAISIR_INVENTAIRE') %}
             <li class="nav-item"><a class="nav-link" href="{{ path('inventaire_liste') }}" title="Inventaires"><span class="nav-abbr" aria-hidden="true">I</span><span class="nav-label">Inventaires</span></a></li>
         {% endif %}
