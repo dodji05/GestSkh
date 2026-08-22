@@ -133,11 +133,17 @@ final class AccueilControllerTest extends WebTestCase
     }
 
     /**
-     * Un administrateur voit les 7 domaines de la nav : la hiérarchie de rôles
+     * Un administrateur voit les 10 domaines de la nav : la hiérarchie de rôles
      * (`security.yaml`, `ROLE_ADMIN: [ROLE_SECRETAIRE, ROLE_MAGASINIER]`)
-     * satisfait toutes les permissions vérifiées par `_navigation.html.twig`.
+     * satisfait toutes les permissions vérifiées par `_navigation.html.twig`,
+     * y compris les 3 liens de création de vente (`vente_directe_nouveau`,
+     * `livraison_sans_bc_nouveau`, `commande_nouveau`) ajoutés par le correctif
+     * « liens de création de vente manquants » (commit 29b3ca2 sur main, avant
+     * la refonte AdminLTE) — ce test était resté figé à 7 routes et n'avait
+     * jamais été mis à jour ; corrigé ici (gap de couverture réel, cf. brief
+     * Tâche 5).
      */
-    public function testUnAdminVoitLesSeptLiensDeNavigation(): void
+    public function testUnAdminVoitLesDixLiensDeNavigation(): void
     {
         $utilisateur = $this->creerUtilisateurJetable('nav-admin', ['ROLE_ADMIN']);
         $this->client->loginUser($utilisateur);
@@ -155,12 +161,82 @@ final class AccueilControllerTest extends WebTestCase
             'vente_recherche_liste',
             'inventaire_liste',
             'edition_etat_stock',
+            'vente_directe_nouveau',
+            'livraison_sans_bc_nouveau',
+            'commande_nouveau',
         ];
 
         foreach ($routesAttendues as $route) {
             $url = $router->generate($route);
             self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $url)), sprintf('Un administrateur doit voir le lien vers %s.', $route));
         }
+    }
+
+    /**
+     * VENTE_DIRECTE et LIVRAISON_SANS_BC sont ouvertes à
+     * ROLE_MAGASINIER/ROLE_SECRETAIRE/ROLE_ADMIN (`PermissionVoter::ROLES_PAR_PERMISSION`) :
+     * un magasinier doit voir ses 2 liens de création. CREER_COMMANDE est
+     * réservée secrétaire/admin : le lien `commande_nouveau` doit lui rester
+     * invisible.
+     */
+    public function testUnMagasinierVoitSesDeuxLiensDeCreationMaisPasCommande(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('nav-magasinier-creation', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($utilisateur);
+
+        $crawler = $this->client->request('GET', '/');
+
+        self::assertResponseIsSuccessful();
+
+        $router = self::getContainer()->get('router');
+
+        $urlVenteDirecte = $router->generate('vente_directe_nouveau');
+        self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlVenteDirecte)), 'VENTE_DIRECTE (magasinier/secrétaire/admin) : un magasinier doit voir le lien Vente directe.');
+
+        $urlLivraisonSansBc = $router->generate('livraison_sans_bc_nouveau');
+        self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlLivraisonSansBc)), 'LIVRAISON_SANS_BC (magasinier/secrétaire/admin) : un magasinier doit voir le lien Livraison sans BC.');
+
+        $urlCommande = $router->generate('commande_nouveau');
+        self::assertCount(0, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (secrétaire/admin) : un magasinier ne doit pas voir le lien Commande.');
+    }
+
+    /**
+     * Confirme l'absence de toute référence résiduelle à l'ancienne mécanique
+     * de shell/préférence d'affichage (pré-AdminLTE) dans les tests — devrait
+     * déjà être vrai depuis la Tâche 4, cette assertion le vérifie dans le
+     * cadre de la couverture de cette tâche.
+     */
+    public function testAucuneReferenceALancienneMecaniqueDeShell(): void
+    {
+        $repertoireTests = __DIR__ . '/../..';
+        $sortie = [];
+        exec(sprintf(
+            'grep -rln "PreferenceAffichageController\|layout_controller\|shell--" %s 2>/dev/null | grep -v %s',
+            escapeshellarg($repertoireTests . '/tests'),
+            escapeshellarg(basename(__FILE__))
+        ), $sortie);
+
+        self::assertSame([], $sortie, 'Aucun test ne doit plus référencer PreferenceAffichageController, layout_controller ou une classe shell--* (ancienne mécanique pré-AdminLTE).');
+    }
+
+    /**
+     * Le lien Déconnexion (`app_logout`) a été déplacé dans `app-header` par
+     * la refonte AdminLTE (Tâche 2) : confirme que ce déplacement n'a pas fait
+     * disparaître la fonctionnalité — présent pour un utilisateur authentifié,
+     * absent pour un anonyme (qui n'atteint même pas la page, cf.
+     * `testUnAnonymeEstRedirigeVersLaConnexion`).
+     */
+    public function testLeLienDeconnexionEstPresentPourUnUtilisateurAuthentifie(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('nav-logout', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($utilisateur);
+
+        $crawler = $this->client->request('GET', '/');
+
+        self::assertResponseIsSuccessful();
+
+        $urlLogout = self::getContainer()->get('router')->generate('app_logout');
+        self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlLogout)), 'Un utilisateur authentifié doit voir le lien Déconnexion (app-header, Tâche 2).');
     }
 
     /**
