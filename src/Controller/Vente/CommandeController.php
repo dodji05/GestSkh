@@ -495,8 +495,18 @@ final class CommandeController extends AbstractController
 
         $commandes = $commandeRepository->listerToutesVisiblesPar($perimetre);
 
+        // Fix N-1 (revue finale) : `etatLivraison()` n'est utilisé par le
+        // template QUE dans la branche `commande.type == 'ALC'`
+        // (`templates/vente/commandes/liste-gestion.html.twig`) — un SBC
+        // affiche l'état de régularisation, jamais `etatsLivraison[...]`.
+        // Le calculer pour les 839 SBC en plus des 15 ALC (mesuré) produisait
+        // un N+1 massif (~4585 requêtes SQL) sans jamais être lu.
         $etatsLivraison = [];
         foreach ($commandes as $commande) {
+            if ('ALC' !== $commande->getType()) {
+                continue;
+            }
+
             $etatsLivraison[(string) $commande->getIdCommande()] = $etatCommandeCalculateur->etatLivraison($commande);
         }
 

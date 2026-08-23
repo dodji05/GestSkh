@@ -17,13 +17,21 @@ codée.
 
    | Type | État | Générer le BL | Voir détails | Modifier | Régulariser | Supprimer |
    |---|---|---|---|---|---|---|
-   | ALC | `ENREGISTREE` ou `PARTIELLEMENT_LIVREE` | ✅ | ✅ | ✅ | — | ✅ si 0 BL rattaché |
+   | ALC | `ENREGISTREE` | ✅ | ✅ | ✅ | — | ✅ si 0 BL rattaché |
+   | ALC | `PARTIELLEMENT_LIVREE` | ✅ | ✅ | — | — | ✅ si 0 BL rattaché (cas limite, cohérence) |
    | ALC | `TOTALEMENT_LIVREE` | — | ✅ | — | — | ✅ si 0 BL rattaché (cas limite, cohérence) |
    | SBC | en attente de régularisation | — | ✅ | — | ✅ | ✅ si 0 BL rattaché (n'arrive jamais en pratique) |
    | SBC | régularisé | — | ✅ | — | — | ✅ si 0 BL rattaché (idem) |
 
    Un ALC peut être livré plusieurs fois (Σ livré ≤ Σ commandé par produit, CLAUDE.md) : « Générer le BL » reste
    visible tant que l'état n'est pas `TOTALEMENT_LIVREE`, pas seulement à l'état initial.
+
+   Correctif (revue finale N-4) : la version précédente de ce tableau regroupait à tort `ENREGISTREE` et
+   `PARTIELLEMENT_LIVREE` sur une seule ligne avec « Modifier ✅ ». En réalité, `ModifierCommandeUseCase` lève
+   `CommandeDejaLivreeException` dès qu'au moins un BL est associé à la commande — « Modifier » n'est donc
+   possible QUE si l'état est `ENREGISTREE` (aucun BL du tout), jamais en `PARTIELLEMENT_LIVREE`. Le template
+   (`liste-gestion.html.twig`) applique déjà correctement cette restriction (`etatLivraison == 'ENREGISTREE'`) ;
+   seul ce document était en tort.
 3. **« Voir détails »** réutilise l'écran déjà existant `vente_recherche_detail` (`RechercheVenteController`,
    lecture seule, UC-M4-08) — aucun nouvel écran de détail n'est créé.
 4. **« Modifier »** réutilise `commande_modifier` déjà existant (restreint côté serveur aux BC `ALC`, contrôle déjà
@@ -46,8 +54,13 @@ codée.
      déjà existants), aucune écriture si refusé.
    - Si autorisé : snapshot intégral (en-tête + lignes) dans `AuditLog` (RG-AUD-04, `Action::SUPPRESSION`), PUIS
      suppression physique de la `Commande` (cascade base sur `LigneCde`, déjà en place).
-   - Transaction manuelle (`beginTransaction`/`commit`/`rollBack`), même patron que les autres use cases de ce
-     module — jamais `wrapInTransaction()`.
+   - Correctif (revue finale N-3) : le code utilise en réalité `wrapInTransaction()` — pas le patron manuel
+     `beginTransaction`/`commit`/`rollBack` des autres use cases de ce module (`CreerCommandeUseCase`/
+     `ModifierCommandeUseCase`) — même patron que `SupprimerProduitUseCase`. C'est correct : ce use case n'a
+     jamais besoin de réafficher un formulaire dans la même requête après un refus (le contrôleur se contente
+     d'un flash + redirection, comme `ProduitController::supprimer()`), contrairement aux use cases de
+     création/modification qui doivent pouvoir renvoyer une erreur métier à réafficher dans le formulaire déjà
+     soumis.
 9. **Nouvelle liste** : `CommandeRepository::listerToutesVisiblesPar(PerimetreMagasin $perimetre, array $typesInclus = ['ALC', 'SBC']): array` —
    même patron de cloisonnement que `listerNonSolderesVisiblesPar()`/`listerEnAttenteDeRegularisationVisiblesPar()`.
    Route `GET /commandes` (nom `commande_liste`), permission `Permission::CONSULTER_DOCUMENTS_VENTE` (les 3

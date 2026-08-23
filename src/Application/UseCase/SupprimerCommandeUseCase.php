@@ -10,6 +10,7 @@ use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\LigneCdeRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -48,6 +49,17 @@ final class SupprimerCommandeUseCase
     public function execute(Commande $commande, string $utilisateur): void
     {
         $this->entityManager->wrapInTransaction(function () use ($commande, $utilisateur): void {
+            // Fix N-2 (revue finale, TOCTOU RG-VTE-12) : le COUNT() ci-dessous
+            // n'était pas protégé — un BL validé et committé par une AUTRE
+            // transaction (y compris WinDev, CLAUDE.md règle 7, cohabitation)
+            // entre ce COUNT() et le remove() aurait pu passer la garde,
+            // supprimant la commande (CASCADE sur son BL) alors que RG-VTE-12
+            // l'interdit. Verrou posé AVANT le comptage, à l'intérieur de
+            // cette même transaction (`wrapInTransaction()` en ouvre une
+            // automatiquement) — même patron `PESSIMISTIC_WRITE` que
+            // `StockRepository::trouverOuCreerEtVerrouillerPourProduit()`.
+            $this->entityManager->lock($commande, LockMode::PESSIMISTIC_WRITE);
+
             // Le comptage est vérifié AVANT tout remove() : un total > 0 ne
             // doit rien écrire, ni suppression ni audit — même garde-fou que
             // SupprimerProduitUseCase::execute() pour RG-REF-06.

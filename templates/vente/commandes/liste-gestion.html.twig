@@ -25,7 +25,12 @@
         </thead>
         <tbody>
             {% for commande in commandes %}
-                {% set etatLivraison = etatsLivraison[commande.idCommande] %}
+                {# Fix N-1 (revue finale) : etatsLivraison n'est plus peuplé que pour les ALC
+                   (CommandeController::liste()) — ?? null évite une ErrorException
+                   (strict_variables: true, config/packages/twig.yaml) sur un SBC, dont la
+                   clé est absente. etatLivraison n'est de toute façon jamais affiché pour
+                   un SBC (branche `commande.type == 'ALC'` ci-dessous). #}
+                {% set etatLivraison = etatsLivraison[commande.idCommande] ?? null %}
                 {% set enAttenteRegularisation = commande.estEnAttenteDeRegularisation() %}
                 <tr>
                     <td>{{ commande.numeroBonCommande ?? '—' }}</td>
