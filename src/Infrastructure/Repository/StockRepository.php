@@ -111,4 +111,40 @@ class StockRepository extends ServiceEntityRepository
 
         return $resultats;
     }
+
+    /**
+     * Lecture seule en lot (jamais de verrou — pas une écriture) des
+     * quantités en stock d'un ensemble de produits, pour l'affichage
+     * informatif dans la recherche dynamique de vente (jamais utilisé pour
+     * une décision de stock, CLAUDE.md règle 4). Absence de ligne `Stock`
+     * pour un produit = `'0'`, jamais une clé absente.
+     *
+     * @param list<Produit> $produits
+     *
+     * @return array<string, string> idProduit => quantiteEnStock
+     */
+    public function trouverQuantitesParProduits(array $produits): array
+    {
+        $quantites = [];
+        foreach ($produits as $produit) {
+            $quantites[(string) $produit->getIdProduit()] = '0';
+        }
+
+        if ([] === $produits) {
+            return $quantites;
+        }
+
+        $lignes = $this->createQueryBuilder('s')
+            ->select('IDENTITY(s.produit) AS idProduit', 's.quantiteEnStock AS quantiteEnStock')
+            ->andWhere('s.produit IN (:produits)')
+            ->setParameter('produits', $produits)
+            ->getQuery()
+            ->getArrayResult();
+
+        foreach ($lignes as $ligne) {
+            $quantites[(string) $ligne['idProduit']] = (string) $ligne['quantiteEnStock'];
+        }
+
+        return $quantites;
+    }
 }

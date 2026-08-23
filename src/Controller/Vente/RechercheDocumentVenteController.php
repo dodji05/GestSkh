@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Controller\Vente;
 
+use App\Domain\Entity\User;
+use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\ClientRepository;
+use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -44,6 +48,35 @@ final class RechercheDocumentVenteController extends AbstractController
                 'nom' => $client->getNom(),
             ],
             $clients,
+        ));
+    }
+
+    #[Route('/api/vente/produits/recherche', name: 'vente_recherche_produits', methods: ['GET'])]
+    public function rechercherProduits(
+        Request $request,
+        ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): JsonResponse {
+        $this->exigerAccesFormulaireVente();
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $q = (string) $request->query->get('q', '');
+
+        $produits = $produitRepository->rechercherParReferenceOuLibelle($q, $perimetre);
+        $quantites = $stockRepository->trouverQuantitesParProduits($produits);
+
+        return new JsonResponse(array_map(
+            static fn ($produit): array => [
+                'idProduit' => $produit->getIdProduit(),
+                'reference' => $produit->getReference(),
+                'libelle' => $produit->getLibelle(),
+                'quantiteStock' => $quantites[(string) $produit->getIdProduit()] ?? '0',
+            ],
+            $produits,
         ));
     }
 

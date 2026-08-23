@@ -230,4 +230,37 @@ class ProduitRepository extends ServiceEntityRepository
 
         return $groupes;
     }
+
+    /**
+     * Recherche dynamique du formulaire de saisie de vente (produit) :
+     * déclenchée côté client à partir de 3 caractères, sur référence OU
+     * libellé. Même filtrage par périmètre que `listerVisiblesPar()`
+     * ci-dessus (défense en profondeur : jamais un produit hors périmètre
+     * dans les suggestions d'un non-administrateur).
+     *
+     * @return list<Produit>
+     */
+    public function rechercherParReferenceOuLibelle(string $q, PerimetreMagasin $perimetre): array
+    {
+        if (mb_strlen($q) < 3) {
+            return [];
+        }
+
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('p')
+            ->andWhere('p.reference LIKE :q OR p.libelle LIKE :q')
+            ->setParameter('q', '%'.$q.'%')
+            ->orderBy('p.reference', 'ASC')
+            ->setMaxResults(20);
+
+        if (!$perimetre->estAdministrateur) {
+            $qb->andWhere('p.magasin IN (:idsMagasinsVisibles)')
+                ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
+        return $qb->getQuery()->getResult();
+    }
 }
