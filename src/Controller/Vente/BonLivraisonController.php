@@ -393,9 +393,27 @@ final class BonLivraisonController extends AbstractController
                 // Le template rend désormais ce champ en lecture seule, mais
                 // on ne fait jamais confiance au client : même un POST
                 // forgé avec un autre `num_bon_livraison` est ignoré.
+                //
+                // Fix round 1 (revue Tâche 3, régression introduite par la
+                // Tâche 2) : `numFacture`/`numProforma`/`dateLivraison`
+                // reportés depuis le `BonLivraison` EXISTANT — même principe
+                // que `numBonLivraison` ci-dessus, pas depuis un champ posté
+                // (`modifier.html.twig` n'expose d'ailleurs aucun de ces 3
+                // champs à l'utilisateur, cf. CLAUDE.md § « Modification d'un
+                // BL validé » : la recréation reporte les valeurs d'origine,
+                // elle ne les redemande pas). `?? new \DateTimeImmutable()`
+                // : `BonLivraison.DateLivraison` est NULLABLE en base
+                // (cohabitation WinDev, un très vieux BL saisi par WinDev
+                // pourrait ne pas l'avoir) alors que le DTO porte
+                // `Assert\NotBlank` sur ce champ — une modification qui ne
+                // touche même pas la date ne doit pas échouer pour autant,
+                // on retombe sur la date du jour de la modification.
                 $donnees = new ValiderBonLivraisonCommande(
                     idCommande: $commande->getIdCommande(),
                     numBonLivraison: $bonLivraison->getNumBonLivraison(),
+                    numFacture: $bonLivraison->getNumFacture(),
+                    numProforma: $bonLivraison->getNumProforma(),
+                    dateLivraison: $bonLivraison->getDateLivraison() ?? new \DateTimeImmutable(),
                     lignes: $lignes,
                 );
 
