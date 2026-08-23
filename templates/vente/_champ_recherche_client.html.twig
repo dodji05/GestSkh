@@ -1,0 +1,21 @@
+{# Paramètres : `nomChampCache` (ex. "id_client"), `idClientInitial` (string|null,
+   mode modification), `nomClientInitial` (string|null, libellé déjà connu à
+   afficher au chargement en mode modification). #}
+<div class="mb-3">
+    <label class="form-label" for="rechercheClient">Client</label>
+    <div class="input-group position-relative" data-controller="autocomplete"
+         data-autocomplete-url-value="{{ path('vente_recherche_clients') }}"
+         data-autocomplete-min-length-value="2"
+         data-autocomplete-champs-affiches="nom"
+         data-action="input->autocomplete#saisie keydown->autocomplete#clavier focusout->autocomplete#perteFocus">
+        <input type="text" class="form-control" id="rechercheClient" autocomplete="off"
+               placeholder="Rechercher un client (2 caractères min.)"
+               value="{{ nomClientInitial }}"
+               data-autocomplete-target="input">
+        <input type="hidden" name="{{ nomChampCache }}" value="{{ idClientInitial }}" data-autocomplete-target="hidden">
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalAjoutClient">
+            Ajouter un client
+        </button>
+        <ul class="dropdown-menu position-absolute w-100" style="top: 100%;" data-autocomplete-target="liste" role="listbox"></ul>
+    </div>
+</div>

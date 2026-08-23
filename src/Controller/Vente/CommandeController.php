@@ -25,6 +25,7 @@ use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\LigneCdeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -278,6 +279,7 @@ final class CommandeController extends AbstractController
         LigneCdeRepository $ligneCdeRepository,
         ClientRepository $clientRepository,
         ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::CREER_COMMANDE);
@@ -386,10 +388,32 @@ final class CommandeController extends AbstractController
                 $ligneCdeRepository->findBy(['commande' => $commandeExistante]),
             );
 
+        // Tâche 8 (intégration du formulaire dynamique) : permet au partiel
+        // `_tableau_lignes_produits.html.twig` d'afficher référence/libellé/
+        // stock des lignes déjà en base au chargement, sans aller-retour JS
+        // vers l'endpoint de recherche produit (ces lignes ne sont pas
+        // issues d'une sélection autocomplete sur ce rendu). Le stock n'est
+        // PAS porté par `Produit` (voir `Stock::getQuantiteEnStock()`,
+        // entité séparée) : une seconde map par idProduit est constituée en
+        // plus du produit lui-même, plutôt que d'appeler (à tort) une
+        // méthode inexistante sur `Produit` depuis le template.
+        $produitsInitiauxParId = [];
+        $stocksInitiauxParId = [];
+        foreach ($lignesExistantes as $ligne) {
+            $produit = $produitRepository->find($ligne['idProduit']);
+            if ($produit instanceof Produit) {
+                $produitsInitiauxParId[$ligne['idProduit']] = $produit;
+                $stock = $stockRepository->trouverParProduit($produit);
+                $stocksInitiauxParId[$ligne['idProduit']] = $stock?->getQuantiteEnStock() ?? '0';
+            }
+        }
+
         return $this->render('vente/commandes/formulaire.html.twig', [
             'commande' => $commande,
             'commandeExistante' => $commandeExistante,
             'lignesExistantes' => $lignesExistantes,
+            'produitsInitiauxParId' => $produitsInitiauxParId,
+            'stocksInitiauxParId' => $stocksInitiauxParId,
             'erreurs' => $erreurs,
             'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
             'produits' => $this->produitsSelectionnables($produitRepository),

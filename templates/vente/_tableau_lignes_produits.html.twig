@@ -1,0 +1,82 @@
+{# Paramètres : `nomChampLignes` (ex. "lignes"), `lignesInitiales` (list<array{idProduit,
+   quantite}>, mode modification/réaffichage), `produitsInitiaux` (array<string, Produit>
+   indexé par idProduit — pour retrouver référence/libellé des lignes déjà présentes au
+   chargement, sans recharger via l'autocomplete), `stocksInitiaux` (array<string, string>
+   indexé par idProduit — le stock n'est pas porté par `Produit` mais par l'entité `Stock`
+   séparée, voir `CommandeController::modifier()`). #}
+<div class="card mb-3" data-controller="ligne-produit"
+     data-ligne-produit-nom-champ-value="{{ nomChampLignes }}"
+     data-action="autocomplete:selection->ligne-produit#ajouterDepuisSelection">
+    <div class="card-header">Produits</div>
+    <div class="card-body">
+        {# `champRecherche` est un `target` (pas un `outlet`) déclaré dans
+           `ligne_produit_controller.js` : la div ci-dessous est bien dans le
+           même arbre DOM que `data-controller="ligne-produit"` (la `card`
+           ci-dessus), un target scoped classique suffit donc — voir la note
+           de l'implémenteur au brief de la Tâche 8. #}
+        <div class="mb-3 position-relative" data-recherche-produit data-controller="autocomplete"
+             data-ligne-produit-target="champRecherche"
+             data-autocomplete-url-value="{{ path('vente_recherche_produits') }}"
+             data-autocomplete-min-length-value="3"
+             data-autocomplete-champs-affiches="reference,libelle"
+             data-action="input->autocomplete#saisie keydown->autocomplete#clavier focusout->autocomplete#perteFocus">
+            <input type="text" class="form-control" autocomplete="off"
+                   placeholder="Rechercher un produit par référence ou libellé (3 caractères min.)"
+                   data-autocomplete-target="input">
+            <input type="hidden" data-autocomplete-target="hidden">
+            <ul class="dropdown-menu position-absolute w-100" style="top: 100%;" data-autocomplete-target="liste" role="listbox"></ul>
+        </div>
+
+        <table class="table" data-ligne-produit-target="corps-conteneur">
+            <thead>
+                <tr>
+                    <th>Référence</th>
+                    <th>Libellé</th>
+                    <th>Stock disponible</th>
+                    <th>Quantité demandée</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody data-ligne-produit-target="corps">
+                {% for ligne in lignesInitiales %}
+                    {% set produit = produitsInitiaux[ligne.idProduit] is defined ? produitsInitiaux[ligne.idProduit] : null %}
+                    {% set stock = stocksInitiaux is defined and stocksInitiaux[ligne.idProduit] is defined ? stocksInitiaux[ligne.idProduit] : 0 %}
+                    <tr data-id-produit="{{ ligne.idProduit }}">
+                        <td data-role="reference">{{ produit ? produit.reference : ligne.idProduit }}</td>
+                        <td data-role="libelle">{{ produit ? produit.libelle : '' }}</td>
+                        <td data-role="stock">{{ produit ? stock : '' }}</td>
+                        <td>
+                            <input type="number" min="1" step="1" class="form-control" data-role="quantite"
+                                   name="{{ nomChampLignes }}[{{ loop.index0 }}][quantite]"
+                                   value="{{ ligne.quantite }}"
+                                   data-stock="{{ produit ? stock : 0 }}"
+                                   data-action="input->ligne-produit#verifierQuantite">
+                            <input type="hidden" data-role="id-produit" name="{{ nomChampLignes }}[{{ loop.index0 }}][id_produit]" value="{{ ligne.idProduit }}">
+                            <div class="form-text text-warning d-none" data-role="avertissement-stock">Quantité supérieure au stock disponible.</div>
+                        </td>
+                        <td>
+                            <button type="button" class="btn btn-sm btn-outline-danger" data-action="ligne-produit#supprimerLigne">Supprimer</button>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <template data-ligne-produit-target="gabarit">
+            <tr>
+                <td data-role="reference"></td>
+                <td data-role="libelle"></td>
+                <td data-role="stock"></td>
+                <td>
+                    <input type="number" min="1" step="1" class="form-control" data-role="quantite"
+                           data-action="input->ligne-produit#verifierQuantite">
+                    <input type="hidden" data-role="id-produit">
+                    <div class="form-text text-warning d-none" data-role="avertissement-stock">Quantité supérieure au stock disponible.</div>
+                </td>
+                <td>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-action="ligne-produit#supprimerLigne">Supprimer</button>
+                </td>
+            </tr>
+        </template>
+    </div>
+</div>

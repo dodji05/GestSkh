@@ -49,103 +49,36 @@
             Document commun (mélange de magasins autorisé)
         </label>
 
-        <label for="selectClient">Client</label>
-        <select name="id_client" id="selectClient" class="form-control" required>
-            <option value="">— Sélectionner —</option>
-            {% for client in clients %}
-                {% set idClientSelectionne = commande ? commande.idClient : (commandeExistante and commandeExistante.client ? commandeExistante.client.idClient : null) %}
-                <option value="{{ client.idClient }}" {{ idClientSelectionne == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
-            {% endfor %}
-        </select>
+        {% include 'vente/_champ_recherche_client.html.twig' with {
+            nomChampCache: 'id_client',
+            idClientInitial: commande ? commande.idClient : (commandeExistante and commandeExistante.client ? commandeExistante.client.idClient : null),
+            nomClientInitial: commandeExistante and commandeExistante.client ? commandeExistante.client.nom : '',
+        } %}
 
-        {# SFD UC-M4-01, étape 1 : « Sélection du client, date, n° de bon de
-           commande (celui du client) » — date et numéro sont des SAISIES,
-           pas des valeurs auto-générées (contrairement aux Cas 2/3). #}
         <label for="inputDateCommande">Date de la commande</label>
         <input type="date" name="date_commande" id="inputDateCommande" class="form-control" value="{{ commande and commande.dateCommande ? commande.dateCommande|date('Y-m-d') : (commandeExistante and commandeExistante.dateCommande ? commandeExistante.dateCommande|date('Y-m-d') : '') }}" required>
 
         <label for="inputNumeroBonCommande">N° de bon de commande (celui du client — laisser vide pour générer automatiquement)</label>
         <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control" maxlength="50" value="{{ commande ? commande.numeroBonCommande : (commandeExistante ? commandeExistante.numeroBonCommande : '') }}">
 
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Produit</th>
-                    <th>Quantité</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for i in 0..(nombreLignes - 1) %}
-                    {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
-                    <tr>
-                        <td>
-                            <select name="lignes[{{ i }}][id_produit]" class="form-control selectProduit">
-                                <option value="">—</option>
-                                {% for produit in produits %}
-                                    <option value="{{ produit.idProduit }}" data-magasin="{{ produit.magasin ? produit.magasin.idMagasin : '' }}" {{ ligneExistante and ligneExistante.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td>
-                            <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        {% if erreurs is not empty and 'Ce numéro existe déjà pour ce client. Continuer ?' in erreurs %}
+            <div class="form-check mb-3">
+                <input type="checkbox" class="form-check-input" name="confirmer_malgre_doublon" id="confirmerMalgreDoublon" value="1">
+                <label class="form-check-label" for="confirmerMalgreDoublon">Continuer malgré le doublon de numéro</label>
+            </div>
+        {% endif %}
+
+        {% include 'vente/_tableau_lignes_produits.html.twig' with {
+            nomChampLignes: 'lignes',
+            lignesInitiales: lignesExistantes,
+            produitsInitiaux: produitsInitiauxParId is defined ? produitsInitiauxParId : {},
+            stocksInitiaux: stocksInitiauxParId is defined ? stocksInitiauxParId : {},
+        } %}
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token(commandeExistante ? ('commande-modifier-' ~ commandeExistante.idCommande) : 'submit') }}">
 
         <button class="btn btn-primary" type="submit">{{ commandeExistante ? 'Enregistrer les modifications' : 'Enregistrer' }}</button>
     </form>
 
-    {# Fix Minor m-4 (revue finale sous-lot ①) : affichage/masquage pur des
-       `<option>` déjà chargées, aucune requête réseau, aucune décision
-       métier (CLAUDE.md règle 3) — le cloisonnement réel reste vérifié
-       côté serveur, ce script ne fait qu'éviter de présenter des produits
-       hors périmètre par défaut, sans jamais bloquer leur soumission (déjà
-       fait par le contrôleur). #}
-    <script>
-        (function () {
-            var formulaire = document.getElementById('formulaireCommande');
-            var checkboxCommun = document.getElementById('checkboxCommun');
-
-            if (!formulaire || !checkboxCommun) {
-                return;
-            }
-
-            var estAdministrateur = '1' === formulaire.dataset.estAdministrateur;
-            var magasinsVisibles = [];
-            try {
-                magasinsVisibles = JSON.parse(formulaire.dataset.magasinsVisibles || '[]');
-            } catch (erreur) {
-                magasinsVisibles = [];
-            }
-
-            function filtrerOptionsProduits() {
-                var communCoche = checkboxCommun.checked;
-
-                formulaire.querySelectorAll('select.selectProduit').forEach(function (select) {
-                    Array.prototype.forEach.call(select.options, function (option) {
-                        if ('' === option.value) {
-                            return;
-                        }
-
-                        var magasinOption = option.dataset.magasin || '';
-                        var visible = estAdministrateur || communCoche || -1 !== magasinsVisibles.indexOf(magasinOption);
-
-                        option.hidden = !visible;
-
-                        if (!visible && option.selected) {
-                            option.selected = false;
-                            select.value = '';
-                        }
-                    });
-                });
-            }
-
-            checkboxCommun.addEventListener('change', filtrerOptionsProduits);
-            filtrerOptionsProduits();
-        })();
-    </script>
+    {% include 'vente/_modal_ajout_client.html.twig' with { idModal: 'modalAjoutClient' } %}
 {% endblock %}
