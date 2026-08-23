@@ -52,6 +52,12 @@ use Symfony\Component\Validator\Constraints as Assert;
  * métier levées par le use case (`LigneRequiseException::pourCommande()`,
  * `QuantiteInvalideException::pourCommande()`), pas des contraintes DTO —
  * même décision que `SaisirEntreeStockCommande::$lignes`.
+ *
+ * `confirmerMalgreDoublon` (RG-VTE-10, répliqué depuis `RegulariserCommandeCommande` —
+ * docs/superpowers/specs/2026-08-23-formulaire-saisie-vente-dynamique-design.md §3) :
+ * alerte non bloquante, même patron que RG-REF-07 — positionné à `true`
+ * seulement après confirmation explicite de l'utilisateur sur un doublon de
+ * numéro déjà signalé.
  */
 final class CreerCommandeCommande
 {
@@ -66,6 +72,7 @@ final class CreerCommandeCommande
         public readonly ?\DateTimeImmutable $dateCommande,
         public readonly ?string $numeroBonCommande,
         public readonly array $lignes,
+        public readonly bool $confirmerMalgreDoublon = false,
     ) {
     }
 }

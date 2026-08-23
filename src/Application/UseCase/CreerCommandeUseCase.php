@@ -13,6 +13,7 @@ use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\LigneRequiseException;
+use App\Domain\Exception\NumeroBonCommandeDoublonException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Service\GenerateurNumeroBonCommandeCas1;
@@ -20,6 +21,7 @@ use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use App\Infrastructure\Repository\ClientRepository;
+use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -83,6 +85,7 @@ final class CreerCommandeUseCase
         private readonly EntityManagerInterface $entityManager,
         private readonly ClientRepository $clientRepository,
         private readonly ProduitRepository $produitRepository,
+        private readonly CommandeRepository $commandeRepository,
         private readonly AuditTrail $auditTrail,
         private readonly GenerateurNumeroBonCommandeCas1 $generateurNumero,
     ) {
@@ -115,7 +118,8 @@ final class CreerCommandeUseCase
             ClientObligatoireException|
             LigneRequiseException|
             QuantiteInvalideException|
-            ProduitMagasinIncompatibleException $exception
+            ProduitMagasinIncompatibleException|
+            NumeroBonCommandeDoublonException $exception
         ) {
             if ($connexion->isTransactionActive()) {
                 $connexion->rollBack();
@@ -192,6 +196,20 @@ final class CreerCommandeUseCase
         $numeroBonCommande = $commande->numeroBonCommande;
         if (null === $numeroBonCommande || '' === $numeroBonCommande) {
             $numeroBonCommande = $this->generateurNumero->generer($magasin->getIdMagasin() ?? '0', $maintenant);
+        }
+
+        // RG-VTE-10 (répliqué depuis RegulariserCommandeUseCase, même
+        // patron que RG-REF-07) : alerte NON bloquante si le numéro saisi
+        // par l'utilisateur existe déjà pour CE client — seulement si un
+        // numéro a été explicitement fourni (un numéro auto-généré, résolu
+        // juste au-dessus, ne peut pas être un doublon).
+        if (
+            null !== $commande->numeroBonCommande
+            && '' !== $commande->numeroBonCommande
+            && !$commande->confirmerMalgreDoublon
+            && $this->commandeRepository->existeNumeroPourClient($commande->numeroBonCommande, $client, '0')
+        ) {
+            throw NumeroBonCommandeDoublonException::pour();
         }
 
         $commandeEntite = new Commande();

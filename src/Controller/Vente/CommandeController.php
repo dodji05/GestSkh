@@ -16,6 +16,7 @@ use App\Domain\Entity\User;
 use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\CommandeDejaLivreeException;
 use App\Domain\Exception\LigneRequiseException;
+use App\Domain\Exception\NumeroBonCommandeDoublonException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Service\EtatCommandeCalculateur;
@@ -159,6 +160,7 @@ final class CommandeController extends AbstractController
                 dateCommande: $this->dateOuNull($request, 'date_commande'),
                 numeroBonCommande: $this->valeurOuNull($request, 'numero_bon_commande'),
                 lignes: $lignes,
+                confirmerMalgreDoublon: '1' === (string) $request->request->get('confirmer_malgre_doublon', ''),
             );
 
             // `dateCommande` porte `Assert\NotBlank` (revue du finding
@@ -182,7 +184,8 @@ final class CommandeController extends AbstractController
                     ClientObligatoireException|
                     LigneRequiseException|
                     QuantiteInvalideException|
-                    ProduitMagasinIncompatibleException $exception
+                    ProduitMagasinIncompatibleException|
+                    NumeroBonCommandeDoublonException $exception
                 ) {
                     $erreurs = [$exception->getMessage()];
                 }
