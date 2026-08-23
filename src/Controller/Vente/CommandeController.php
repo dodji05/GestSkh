@@ -255,11 +255,7 @@ final class CommandeController extends AbstractController
             'stocksInitiauxParId' => $stocksInitiauxParId,
             'nomClientInitial' => $nomClientInitial,
             'erreurs' => $erreurs,
-            'alerteDoublon' => $alerteDoublon,
-            'communSelectionne' => $communSelectionne,
-            'estAdministrateur' => $perimetre->estAdministrateur,
-            'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
-            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
+            'alerteDoublon' => $alerteDoublon,            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
         ]);
     }
 
@@ -470,11 +466,7 @@ final class CommandeController extends AbstractController
             'produitsInitiauxParId' => $produitsInitiauxParId,
             'stocksInitiauxParId' => $stocksInitiauxParId,
             'erreurs' => $erreurs,
-            'alerteDoublon' => false,
-            'communSelectionne' => $communSelectionne,
-            'estAdministrateur' => $perimetre->estAdministrateur,
-            'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
-            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
+            'alerteDoublon' => false,            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
         ]);
     }
 

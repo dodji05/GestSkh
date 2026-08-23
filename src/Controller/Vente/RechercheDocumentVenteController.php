@@ -37,8 +37,12 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * `CREER_COMMANDE` (`ROLE_MAGASINIER`+`ROLE_ADMIN`) OU `VENTE_DIRECTE` OU
  * `LIVRAISON_SANS_BC` (`ROLE_MAGASINIER`+`ROLE_SECRETAIRE`+`ROLE_ADMIN`
  * pour ces deux dernières, voir `PermissionVoter.php`) — au total
- * `ROLE_MAGASINIER`, `ROLE_SECRETAIRE` et `ROLE_ADMIN`, PAS `ROLE_COHERENCE`
- * ni un quelconque « tout utilisateur authentifié ».
+ * `ROLE_MAGASINIER`, `ROLE_SECRETAIRE` et `ROLE_ADMIN`, les 3 seuls rôles
+ * métier du système. `User::getRoles()` ajoute toujours `ROLE_USER` (patron
+ * Symfony) : un compte dont `roles` serait vide en base (état incomplet,
+ * jamais censé arriver) serait donc authentifié sans porter aucune de ces
+ * 3 permissions — d'où le choix de les nommer explicitement plutôt que de
+ * s'appuyer sur `IS_AUTHENTICATED_FULLY`.
  */
 final class RechercheDocumentVenteController extends AbstractController
 {

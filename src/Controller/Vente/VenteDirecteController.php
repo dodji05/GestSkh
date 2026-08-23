@@ -176,11 +176,7 @@ final class VenteDirecteController extends AbstractController
 
         return $this->render('vente/vente-directe/formulaire.html.twig', [
             'donnees' => $donnees,
-            'erreurs' => $erreurs,
-            'communSelectionne' => $communSelectionne,
-            'estAdministrateur' => $perimetre->estAdministrateur,
-            'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
-            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+            'erreurs' => $erreurs,            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
         ]);
     }
 
