@@ -176,6 +176,9 @@ final class LivraisonSansBonCommandeController extends AbstractController
                 idClient: $this->valeurOuNull($request, 'id_client'),
                 commun: $commun,
                 numBonLivraison: (string) $this->valeurOuNull($request, 'num_bon_livraison'),
+                numFacture: $this->valeurOuNull($request, 'num_facture'),
+                numProforma: $this->valeurOuNull($request, 'num_proforma'),
+                dateLivraison: $this->dateOuNull($request, 'date_livraison'),
                 lignes: $lignes,
             );
 
@@ -240,6 +243,26 @@ final class LivraisonSansBonCommandeController extends AbstractController
         $valeur = $request->request->get($champ);
 
         return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+
+    /**
+     * Même patron que `CommandeController::dateOuNull()`/`BonLivraisonController::dateOuNull()`
+     * (M4 Tâche 2) : un `<input type="date">` vide ou mal formé donne
+     * `null`, à charge de `Assert\NotBlank` (sur
+     * `ValiderLivraisonSansBonCommandeCommande::$dateLivraison`) de produire
+     * le refus — pas une erreur 500 sur un format inattendu.
+     */
+    private function dateOuNull(Request $request, string $champ): ?\DateTimeImmutable
+    {
+        $valeur = $this->valeurOuNull($request, $champ);
+
+        if (null === $valeur) {
+            return null;
+        }
+
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $valeur);
+
+        return false !== $date ? $date : null;
     }
 
     /**
