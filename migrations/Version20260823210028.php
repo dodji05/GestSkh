@@ -25,10 +25,18 @@ use Doctrine\Migrations\AbstractMigration;
  * fonctionnement existant.
  *
  * Note d'outillage : `doctrine:migrations:diff` ne détecte PAS ce
- * changement car le `schema_filter` de config/packages/doctrine.yaml
- * restreint volontairement l'introspection DBAL aux 4 tables nouvelles
- * (+ doctrine_migration_versions), pour protéger les 15 tables legacy
- * d'un DDL généré aveuglément. Ce DDL a donc été écrit à la main, en ne
+ * changement. Cause vérifiée dans le code source de doctrine/migrations
+ * 3.9.7 (`Generator\DiffGenerator::createToSchema()`) : le filtre DBAL
+ * `schema_filter` de config/packages/doctrine.yaml (via
+ * `Configuration::getSchemaAssetsFilter()`) est réappliqué explicitement
+ * au schéma « to » (dérivé du mapping ORM), qui DROP toute table ne
+ * matchant pas le filtre — dont `BonLivraison` — avant la comparaison.
+ * Autrement dit, `migrations:diff` NARROWS les deux côtés de la
+ * comparaison au filtre (contrairement au commentaire de doctrine.yaml,
+ * qui décrit un réélargissement propre à `Doctrine\ORM\Tools\SchemaTool`,
+ * utilisé par `doctrine:schema:update` — pas par `migrations:diff`, qui
+ * vient du paquet `doctrine/migrations` et a sa propre logique,
+ * indépendante de `SchemaTool`). Ce DDL a donc été écrit à la main, en ne
  * reprenant QUE le changement demandé (aucun autre écart de schéma
  * inclus).
  */
