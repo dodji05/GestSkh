@@ -13,6 +13,8 @@ use App\Domain\Entity\Client;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
+use App\Infrastructure\Repository\AuditLogRepository;
+use App\Infrastructure\Repository\CommandeRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -52,6 +54,10 @@ final class CommandeControllerTest extends WebTestCase
 
     private SaisirEntreeStockUseCase $saisirEntreeStockUseCase;
 
+    private CommandeRepository $commandeRepository;
+
+    private AuditLogRepository $auditLogRepository;
+
     private Magasin $magasin1;
 
     private Magasin $magasin2;
@@ -68,6 +74,8 @@ final class CommandeControllerTest extends WebTestCase
         $this->passwordHasher = self::getContainer()->get(UserPasswordHasherInterface::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
+        $this->commandeRepository = self::getContainer()->get(CommandeRepository::class);
+        $this->auditLogRepository = self::getContainer()->get(AuditLogRepository::class);
 
         $this->connection->beginTransaction();
 
@@ -355,6 +363,141 @@ final class CommandeControllerTest extends WebTestCase
         ]);
 
         self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas de redirection.');
+    }
+
+    /**
+     * RG-VTE-12 (Tâche 4) — un BC `ALC` sans aucun BL rattaché peut être
+     * supprimé par une secrétaire (`Permission::SUPPRIMER_COMMANDE_SANS_BL`,
+     * matrice v2.2) : suppression physique de la commande ET création d'un
+     * `AuditLog` de suppression (`SupprimerCommandeUseCase::execute()`).
+     */
+    public function testSupprimerUnBcSansLivraisonReussitEtAuditeLaSuppression(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-suppr-ok', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfTokenCreation = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-A-SUPPRIMER-OK',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfTokenCreation,
+        ]);
+        $idCommande = (string) $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-A-SUPPRIMER-OK']);
+
+        // Re-fetch (comme `testModifierEstRefuseeHorsPerimetre`) : les
+        // requêtes HTTP précédentes ont détaché `$this->magasin1` de
+        // l'EntityManager (ResetListener de Symfony).
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1);
+
+        $secretaire = $this->creerUtilisateurJetable('secretaire-suppr-ok', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $crawlerListe = $this->client->request('GET', '/commandes');
+        self::assertResponseIsSuccessful();
+        $csrfTokenSuppression = $crawlerListe->filter(
+            sprintf('form[action="/commandes/%s/supprimer"] input[name="_csrf_token"]', $idCommande)
+        )->attr('value');
+
+        $this->client->request('POST', sprintf('/commandes/%s/supprimer', $idCommande), [
+            '_csrf_token' => $csrfTokenSuppression,
+        ]);
+
+        self::assertResponseRedirects('/commandes');
+
+        $commandeEnBase = $this->commandeRepository->find($idCommande);
+        self::assertNull($commandeEnBase, 'La commande doit être physiquement supprimée.');
+
+        $audit = $this->auditLogRepository->findOneBy([
+            'entite' => 'Commande',
+            'idEntite' => $idCommande,
+            'action' => 'SUPPRESSION',
+        ]);
+        self::assertNotNull($audit, 'Un AuditLog de suppression doit avoir été créé.');
+    }
+
+    /**
+     * RG-VTE-12 (Tâche 4) — un BC avec au moins un BL rattaché ne peut PAS
+     * être supprimé : `SupprimerCommandeUseCase` lève
+     * `CommandeADesLivraisonsException` (message exact de la matrice,
+     * CLAUDE.md règle 8), la commande reste en base, rien n'est audité.
+     */
+    public function testSupprimerUnBcAvecUneLivraisonEstRefuseAvecLeMessageExact(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-suppr-refus', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+
+        $crawlerBc = $this->client->request('GET', '/commandes/nouveau');
+        $csrfTokenCreation = $crawlerBc->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-14',
+            'numero_bon_commande' => 'BC-A-SUPPRIMER-REFUS',
+            'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfTokenCreation,
+        ]);
+        $idCommande = (string) $this->connection->fetchOne('SELECT IDCommande FROM Commande WHERE NuméroBonCommande = ?', ['BC-A-SUPPRIMER-REFUS']);
+
+        $crawlerPreparation = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $idCommande));
+        $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
+            'num_bon_livraison' => 'BL-A-SUPPRIMER-REFUS',
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5']],
+            '_csrf_token' => $csrfTokenBl,
+        ]);
+
+        // Re-fetch (comme `testModifierEstRefuseeHorsPerimetre`) : les
+        // requêtes HTTP précédentes ont détaché `$this->magasin1` de
+        // l'EntityManager (ResetListener de Symfony).
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1);
+
+        $secretaire = $this->creerUtilisateurJetable('secretaire-suppr-refus', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $crawlerListe = $this->client->request('GET', '/commandes');
+        self::assertResponseIsSuccessful();
+        $csrfTokenSuppression = $crawlerListe->filter(
+            sprintf('form[action="/commandes/%s/supprimer"] input[name="_csrf_token"]', $idCommande)
+        )->attr('value');
+
+        $this->client->request('POST', sprintf('/commandes/%s/supprimer', $idCommande), [
+            '_csrf_token' => $csrfTokenSuppression,
+        ]);
+
+        self::assertResponseRedirects('/commandes');
+        $crawlerApresSuppression = $this->client->followRedirect();
+        self::assertSelectorTextContains('.alert-danger', 'Ce bon de commande a 1 livraison(s). Annulez-les d\'abord.');
+
+        $commandeEnBase = $this->commandeRepository->find($idCommande);
+        self::assertNotNull($commandeEnBase, 'La commande ne doit PAS être supprimée.');
+
+        $audit = $this->auditLogRepository->findOneBy([
+            'entite' => 'Commande',
+            'idEntite' => $idCommande,
+            'action' => 'SUPPRESSION',
+        ]);
+        self::assertNull($audit, 'Aucun AuditLog de suppression ne doit avoir été créé si le refus a eu lieu.');
     }
 
     private function creerClientJetable(): Client
