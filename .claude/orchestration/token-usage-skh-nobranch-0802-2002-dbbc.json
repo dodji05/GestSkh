@@ -1,0 +1,18 @@
+{
+  "sessionId": "skh-nobranch-0802-2002-dbbc",
+  "totalTokensInjected": 303,
+  "byCategory": {
+    "prompt": 303
+  },
+  "byHook": {
+    "prompt-dispatcher": 303
+  },
+  "records": [
+    {
+      "hookName": "prompt-dispatcher",
+      "category": "prompt",
+      "tokens": 303,
+      "timestamp": "2026-08-03T16:15:12.932Z"
+    }
+  ]
+}

@@ -51,7 +51,7 @@
            déjà correctes). #}
         {% if is_granted('VENTE_DIRECTE') %}
             <li class="nav-item">
-                <a href="{{ path('vente_directe_nouveau') }}" class="nav-link">
+                <a href="{{ path('vente_directe_liste') }}" class="nav-link">
                     <i class="nav-icon bi bi-cart-plus"></i>
                     <p>Vente directe</p>
                 </a>
@@ -60,7 +60,7 @@
 
         {% if is_granted('LIVRAISON_SANS_BC') %}
             <li class="nav-item">
-                <a href="{{ path('livraison_sans_bc_nouveau') }}" class="nav-link">
+                <a href="{{ path('livraison_sans_bc_liste') }}" class="nav-link">
                     <i class="nav-icon bi bi-box-arrow-in-right"></i>
                     <p>Livraison sans BC</p>
                 </a>
@@ -81,15 +81,6 @@
                 <a href="{{ path('regularisation_liste') }}" class="nav-link">
                     <i class="nav-icon bi bi-clock-history"></i>
                     <p>Régularisation</p>
-                </a>
-            </li>
-        {% endif %}
-
-        {% if is_granted('CREER_COMMANDE') %}
-            <li class="nav-item">
-                <a href="{{ path('commande_nouveau') }}" class="nav-link">
-                    <i class="nav-icon bi bi-file-earmark-text"></i>
-                    <p>Nouveau bon de commande</p>
                 </a>
             </li>
         {% endif %}

@@ -134,13 +134,15 @@ final class AccueilControllerTest extends WebTestCase
     /**
      * Un administrateur voit les 10 domaines de la nav : la hiérarchie de rôles
      * (`security.yaml`, `ROLE_ADMIN: [ROLE_SECRETAIRE, ROLE_MAGASINIER]`)
-     * satisfait toutes les permissions vérifiées par `_navigation.html.twig`,
-     * y compris les 3 liens de création de vente (`vente_directe_nouveau`,
-     * `livraison_sans_bc_nouveau`, `commande_nouveau`) ajoutés par le correctif
-     * « liens de création de vente manquants » (commit 29b3ca2 sur main, avant
-     * la refonte AdminLTE) — ce test était resté figé à 7 routes et n'avait
-     * jamais été mis à jour ; corrigé ici (gap de couverture réel, cf. brief
-     * Tâche 5).
+     * satisfait toutes les permissions vérifiées par `_navigation.html.twig`.
+     *
+     * Réorganisation menu (2026-08-23) : les 3 liens de vente pointent
+     * désormais vers leur écran de LISTE (`vente_directe_liste`,
+     * `livraison_sans_bc_liste`, `commande_liste`) plutôt que directement
+     * vers le formulaire d'ajout — chaque liste porte son propre bouton
+     * « Nouveau » vers le formulaire (`vente_directe_nouveau`,
+     * `livraison_sans_bc_nouveau`, `commande_nouveau`), qui n'a donc plus
+     * d'entrée de menu dédiée.
      */
     public function testUnAdminVoitLesDixLiensDeNavigation(): void
     {
@@ -160,9 +162,9 @@ final class AccueilControllerTest extends WebTestCase
             'vente_recherche_liste',
             'inventaire_liste',
             'edition_etat_stock',
-            'vente_directe_nouveau',
-            'livraison_sans_bc_nouveau',
-            'commande_nouveau',
+            'vente_directe_liste',
+            'livraison_sans_bc_liste',
+            'commande_liste',
         ];
 
         foreach ($routesAttendues as $route) {
@@ -176,7 +178,9 @@ final class AccueilControllerTest extends WebTestCase
      * ROLE_MAGASINIER/ROLE_SECRETAIRE/ROLE_ADMIN (`PermissionVoter::ROLES_PAR_PERMISSION`).
      * CREER_COMMANDE est réservée magasinier/admin depuis la révision v2.2
      * (docs/00_REVISION_v2.2_Permission_Creation_Commande.md) : un
-     * magasinier doit donc voir ses 3 liens de création.
+     * magasinier doit donc voir ses 3 liens de menu — désormais les 3 écrans
+     * de LISTE (réorganisation menu 2026-08-23), chacun portant son propre
+     * bouton « Nouveau » vers le formulaire.
      */
     public function testUnMagasinierVoitSesTroisLiensDeCreation(): void
     {
@@ -189,14 +193,14 @@ final class AccueilControllerTest extends WebTestCase
 
         $router = self::getContainer()->get('router');
 
-        $urlVenteDirecte = $router->generate('vente_directe_nouveau');
+        $urlVenteDirecte = $router->generate('vente_directe_liste');
         self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlVenteDirecte)), 'VENTE_DIRECTE (magasinier/secrétaire/admin) : un magasinier doit voir le lien Vente directe.');
 
-        $urlLivraisonSansBc = $router->generate('livraison_sans_bc_nouveau');
+        $urlLivraisonSansBc = $router->generate('livraison_sans_bc_liste');
         self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlLivraisonSansBc)), 'LIVRAISON_SANS_BC (magasinier/secrétaire/admin) : un magasinier doit voir le lien Livraison sans BC.');
 
-        $urlCommande = $router->generate('commande_nouveau');
-        self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (magasinier/admin, révision v2.2) : un magasinier doit voir le lien Nouveau bon de commande.');
+        $urlCommande = $router->generate('commande_liste');
+        self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (magasinier/admin, révision v2.2) : un magasinier doit voir le lien Bons de commande.');
     }
 
     /**

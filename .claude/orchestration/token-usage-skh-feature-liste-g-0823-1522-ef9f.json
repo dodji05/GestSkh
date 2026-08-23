@@ -1,0 +1,18 @@
+{
+  "sessionId": "skh-feature-liste-g-0823-1522-ef9f",
+  "totalTokensInjected": 199,
+  "byCategory": {
+    "prompt": 199
+  },
+  "byHook": {
+    "prompt-dispatcher": 199
+  },
+  "records": [
+    {
+      "hookName": "prompt-dispatcher",
+      "category": "prompt",
+      "tokens": 199,
+      "timestamp": "2026-08-23T16:49:43.030Z"
+    }
+  ]
+}

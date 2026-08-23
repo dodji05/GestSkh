@@ -16,6 +16,7 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -80,6 +81,31 @@ final class VenteDirecteController extends AbstractController
      * simple à nombre fixe de lignes, pas d'ajout dynamique JS.
      */
     private const NOMBRE_LIGNES_FORMULAIRE = 10;
+
+    /**
+     * Réorganisation menu (2026-08-23) : le menu « Vente directe » redirige
+     * désormais vers cette liste plutôt que directement vers le formulaire
+     * — le bouton « Nouveau » de la vue mène à `vente_directe_nouveau`.
+     * Réutilise `CommandeRepository::listerToutesVisiblesPar()` (déjà
+     * écrite pour la liste de gestion des BC), filtrée sur `VD` uniquement.
+     */
+    #[Route('/vente-directe', name: 'vente_directe_liste', methods: ['GET'])]
+    public function liste(
+        CommandeRepository $commandeRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::VENTE_DIRECTE);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $commandes = $commandeRepository->listerToutesVisiblesPar($perimetre, ['VD']);
+
+        return $this->render('vente/vente-directe/liste.html.twig', [
+            'commandes' => $commandes,
+        ]);
+    }
 
     #[Route('/vente-directe/nouveau', name: 'vente_directe_nouveau', methods: ['GET', 'POST'])]
     public function nouveau(

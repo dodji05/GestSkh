@@ -16,6 +16,7 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -83,6 +84,32 @@ final class LivraisonSansBonCommandeController extends AbstractController
      * dynamique JS.
      */
     private const NOMBRE_LIGNES_FORMULAIRE = 10;
+
+    /**
+     * Réorganisation menu (2026-08-23) : le menu « Livraison sans BC »
+     * redirige désormais vers cette liste plutôt que directement vers le
+     * formulaire — le bouton « Nouveau » de la vue mène à
+     * `livraison_sans_bc_nouveau`. Réutilise
+     * `CommandeRepository::listerToutesVisiblesPar()` (déjà écrite pour la
+     * liste de gestion des BC), filtrée sur `SBC` uniquement.
+     */
+    #[Route('/livraison-sans-bc', name: 'livraison_sans_bc_liste', methods: ['GET'])]
+    public function liste(
+        CommandeRepository $commandeRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::LIVRAISON_SANS_BC);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $commandes = $commandeRepository->listerToutesVisiblesPar($perimetre, ['SBC']);
+
+        return $this->render('vente/livraison-sans-bc/liste.html.twig', [
+            'commandes' => $commandes,
+        ]);
+    }
 
     #[Route('/livraison-sans-bc/nouveau', name: 'livraison_sans_bc_nouveau', methods: ['GET', 'POST'])]
     public function nouveau(

@@ -1,0 +1,51 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Ventes directes{% endblock %}
+
+{% block body %}
+    <div class="d-flex justify-content-between align-items-center">
+        <h1>Ventes directes</h1>
+        {% if is_granted('VENTE_DIRECTE') %}
+            <a href="{{ path('vente_directe_nouveau') }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg"></i> Nouveau
+            </a>
+        {% endif %}
+    </div>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° de BC</th>
+                <th>Date</th>
+                <th>Client</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for commande in commandes %}
+                <tr>
+                    <td>{{ commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                    <td>
+                        {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
+                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Voir détails">
+                                <i class="bi bi-eye"></i>
+                            </a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="4">Aucune vente directe.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
