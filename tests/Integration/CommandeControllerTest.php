@@ -163,13 +163,21 @@ final class CommandeControllerTest extends WebTestCase
 
         $crawler = $this->client->request('GET', '/commandes/nouveau');
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString(
-            (string) $produit->getReference(),
-            $crawler->filter('form')->last()->text(),
-            'Le sélecteur de produits doit proposer les produits du magasin du magasinier.',
-        );
 
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        // Architecture dynamique (recherche AJAX) : aucun produit n'est plus
+        // pré-rendu dans le HTML d'un formulaire vierge — le cloisonnement se
+        // vérifie désormais via l'endpoint JSON consommé par l'autocomplete
+        // Stimulus, avec la même session authentifiée.
+        $this->client->request('GET', '/api/vente/produits/recherche?q='.urlencode((string) $produit->getReference()));
+        self::assertResponseIsSuccessful();
+        $resultatsRecherche = json_decode((string) $this->client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertContains(
+            (string) $produit->getReference(),
+            array_column($resultatsRecherche, 'reference'),
+            'La recherche de produits doit proposer les produits du magasin du magasinier.',
+        );
 
         $this->client->request('POST', '/commandes/nouveau', [
             'id_client' => $client->getIdClient(),
@@ -724,9 +732,19 @@ final class CommandeControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200) avec un message d\'erreur, pas une redirection.');
 
-        $optionSelectionnee = $crawlerRefus->filter('select.selectProduit')->first()->filter('option[selected]');
-        self::assertCount(1, $optionSelectionnee, 'Une option doit être présélectionnée sur la première ligne.');
-        self::assertSame($produitSoumis->getIdProduit(), $optionSelectionnee->attr('value'), 'La ligne réaffichée doit porter le produit SOUMIS, pas celui resté en base.');
+        // Architecture dynamique : plus de `<select>`, la ligne réaffichée est
+        // un `<tr data-id-produit="...">` portant un input caché
+        // `lignes[0][id_produit]` (voir templates/vente/_tableau_lignes_produits.html.twig).
+        self::assertCount(
+            1,
+            $crawlerRefus->filter(sprintf('tr[data-id-produit="%s"]', $produitSoumis->getIdProduit())),
+            'La ligne du tableau doit porter le data-id-produit du produit SOUMIS, pas celui resté en base.',
+        );
+        self::assertSame(
+            $produitSoumis->getIdProduit(),
+            $crawlerRefus->filter('input[name="lignes[0][id_produit]"]')->attr('value'),
+            'La ligne réaffichée doit porter le produit SOUMIS, pas celui resté en base.',
+        );
         self::assertSame('11', $crawlerRefus->filter('input[name="lignes[0][quantite]"]')->attr('value'));
     }
 }

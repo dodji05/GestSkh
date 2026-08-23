@@ -352,13 +352,22 @@ final class VenteDirecteControllerTest extends WebTestCase
 
         $crawler = $this->client->request('GET', '/vente-directe/nouveau');
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString(
-            (string) $produit->getReference(),
-            $crawler->filter('form')->last()->text(),
-            'Le sélecteur de produits doit proposer les produits du magasin de la secrétaire.',
-        );
 
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        // Architecture dynamique (recherche AJAX) : aucun produit n'est plus
+        // pré-rendu dans le HTML d'un formulaire vierge — le cloisonnement se
+        // vérifie désormais via l'endpoint JSON consommé par l'autocomplete
+        // Stimulus, avec la même session authentifiée.
+        $this->client->request('GET', '/api/vente/produits/recherche?q='.urlencode((string) $produit->getReference()));
+        self::assertResponseIsSuccessful();
+        $resultatsRecherche = json_decode((string) $this->client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertContains(
+            (string) $produit->getReference(),
+            array_column($resultatsRecherche, 'reference'),
+            'La recherche de produits doit proposer les produits du magasin de la secrétaire.',
+        );
+
         $numBonLivraison = 'BL-VD-NOMINAL-'.substr(uniqid(), -8);
         $aujourdhui = new \DateTimeImmutable();
 
