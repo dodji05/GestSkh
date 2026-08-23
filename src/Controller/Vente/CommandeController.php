@@ -500,7 +500,7 @@ final class CommandeController extends AbstractController
         // (`templates/vente/commandes/liste-gestion.html.twig`) — un SBC
         // affiche l'état de régularisation, jamais `etatsLivraison[...]`.
         // Le calculer pour les 839 SBC en plus des 15 ALC (mesuré) produisait
-        // un N+1 massif (~4585 requêtes SQL) sans jamais être lu.
+        // un N+1 massif (~3861 requêtes SQL) sans jamais être lu.
         $etatsLivraison = [];
         foreach ($commandes as $commande) {
             if ('ALC' !== $commande->getType()) {
