@@ -29,6 +29,7 @@
                     <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
                     <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
                     <td>
+                        <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}">Voir détails</a>
                         <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}">Régulariser</a>
                     </td>
                 </tr>

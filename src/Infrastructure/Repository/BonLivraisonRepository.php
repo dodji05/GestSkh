@@ -54,4 +54,20 @@ class BonLivraisonRepository extends ServiceEntityRepository
             ->getQuery()
             ->getOneOrNullResult();
     }
+
+    /**
+     * RG-VTE-12 : nombre de bons de livraison rattachés à ce BC — un ALC
+     * peut être livré plusieurs fois (Σ livré ≤ Σ commandé par produit,
+     * CLAUDE.md), le décompte doit donc rester un NOMBRE, pas un booléen
+     * d'existence, pour produire le message exact de la matrice.
+     */
+    public function compterPourCommande(Commande $commande): int
+    {
+        return (int) $this->createQueryBuilder('b')
+            ->select('COUNT(b.idBonLivraison)')
+            ->andWhere('b.commande = :commande')
+            ->setParameter('commande', $commande)
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
 }

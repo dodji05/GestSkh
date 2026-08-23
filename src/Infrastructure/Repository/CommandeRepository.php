@@ -81,6 +81,37 @@ class CommandeRepository extends ServiceEntityRepository
     }
 
     /**
+     * Liste de gestion (UI, pas UC-M4-08 qui a son propre écran de
+     * recherche avancée `RechercheVenteController`) : tous les BC visibles
+     * des types indiqués, triés du plus récent au plus ancien. `VD` exclu
+     * par défaut (Cas 3, déjà soldé et auto-régularisé à la création — voir
+     * la spec de ce lot).
+     *
+     * @param list<string> $typesInclus
+     *
+     * @return list<Commande>
+     */
+    public function listerToutesVisiblesPar(PerimetreMagasin $perimetre, array $typesInclus = ['ALC', 'SBC']): array
+    {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        /** @var list<Commande> $commandes */
+        $commandes = $this->createQueryBuilder('c')
+            ->andWhere('c.type IN (:types)')
+            ->setParameter('types', $typesInclus)
+            ->orderBy('c.dateCommande', 'DESC')
+            ->getQuery()
+            ->getResult();
+
+        return array_values(array_filter(
+            $commandes,
+            fn (Commande $commande): bool => $this->estVisiblePar($commande, $perimetre),
+        ));
+    }
+
+    /**
      * Visibilité d'UNE commande pour un utilisateur (fix Critical, round 1) —
      * factorisée pour être réutilisée par `listerNonSolderesVisiblesPar()`
      * (listing) ET par `BonLivraisonController::preparer()` (accès direct

@@ -67,6 +67,24 @@
             </li>
         {% endif %}
 
+        {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
+            <li class="nav-item">
+                <a href="{{ path('commande_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-list-check"></i>
+                    <p>Bons de commande</p>
+                </a>
+            </li>
+        {% endif %}
+
+        {% if is_granted('REGULARISER_COMMANDE') %}
+            <li class="nav-item">
+                <a href="{{ path('regularisation_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-clock-history"></i>
+                    <p>Régularisation</p>
+                </a>
+            </li>
+        {% endif %}
+
         {% if is_granted('CREER_COMMANDE') %}
             <li class="nav-item">
                 <a href="{{ path('commande_nouveau') }}" class="nav-link">

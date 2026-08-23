@@ -1,0 +1,80 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Bons de commande{% endblock %}
+
+{% block body %}
+    <h1>Bons de commande</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° de BC</th>
+                <th>Date</th>
+                <th>Client</th>
+                <th>Magasin</th>
+                <th>Type</th>
+                <th>État</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for commande in commandes %}
+                {# Fix N-1 (revue finale) : etatsLivraison n'est plus peuplé que pour les ALC
+                   (CommandeController::liste()) — ?? null évite une ErrorException
+                   (strict_variables: true, config/packages/twig.yaml) sur un SBC, dont la
+                   clé est absente. etatLivraison n'est de toute façon jamais affiché pour
+                   un SBC (branche `commande.type == 'ALC'` ci-dessous). #}
+                {% set etatLivraison = etatsLivraison[commande.idCommande] ?? null %}
+                {% set enAttenteRegularisation = commande.estEnAttenteDeRegularisation() %}
+                <tr>
+                    <td>{{ commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                    <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
+                    <td>{{ commande.type }}</td>
+                    <td>
+                        {% if commande.type == 'ALC' %}
+                            {{ etatLivraison }}
+                        {% else %}
+                            {{ enAttenteRegularisation ? 'EN_ATTENTE_REGULARISATION' : 'REGULARISE' }}
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if commande.type == 'ALC' and etatLivraison != 'TOTALEMENT_LIVREE' and is_granted('VALIDER_BL') %}
+                            <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}">Générer le BL</a>
+                        {% endif %}
+
+                        {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
+                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}">Voir détails</a>
+                        {% endif %}
+
+                        {% if commande.type == 'ALC' and etatLivraison == 'ENREGISTREE' and is_granted('CREER_COMMANDE') %}
+                            <a href="{{ path('commande_modifier', { id: commande.idCommande }) }}">Modifier</a>
+                        {% endif %}
+
+                        {% if commande.type == 'SBC' and enAttenteRegularisation and is_granted('REGULARISER_COMMANDE') %}
+                            <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}">Régulariser</a>
+                        {% endif %}
+
+                        {% if is_granted('SUPPRIMER_COMMANDE_SANS_BL') %}
+                            <form method="post" action="{{ path('commande_supprimer', { id: commande.idCommande }) }}" style="display:inline" onsubmit="return confirm('Supprimer ce bon de commande ?');">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token('commande-supprimer-' ~ commande.idCommande) }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Supprimer</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="7">Aucun bon de commande.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}
