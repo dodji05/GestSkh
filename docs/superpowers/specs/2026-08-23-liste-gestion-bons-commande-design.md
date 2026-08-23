@@ -58,6 +58,18 @@ codée.
     (`estEnAttenteDeRegularisation()` déjà existant) — les deux axes (livraison/régularisation) sont déjà décrits
     séparément dans `docs/Lot1/03_Etats_Documents.md` §1.1 et déjà utilisés tels quels par `RechercheVenteController`.
 
+## 11. Écran de régularisation existant (`/regularisation`) — complété, pas recréé
+
+`RegularisationController::liste()` (route `regularisation_liste`) existe déjà et couvre exactement le besoin
+« SBC en attente de régularisation, pas de modification, un bouton pour régulariser » — mais :
+- Il n'a **aucune entrée dans le menu de navigation** (`templates/_navigation.html.twig`) : ajouter un lien
+  (permission `Permission::REGULARISER_COMMANDE`, même patron `is_granted()` que les autres entrées).
+- Son template (`templates/vente/regularisation/liste.html.twig`) n'a pas de lien « Voir détails » par ligne :
+  ajouter un lien vers `vente_recherche_detail` (déjà existant, réutilisé), à côté du bouton « Régulariser ».
+
+Aucun nouveau contrôleur ni nouvelle règle métier pour ce point — uniquement un lien de navigation + un lien de
+détail ajoutés à de l'existant.
+
 ## Hors périmètre
 
 - Aucun changement aux règles métier existantes de modification/génération de BL/régularisation — uniquement de
