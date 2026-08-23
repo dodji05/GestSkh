@@ -42,6 +42,18 @@ class BonLivraison
     #[ORM\Column(name: 'NumFacture', type: 'string', length: 50, nullable: true)]
     private ?string $numFacture = null;
 
+    /**
+     * EXCEPTION à CLAUDE.md règle 1 (structure figée) — colonne ajoutée à
+     * la table legacy `BonLivraison` (Dictionnaire A.3), décision explicite
+     * du porteur de projet (2026-08-23, distincte de l'exception
+     * `user.IDMagasin` qui portait sur une table CIBLE Symfony, pas
+     * legacy) — voir docs/00_REVISION_v2.4_Champs_Facture_Proforma_Livraison.md.
+     * L'application WinDev ne remplira jamais cette colonne (NULL de son
+     * côté), aucun impact sur son fonctionnement existant.
+     */
+    #[ORM\Column(name: 'NumProforma', type: 'string', length: 50, nullable: true)]
+    private ?string $numProforma = null;
+
     // Dictionnaire A.3 : BIGINT déf. 0 (FK logique vers Magasin, sans FK réelle).
     #[ORM\Column(name: 'IDMagasin', type: 'bigint', nullable: false, options: ['default' => 0])]
     private ?string $idMagasin = '0';
@@ -138,6 +150,16 @@ class BonLivraison
     public function setNumFacture(?string $numFacture): void
     {
         $this->numFacture = $numFacture;
+    }
+
+    public function getNumProforma(): ?string
+    {
+        return $this->numProforma;
+    }
+
+    public function setNumProforma(?string $numProforma): void
+    {
+        $this->numProforma = $numProforma;
     }
 
     public function getIdMagasin(): ?string
