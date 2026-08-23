@@ -34,6 +34,9 @@ final class ValiderLivraisonSansBonCommandeCommandeTest extends TestCase
             idClient: '1',
             commun: null,
             numBonLivraison: '',
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: null,
             lignes: [],
         );
 
@@ -48,6 +51,9 @@ final class ValiderLivraisonSansBonCommandeCommandeTest extends TestCase
             idClient: '1',
             commun: null,
             numBonLivraison: str_repeat('9', 33),
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             lignes: [],
         );
 
@@ -62,6 +68,9 @@ final class ValiderLivraisonSansBonCommandeCommandeTest extends TestCase
             idClient: '1',
             commun: null,
             numBonLivraison: str_repeat('9', 34),
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: null,
             lignes: [],
         );
 
