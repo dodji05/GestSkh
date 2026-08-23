@@ -99,6 +99,7 @@ final class CommandeController extends AbstractController
         CreerCommandeUseCase $useCase,
         ClientRepository $clientRepository,
         ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::CREER_COMMANDE);
@@ -109,6 +110,10 @@ final class CommandeController extends AbstractController
 
         $erreurs = [];
         $commande = null;
+        // RG-VTE-10 (L2/N2, revue finale) : booléen dédié, PAS une
+        // comparaison de chaîne sur le contenu de `erreurs` — même patron
+        // que `RegularisationController::regulariser()`/`alerteDoublon`.
+        $alerteDoublon = false;
 
         // I-2 (revue finale sous-lot ①) : source UNIQUE de l'état de la case
         // `commun` pour ce rendu — POST sur soumission, query string sinon —
@@ -181,29 +186,80 @@ final class CommandeController extends AbstractController
                     $resultat = $useCase->execute($commande, $utilisateur->getUserIdentifier());
 
                     return $this->redirectToRoute('commande_confirmation', ['id' => $resultat->commande->getIdCommande()]);
+                } catch (NumeroBonCommandeDoublonException $exception) {
+                    // RG-VTE-10 : alerte non bloquante, PAS une erreur de
+                    // validation bloquante — le message reste affiché dans le
+                    // bloc d'erreurs normal, mais `$alerteDoublon` (booléen
+                    // dédié) est ce qui conditionne la case de confirmation,
+                    // pas une comparaison de chaîne sur `$erreurs`.
+                    $erreurs = [$exception->getMessage()];
+                    $alerteDoublon = true;
                 } catch (
                     ClientObligatoireException|
                     LigneRequiseException|
                     QuantiteInvalideException|
-                    ProduitMagasinIncompatibleException|
-                    NumeroBonCommandeDoublonException $exception
+                    ProduitMagasinIncompatibleException $exception
                 ) {
                     $erreurs = [$exception->getMessage()];
                 }
             }
         }
 
+        // N2 (revue finale) : même normalisation que `modifier()` — sur un
+        // POST refusé, `$commande` (le DTO soumis) porte la saisie de
+        // l'utilisateur pour les lignes ; sans cette normalisation,
+        // `lignesExistantes` restait figé à `[]` et l'utilisateur perdait
+        // tout son tableau de lignes au réaffichage (RG-VTE-10 ou toute
+        // autre erreur métier de ce bloc).
+        $lignesExistantes = null !== $commande
+            ? array_map(
+                static fn (LigneCommandeCommande $ligne): array => [
+                    'idProduit' => $ligne->idProduit,
+                    'quantite' => (int) $ligne->quantite,
+                ],
+                $commande->lignes,
+            )
+            : [];
+
+        $produitsInitiauxParId = [];
+        $stocksInitiauxParId = [];
+
+        if ([] !== $lignesExistantes) {
+            $produitsInitiaux = $produitRepository->trouverParIdentifiants(array_column($lignesExistantes, 'idProduit'));
+
+            foreach ($produitsInitiaux as $produitInitial) {
+                $produitsInitiauxParId[(string) $produitInitial->getIdProduit()] = $produitInitial;
+            }
+
+            $stocksInitiauxParId = $stockRepository->trouverQuantitesParProduits($produitsInitiaux);
+        }
+
+        // N2 (revue finale) : sur un POST refusé, le champ texte visible du
+        // client (`nomClientInitial`) restait vide alors que le champ caché
+        // portait bien l'id soumis — l'utilisateur voyait son client
+        // « disparaître » du champ de recherche. On retrouve le nom depuis
+        // le DTO soumis (`$commande->idClient`), pas depuis
+        // `commandeExistante` qui est toujours `null` ici (mode création).
+        $nomClientInitial = null;
+
+        if (null !== $commande && null !== $commande->idClient) {
+            $clientInitial = $clientRepository->find($commande->idClient);
+            $nomClientInitial = $clientInitial?->getNom();
+        }
+
         return $this->render('vente/commandes/formulaire.html.twig', [
             'commande' => $commande,
             'commandeExistante' => null,
-            'lignesExistantes' => [],
+            'lignesExistantes' => $lignesExistantes,
+            'produitsInitiauxParId' => $produitsInitiauxParId,
+            'stocksInitiauxParId' => $stocksInitiauxParId,
+            'nomClientInitial' => $nomClientInitial,
             'erreurs' => $erreurs,
-            'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
-            'produits' => $this->produitsSelectionnables($produitRepository),
+            'alerteDoublon' => $alerteDoublon,
             'communSelectionne' => $communSelectionne,
             'estAdministrateur' => $perimetre->estAdministrateur,
             'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
-            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
         ]);
     }
 
@@ -277,7 +333,6 @@ final class CommandeController extends AbstractController
         ModifierCommandeUseCase $useCase,
         CommandeRepository $commandeRepository,
         LigneCdeRepository $ligneCdeRepository,
-        ClientRepository $clientRepository,
         ProduitRepository $produitRepository,
         StockRepository $stockRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
@@ -415,8 +470,7 @@ final class CommandeController extends AbstractController
             'produitsInitiauxParId' => $produitsInitiauxParId,
             'stocksInitiauxParId' => $stocksInitiauxParId,
             'erreurs' => $erreurs,
-            'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
-            'produits' => $this->produitsSelectionnables($produitRepository),
+            'alerteDoublon' => false,
             'communSelectionne' => $communSelectionne,
             'estAdministrateur' => $perimetre->estAdministrateur,
             'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
@@ -456,24 +510,6 @@ final class CommandeController extends AbstractController
         return $this->render('vente/commandes/liste.html.twig', [
             'commandes' => $commandes,
         ]);
-    }
-
-    /**
-     * Sélecteur de produits (décision #1bis, revue au fix Minor m-4) : la
-     * liste COMPLÈTE (tous magasins) est toujours envoyée à la vue — c'est
-     * le template qui affiche/masque dynamiquement, en JS et sans requête
-     * serveur, les produits hors périmètre selon l'état de la case `commun`
-     * (`data-magasin` sur chaque `<option>`). Évite le rechargement GET
-     * destructeur de saisie de l'ancien mécanisme. L'enforcement réel reste
-     * entièrement serveur (cloisonnement dans `nouveau()` + RG-VTE-04 dans
-     * le use case) : ce que la vue affiche ou masque n'a aucune valeur de
-     * sécurité.
-     *
-     * @return list<Produit>
-     */
-    private function produitsSelectionnables(ProduitRepository $produitRepository): array
-    {
-        return $produitRepository->findBy([], ['reference' => 'ASC']);
     }
 
     /**

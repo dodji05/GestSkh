@@ -313,12 +313,17 @@ final class CommandeControllerTest extends WebTestCase
     }
 
     /**
-     * Fix I-2 (revue finale sous-lot ①, Important) : un POST refusé (ici
-     * RG-VTE-01, client manquant) avec `commun` coché doit réafficher le
-     * formulaire avec la case TOUJOURS cochée — la source de vérité est la
-     * même soumission POST, pas la query string (vide sur un POST).
+     * Fix I-2 (revue finale sous-lot ①, Important), ADAPTÉ (revue finale de
+     * branche, décision du porteur de projet) : la case à cocher « commun »
+     * a été RETIRÉE des 3 formulaires de vente — ce test ne peut donc plus
+     * vérifier qu'elle reste cochée après un refus en POST (elle n'existe
+     * plus dans le DOM). `commun` reste néanmoins un champ que le
+     * contrôleur sait lire (toujours `false` en pratique désormais, la
+     * requête ne le soumettant plus) : ce test vérifie seulement qu'un
+     * refus RG-VTE-01 continue de réafficher normalement le formulaire
+     * (200, pas de redirection), sans planter sur la valeur de `commun`.
      */
-    public function testUnRefusEnPostAvecCommunCocheReaffricheLaCaseToujoursCochee(): void
+    public function testUnRefusEnPostReaffricheNormalementLeFormulaire(): void
     {
         $magasinier = $this->creerUtilisateurJetable('magasinier-refus-commun', ['ROLE_MAGASINIER']);
         $magasinier->setMagasin($this->magasin1);
@@ -330,12 +335,17 @@ final class CommandeControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/commandes/nouveau');
         self::assertResponseIsSuccessful();
 
+        self::assertCount(
+            0,
+            $crawler->filter('#checkboxCommun'),
+            'La case « commun » a été retirée du formulaire (décision du porteur de projet).',
+        );
+
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
 
         // RG-VTE-01 : pas de client sélectionné → refus, formulaire réaffiché.
-        $crawler = $this->client->request('POST', '/commandes/nouveau', [
+        $this->client->request('POST', '/commandes/nouveau', [
             'id_client' => '',
-            'commun' => '1',
             'date_commande' => '2026-01-20',
             'numero_bon_commande' => 'BC-CLIENT-REFUS-COMMUN',
             'lignes' => [
@@ -345,10 +355,6 @@ final class CommandeControllerTest extends WebTestCase
         ]);
 
         self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas de redirection.');
-
-        $checkbox = $crawler->filter('#checkboxCommun');
-        self::assertCount(1, $checkbox, 'La case commun doit être présente dans le formulaire réaffiché.');
-        self::assertNotNull($checkbox->attr('checked'), 'La case commun doit rester cochée après un refus en POST.');
     }
 
     private function creerClientJetable(): Client
@@ -746,5 +752,97 @@ final class CommandeControllerTest extends WebTestCase
             'La ligne réaffichée doit porter le produit SOUMIS, pas celui resté en base.',
         );
         self::assertSame('11', $crawlerRefus->filter('input[name="lignes[0][quantite]"]')->attr('value'));
+    }
+
+    /**
+     * RG-VTE-10 (L2/N2, revue finale de branche) : réplication du parcours
+     * de confirmation de `RegularisationController::regulariser()` à la
+     * CRÉATION d'un BC. Un second BC avec le même numéro pour le MÊME
+     * client doit être refusé une première fois (200, formulaire réaffiché,
+     * `alerteDoublon` — pas une comparaison de chaîne sur `erreurs`, voir
+     * `CommandeController::nouveau()`), en conservant le tableau de lignes
+     * ET le nom du client déjà saisis ; une resoumission avec
+     * `confirmer_malgre_doublon=1` doit ensuite réussir (302).
+     */
+    public function testDoublonDeNumeroDeBcRefuseSansConfirmationPuisAccepteAvecConfirmation(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-doublon-bc', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produitPremierBc = $this->creerProduitJetable($this->magasin1);
+        $produitSecondBc = $this->creerProduitJetable($this->magasin1);
+
+        // Premier BC, numéro explicite — enregistré normalement.
+        $crawlerInitial = $this->client->request('GET', '/commandes/nouveau');
+        $csrfTokenInitial = $crawlerInitial->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-21',
+            'numero_bon_commande' => 'BC-DOUBLON-CLIENT',
+            'lignes' => [0 => ['id_produit' => $produitPremierBc->getIdProduit(), 'quantite' => '3']],
+            '_csrf_token' => $csrfTokenInitial,
+        ]);
+        self::assertResponseRedirects(null, 302, 'Le premier BC doit être enregistré sans alerte (numéro inédit pour ce client).');
+
+        // Second BC, MÊME numéro, MÊME client, sans confirmation : refusé,
+        // formulaire réaffiché en 200 — Turbo Drive ne doit pas avaler cette
+        // réponse (data-turbo="false" sur le formulaire).
+        $crawlerFormulaire = $this->client->request('GET', '/commandes/nouveau');
+        $csrfTokenSecond = $crawlerFormulaire->filter('input[name="_csrf_token"]')->attr('value');
+        $crawlerRefus = $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-22',
+            'numero_bon_commande' => 'BC-DOUBLON-CLIENT',
+            'lignes' => [0 => ['id_produit' => $produitSecondBc->getIdProduit(), 'quantite' => '7']],
+            '_csrf_token' => $csrfTokenSecond,
+        ]);
+
+        self::assertResponseIsSuccessful('RG-VTE-10 : la page doit VRAIMENT se réafficher (200), pas une redirection Turbo cassée.');
+        self::assertStringContainsString(
+            'Ce numéro existe déjà pour ce client. Continuer ?',
+            (string) $crawlerRefus->filter('.alert-danger')->text(),
+            'Le message RG-VTE-10 doit être affiché dans le bloc d\'erreurs normal.',
+        );
+        self::assertCount(
+            1,
+            $crawlerRefus->filter('input[name="confirmer_malgre_doublon"]'),
+            'La case de confirmation doit apparaître (`alerteDoublon`), conditionnée sur un booléen dédié.',
+        );
+        // Tableau de lignes ET nom du client préservés au réaffichage (N2).
+        self::assertSame(
+            $produitSecondBc->getIdProduit(),
+            $crawlerRefus->filter('input[name="lignes[0][id_produit]"]')->attr('value'),
+            'La ligne soumise doit rester affichée après le refus RG-VTE-10.',
+        );
+        self::assertSame(
+            $client->getNom(),
+            $crawlerRefus->filter('#rechercheClient')->attr('value'),
+            'Le nom du client doit rester visible dans le champ de recherche après le refus RG-VTE-10.',
+        );
+
+        // Resoumission avec confirmation : doit réussir (302).
+        $csrfTokenConfirmation = $crawlerRefus->filter('input[name="_csrf_token"]')->attr('value');
+        $this->client->request('POST', '/commandes/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'date_commande' => '2026-08-22',
+            'numero_bon_commande' => 'BC-DOUBLON-CLIENT',
+            'confirmer_malgre_doublon' => '1',
+            'lignes' => [0 => ['id_produit' => $produitSecondBc->getIdProduit(), 'quantite' => '7']],
+            '_csrf_token' => $csrfTokenConfirmation,
+        ]);
+
+        self::assertResponseRedirects(null, 302, 'Une confirmation explicite doit contourner RG-VTE-10 et enregistrer le second BC.');
+
+        $nombreDeCommandes = $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM Commande WHERE NuméroBonCommande = ? AND IDClient = ?',
+            ['BC-DOUBLON-CLIENT', $client->getIdClient()],
+        );
+        self::assertSame(2, (int) $nombreDeCommandes, 'Les deux BC (numéro identique, client identique) doivent bien exister en base.');
     }
 }

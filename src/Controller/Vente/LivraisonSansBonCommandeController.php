@@ -16,7 +16,6 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
-use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -90,7 +89,6 @@ final class LivraisonSansBonCommandeController extends AbstractController
         Request $request,
         ValidatorInterface $validator,
         ValiderLivraisonSansBonCommandeUseCase $useCase,
-        ClientRepository $clientRepository,
         ProduitRepository $produitRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
@@ -183,28 +181,11 @@ final class LivraisonSansBonCommandeController extends AbstractController
         return $this->render('vente/livraison-sans-bc/formulaire.html.twig', [
             'donnees' => $donnees,
             'erreurs' => $erreurs,
-            'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
-            'produits' => $this->produitsSelectionnables($produitRepository),
             'communSelectionne' => $communSelectionne,
             'estAdministrateur' => $perimetre->estAdministrateur,
             'magasinsVisibles' => $perimetre->idsMagasinsVisibles,
             'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
         ]);
-    }
-
-    /**
-     * Sélecteur de produits — même décision #1bis que `CommandeController`/
-     * `VenteDirecteController` : la liste COMPLÈTE (tous magasins) est
-     * envoyée à la vue, c'est le template qui affiche/masque dynamiquement
-     * selon l'état de la case `commun` (`data-magasin`). L'enforcement réel
-     * reste entièrement serveur (cloisonnement ci-dessus + RG-VTE-04 dans le
-     * use case).
-     *
-     * @return list<Produit>
-     */
-    private function produitsSelectionnables(ProduitRepository $produitRepository): array
-    {
-        return $produitRepository->findBy([], ['reference' => 'ASC']);
     }
 
     /**

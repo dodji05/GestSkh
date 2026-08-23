@@ -60,6 +60,8 @@ Légende : ● autorisé · ○ lecture seule · — interdit
 > **Décision validée (comportement WinDev reconduit) :** **le créateur d'un bon de livraison peut le modifier ou l'annuler** ; l'administrateur peut agir sur tous. La traçabilité intégrale (audit + mouvements) assure la responsabilisation. Le contrôle par rôle reste implémenté mais **désactivé par défaut** (« en sourdine ») : il pourra être resserré ultérieurement sans redéveloppement.
 >
 > Restent réservés à l'administrateur : compensation, suppression de produit, export, consultation de l'audit.
+>
+> **Dérogation validée le 2026-08-23** (formulaire de saisie de vente dynamique) : la ligne « Créer / modifier client, fournisseur » ci-dessus (réservée à `GERER_TIERS`, Secrétaire+Admin) ne couvre PAS les 3 nouveaux endpoints de recherche/création rapide de client consommés en AJAX depuis les formulaires de vente (`GET /api/vente/clients/recherche`, `GET /api/vente/produits/recherche`, `POST /api/vente/clients/creation-rapide` — `RechercheDocumentVenteController`). Ces endpoints sont protégés par `CREER_COMMANDE` OU `VENTE_DIRECTE` OU `LIVRAISON_SANS_BC` (`exigerAccesFormulaireVente()`), PAS par `GERER_TIERS` — un magasinier doit pouvoir créer un client à la volée en saisissant un BC/BL, même s'il ne peut pas gérer les tiers depuis le référentiel. Vérifié dans `PermissionVoter.php` : ces 3 permissions couvrent `ROLE_MAGASINIER`, `ROLE_SECRETAIRE` et `ROLE_ADMIN` — PAS `ROLE_COHERENCE` (rôle sans accès à ces 3 permissions), donc « tout utilisateur authentifié » serait inexact.
 
 ### Cloisonnement par magasin
 

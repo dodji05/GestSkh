@@ -2,12 +2,12 @@
 
 {% block title %}{{ commandeExistante ? 'Modifier le bon de commande' : 'Nouveau bon de commande' }}{% endblock %}
 
-{# I-2 (revue finale sous-lot ①) : `communSelectionne` est calculé par le
-   CONTRÔLEUR (POST sur soumission, query string sinon — même source que
-   celle qui construit `commande`/`erreurs` sur ce rendu) et transmis
-   explicitement à la vue, plutôt que deviné ici depuis `app.request.query`
-   qui est toujours vide sur un POST et ferait donc perdre l'état de la case
-   à chaque réaffichage après un refus. #}
+{# I-2 (revue finale sous-lot ①) : `communSelectionne`/`commun` restent
+   calculés par le CONTRÔLEUR à partir de la requête, mais la case à cocher
+   correspondante a été RETIRÉE de ce formulaire (décision du porteur de
+   projet, revue finale de branche) — `commun` est donc toujours `false` en
+   pratique désormais. Variable conservée côté contrôleur sans changement
+   (RG-VTE-04 reste pleinement fonctionnel pour ce cas par défaut). #}
 
 {% block body %}
     <h1>{{ commandeExistante ? 'Modifier le bon de commande' : 'Nouveau bon de commande' }}</h1>
@@ -30,29 +30,27 @@
 
     {# Décision #1bis (revue au fix Minor m-4, sous-lot ①) : aucun sélecteur
        de magasin — le magasin du document est calculé par le use case à
-       partir du produit de la première ligne. Cocher « commun » élargit le
-       sélecteur de produits ci-dessous à tous les magasins visibles — SANS
-       rechargement serveur : la case vit directement dans le formulaire de
-       soumission (POST) et un script (fin de page) affiche/masque les
-       `<option>` déjà chargées selon le magasin de chacune
-       (`data-magasin`). L'ancien mécanisme de rechargement GET détruisait
-       toute la saisie en cours (client, date, n° de BC, lignes) au
-       changement de la case — CLAUDE.md règle 3 : ce script ne fait QUE de
-       l'affichage, aucune décision métier ; le cloisonnement réel reste
-       entièrement contrôlé par le serveur
-       (`CommandeController::nouveau()` + RG-VTE-04 du use case). #}
-    <form method="post" id="formulaireCommande"
-          data-est-administrateur="{{ estAdministrateur ? '1' : '0' }}"
-          data-magasins-visibles="{{ magasinsVisibles|json_encode }}">
-        <label for="checkboxCommun">
-            <input type="checkbox" name="commun" id="checkboxCommun" value="1" {{ communSelectionne ? 'checked' : '' }}>
-            Document commun (mélange de magasins autorisé)
-        </label>
+       partir du produit de la première ligne.
 
+       Case « commun » RETIRÉE de ce formulaire (décision du porteur de
+       projet, revue finale de branche) : le champ `commun` reste soumis au
+       serveur mais toujours vide/absent désormais, donc toujours `false` —
+       `CommandeController::nouveau()`/`modifier()` continuent de lire
+       `$request->request->get('commun', '')` sans changement, et le
+       contrôle de cloisonnement RG-VTE-04 reste pleinement fonctionnel pour
+       ce cas par défaut (comportement inchangé). Aucun mécanisme de
+       transmission dynamique de cet état à la recherche produit n'est donc
+       nécessaire. #}
+    <form method="post" id="formulaireCommande" data-turbo="false">
+        {# N2 (revue finale) : `nomClientInitial` (passé par le contrôleur,
+           retrouvé depuis `commande.idClient` via `ClientRepository::find()`
+           sur un réaffichage de `nouveau()` après une erreur métier — voir
+           `CommandeController::nouveau()`) prime sur `commandeExistante`,
+           qui est toujours `null` en mode création. #}
         {% include 'vente/_champ_recherche_client.html.twig' with {
             nomChampCache: 'id_client',
             idClientInitial: commande ? commande.idClient : (commandeExistante and commandeExistante.client ? commandeExistante.client.idClient : null),
-            nomClientInitial: commandeExistante and commandeExistante.client ? commandeExistante.client.nom : '',
+            nomClientInitial: nomClientInitial is defined and nomClientInitial ? nomClientInitial : (commandeExistante and commandeExistante.client ? commandeExistante.client.nom : ''),
         } %}
 
         <label for="inputDateCommande">Date de la commande</label>
@@ -61,7 +59,14 @@
         <label for="inputNumeroBonCommande">N° de bon de commande (celui du client — laisser vide pour générer automatiquement)</label>
         <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control" maxlength="50" value="{{ commande ? commande.numeroBonCommande : (commandeExistante ? commandeExistante.numeroBonCommande : '') }}">
 
-        {% if erreurs is not empty and 'Ce numéro existe déjà pour ce client. Continuer ?' in erreurs %}
+        {# RG-VTE-10 (L2/N2, revue finale) : condition sur un booléen dédié
+           transmis par le contrôleur, capturé séparément dès
+           `NumeroBonCommandeDoublonException` — pas une comparaison de
+           chaîne fragile sur le contenu de `erreurs` (même patron que
+           `RegularisationController::regulariser()`/`alerteDoublon`). Le
+           message de l'exception reste affiché normalement dans le bloc
+           `erreurs` ci-dessus. #}
+        {% if alerteDoublon is defined and alerteDoublon %}
             <div class="form-check mb-3">
                 <input type="checkbox" class="form-check-input" name="confirmer_malgre_doublon" id="confirmerMalgreDoublon" value="1">
                 <label class="form-check-label" for="confirmerMalgreDoublon">Continuer malgré le doublon de numéro</label>

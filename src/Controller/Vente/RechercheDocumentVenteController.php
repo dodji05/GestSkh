@@ -29,12 +29,16 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * Aucune logique métier ici (CLAUDE.md règle 3) : chaque action délègue
  * entièrement à un repository ou à un use case déjà existant.
  *
- * Accès : Décision validée (session du 2026-08-23) — ces endpoints ne sont
- * PAS protégés par `Permission::GERER_TIERS` (qui resterait trop restrictif
- * pour un magasinier saisissant un BC), mais par la même condition que
- * "peut accéder à au moins un des 3 formulaires de vente qui les consomme" :
- * `CREER_COMMANDE` (magasinier+admin) OU `VENTE_DIRECTE` OU
- * `LIVRAISON_SANS_BC` (tout rôle authentifié pour ces deux dernières).
+ * Accès : Décision validée (session du 2026-08-23, voir
+ * docs/Lot3/10_Securite.md §2) — ces endpoints ne sont PAS protégés par
+ * `Permission::GERER_TIERS` (qui resterait trop restrictif pour un
+ * magasinier saisissant un BC), mais par la même condition que "peut
+ * accéder à au moins un des 3 formulaires de vente qui les consomme" :
+ * `CREER_COMMANDE` (`ROLE_MAGASINIER`+`ROLE_ADMIN`) OU `VENTE_DIRECTE` OU
+ * `LIVRAISON_SANS_BC` (`ROLE_MAGASINIER`+`ROLE_SECRETAIRE`+`ROLE_ADMIN`
+ * pour ces deux dernières, voir `PermissionVoter.php`) — au total
+ * `ROLE_MAGASINIER`, `ROLE_SECRETAIRE` et `ROLE_ADMIN`, PAS `ROLE_COHERENCE`
+ * ni un quelconque « tout utilisateur authentifié ».
  */
 final class RechercheDocumentVenteController extends AbstractController
 {
@@ -71,6 +75,11 @@ final class RechercheDocumentVenteController extends AbstractController
 
         $q = (string) $request->query->get('q', '');
 
+        // Case « commun » retirée des formulaires de vente (décision du
+        // porteur de projet, revue finale de branche) : `commun` est
+        // désormais toujours `false` à la soumission, donc cette recherche
+        // reste simplement toujours filtrée par le périmètre magasin de
+        // l'utilisateur — aucun paramètre `commun` à lire ici.
         $produits = $produitRepository->rechercherParReferenceOuLibelle($q, $perimetre);
         $quantites = $stockRepository->trouverQuantitesParProduits($produits);
 

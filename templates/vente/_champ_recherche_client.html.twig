@@ -3,7 +3,7 @@
    afficher au chargement en mode modification). #}
 <div class="mb-3">
     <label class="form-label" for="rechercheClient">Client</label>
-    <div class="input-group position-relative" data-controller="autocomplete"
+    <div class="input-group position-relative" data-recherche-client data-controller="autocomplete"
          data-autocomplete-url-value="{{ path('vente_recherche_clients') }}"
          data-autocomplete-min-length-value="2"
          data-autocomplete-champs-affiches="nom"

@@ -39,7 +39,24 @@ export default class extends Controller {
             }),
         });
 
-        const donnees = await reponse.json();
+        const typeContenu = reponse.headers.get('Content-Type') || '';
+
+        if (!typeContenu.includes('application/json')) {
+            // Réponse non-JSON exploitable (ex. 403 CSRF/permission renvoyant
+            // une page HTML) : on évite un plantage silencieux sur `.json()`.
+            this.afficherErreur('Une erreur est survenue. Veuillez réessayer.');
+
+            return;
+        }
+
+        let donnees;
+        try {
+            donnees = await reponse.json();
+        } catch {
+            this.afficherErreur('Une erreur est survenue. Veuillez réessayer.');
+
+            return;
+        }
 
         if (201 === reponse.status) {
             this.fermer();

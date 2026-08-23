@@ -6,7 +6,12 @@
 <div class="modal fade" id="{{ idModal }}" tabindex="-1" aria-hidden="true"
      data-controller="modal-client"
      data-modal-client-url-value="{{ path('vente_creation_rapide_client') }}"
-     data-modal-client-csrf-token-value="{{ csrf_token('vente-creation-rapide-client') }}">
+     data-modal-client-csrf-token-value="{{ csrf_token('vente-creation-rapide-client') }}"
+     {#- Outlet Stimulus : cible par sélecteur CSS global le champ de
+        recherche client visible sur la même page (pas un enfant du modal,
+        un frère ailleurs dans le formulaire — voir `data-recherche-client`
+        posé sur ce conteneur dans `_champ_recherche_client.html.twig`). #}
+     data-modal-client-autocomplete-outlet="[data-recherche-client]">
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">

@@ -2,10 +2,11 @@
 
 {% block title %}Livraison sans bon de commande{% endblock %}
 
-{# Même patron que templates/vente/vente-directe/formulaire.html.twig (I-2,
-   revue finale sous-lot ①) : `communSelectionne` est calculé par le
-   CONTRÔLEUR (POST sur soumission, query string sinon) et transmis
-   explicitement à la vue. #}
+{# Même patron que templates/vente/vente-directe/formulaire.html.twig : la
+   case « commun » a été RETIRÉE de ce formulaire (décision du porteur de
+   projet, revue finale de branche) — `commun` est donc toujours `false` à
+   la soumission ; RG-VTE-04 reste pleinement fonctionnel pour ce cas par
+   défaut. #}
 
 {% block body %}
     <h1>Livraison sans bon de commande (Cas 2 — SBC)</h1>
@@ -36,17 +37,16 @@
 
     {# Décision #1bis (reconduite du Cas 1/Cas 3) : aucun sélecteur de
        magasin — le magasin du document est calculé par le use case à partir
-       du produit de la première ligne. Cocher « commun » élargit le
-       sélecteur de produits ci-dessous à tous les magasins visibles, sans
-       rechargement serveur (fix m-4). #}
-    <form method="post" id="formulaireLivraisonSansBC"
-          data-est-administrateur="{{ estAdministrateur ? '1' : '0' }}"
-          data-magasins-visibles="{{ magasinsVisibles|json_encode }}">
-        <label for="checkboxCommun">
-            <input type="checkbox" name="commun" id="checkboxCommun" value="1" {{ communSelectionne ? 'checked' : '' }}>
-            Document commun (mélange de magasins autorisé)
-        </label>
+       du produit de la première ligne.
 
+       Case « commun » RETIRÉE de ce formulaire (décision du porteur de
+       projet, revue finale de branche) : le champ `commun` reste soumis au
+       serveur mais toujours vide/absent désormais, donc toujours `false` —
+       `LivraisonSansBonCommandeController::nouveau()` continue de lire
+       `$request->request->get('commun', '')` sans changement, et le
+       contrôle de cloisonnement RG-VTE-04 reste pleinement fonctionnel pour
+       ce cas par défaut (comportement inchangé). #}
+    <form method="post" id="formulaireLivraisonSansBC" data-turbo="false">
         {% include 'vente/_champ_recherche_client.html.twig' with {
             nomChampCache: 'id_client',
             idClientInitial: donnees ? donnees.idClient : null,
