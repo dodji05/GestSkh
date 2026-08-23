@@ -171,13 +171,15 @@ final class VenteDirecteController extends AbstractController
                 idClient: $this->valeurOuNull($request, 'id_client'),
                 commun: $commun,
                 numBonLivraison: (string) $this->valeurOuNull($request, 'num_bon_livraison'),
+                numFacture: $this->valeurOuNull($request, 'num_facture'),
+                dateLivraison: $this->dateOuNull($request, 'date_livraison'),
                 lignes: $lignes,
             );
 
-            // Seule la contrainte de forme `Assert\NotBlank` sur
-            // `numBonLivraison` est vérifiée ici — RG-VTE-01/02/04/22 restent
-            // portées par le use case (CLAUDE.md règle 3), même patron que
-            // `CommandeController::nouveau()`/`BonLivraisonController::preparer()`.
+            // Seule la contrainte de forme `Assert\NotBlank`/`Assert\Length`
+            // sur `numBonLivraison` est vérifiée ici — RG-VTE-01/02/04/22
+            // restent portées par le use case (CLAUDE.md règle 3), même
+            // patron que `CommandeController::nouveau()`/`BonLivraisonController::preparer()`.
             $erreurs = $this->extraireMessages($validator->validate($donnees));
 
             if ([] === $erreurs) {
@@ -235,6 +237,26 @@ final class VenteDirecteController extends AbstractController
         $valeur = $request->request->get($champ);
 
         return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+
+    /**
+     * Même patron que `CommandeController::dateOuNull()`/`BonLivraisonController::dateOuNull()`/
+     * `LivraisonSansBonCommandeController::dateOuNull()` (M4 Tâche 2/3) : un
+     * `<input type="date">` vide ou mal formé donne `null`, à charge de
+     * `Assert\NotBlank` (sur `ValiderVenteDirecteCommande::$dateLivraison`)
+     * de produire le refus — pas une erreur 500 sur un format inattendu.
+     */
+    private function dateOuNull(Request $request, string $champ): ?\DateTimeImmutable
+    {
+        $valeur = $this->valeurOuNull($request, $champ);
+
+        if (null === $valeur) {
+            return null;
+        }
+
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $valeur);
+
+        return false !== $date ? $date : null;
     }
 
     /**
