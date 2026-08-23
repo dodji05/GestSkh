@@ -119,6 +119,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-VD-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -195,6 +197,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-NOCLIENT-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: null,
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -218,6 +222,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
     {
         $numBonLivraison = 'BL-T3-NOLIGNE-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -245,6 +251,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-QTEZERO-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -274,6 +282,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-MELANGE-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -311,6 +321,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-COMMUN-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: true,
             numBonLivraison: $numBonLivraison,
@@ -342,6 +354,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-REG-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -368,6 +382,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-STOCK-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -423,6 +439,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-DUP-'.substr(uniqid(), -8);
         $donnees1 = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -434,6 +452,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
         $this->approvisionnerJetable($produit2, 20);
 
         $donnees2 = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -465,6 +485,8 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T3-NONSOLDE-'.substr(uniqid(), -8);
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,

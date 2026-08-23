@@ -492,6 +492,9 @@ final class ImpressionControllerTest extends WebTestCase
     private function validerBonLivraisonJetable(Commande $commande, Produit $produit, string $quantite): BonLivraison
     {
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: 'BL-T5-IMP-'.substr(uniqid(), -8),
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: $quantite)],

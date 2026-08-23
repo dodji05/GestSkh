@@ -460,6 +460,7 @@ final class CommandeControllerTest extends WebTestCase
         $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
             'num_bon_livraison' => 'BL-A-SUPPRIMER-REFUS',
+            'date_livraison' => '2026-02-15',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5']],
             '_csrf_token' => $csrfTokenBl,
         ]);
@@ -627,6 +628,7 @@ final class CommandeControllerTest extends WebTestCase
         $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
             'num_bon_livraison' => 'BL-DEJA-LIVREE-CTRL',
+            'date_livraison' => '2026-02-15',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5']],
             '_csrf_token' => $csrfTokenBl,
         ]);
@@ -774,6 +776,7 @@ final class CommandeControllerTest extends WebTestCase
         $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
             'num_bon_livraison' => 'BL-MODIF-REFUS-CTRL',
+            'date_livraison' => '2026-02-15',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5']],
             '_csrf_token' => $csrfTokenBl,
         ]);

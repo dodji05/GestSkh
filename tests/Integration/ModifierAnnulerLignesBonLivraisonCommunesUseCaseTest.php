@@ -531,6 +531,9 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCaseTest extends KernelT
         }
 
         $donnees = new \App\Application\Command\ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: $lignes,

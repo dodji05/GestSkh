@@ -484,6 +484,9 @@ final class CommandeRepositoryRechercheTest extends KernelTestCase
 
         $numBonLivraison = $this->numeroJetable('BL');
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client1->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -592,6 +595,9 @@ final class CommandeRepositoryRechercheTest extends KernelTestCase
         }
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: $lignes,

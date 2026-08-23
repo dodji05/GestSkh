@@ -124,6 +124,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-SBC-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -202,6 +205,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-NOCLIENT-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: null,
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -225,6 +231,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
     {
         $numBonLivraison = 'BL-T4-NOLIGNE-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -252,6 +261,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-QTEZERO-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -281,6 +293,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-MELANGE-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -318,6 +333,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-COMMUN-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: true,
             numBonLivraison: $numBonLivraison,
@@ -350,6 +368,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-STOCK-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -405,6 +426,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-DUP-'.substr(uniqid(), -8);
         $donnees1 = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -416,6 +440,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
         $this->approvisionnerJetable($produit2, 20);
 
         $donnees2 = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -447,6 +474,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-ENATTENTE-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -482,6 +512,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-NONSOLDE-'.substr(uniqid(), -8);
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -514,6 +547,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
         self::assertSame(34, \strlen($numBonLivraisonTropLong));
 
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraisonTropLong,
@@ -530,6 +566,9 @@ final class ValiderLivraisonSansBonCommandeUseCaseTest extends KernelTestCase
 
         $numBonLivraisonLimite = str_repeat('Y', 33);
         $donneesValides = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraisonLimite,

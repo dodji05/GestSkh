@@ -438,6 +438,9 @@ final class RegularisationControllerTest extends WebTestCase
     {
         $numBonLivraison = 'BL-T6-REG-'.substr(uniqid(), -8).'-'.$this->compteur++;
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->clientJetable->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,

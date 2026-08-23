@@ -412,6 +412,9 @@ final class RegulariserCommandeUseCaseTest extends KernelTestCase
     {
         $numBonLivraison = 'BL-T5-REG-'.substr(uniqid(), -8).'-'.$this->compteur++;
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,

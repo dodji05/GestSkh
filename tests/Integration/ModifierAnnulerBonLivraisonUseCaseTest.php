@@ -170,6 +170,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         self::assertSame('15', (string) $stockApresPremiereLivraison, '30 - 15 = 15.');
 
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '8')],
@@ -397,6 +400,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $stockAvantTentative = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
 
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             // 25 > 20 commandés (le dénombrement RECOMPTE à partir de 0
@@ -449,6 +455,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         self::assertSame('5', (string) $stockAvantTentative, '15 - 10 = 5.');
 
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             // 20 <= 30 commandés (RG-VTE-20 passerait), mais après restockage
@@ -498,6 +507,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
 
         // Stock disponible après restockage de l'ancienne ligne : 2 + 10 = 12.
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '20')],
@@ -574,6 +586,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         self::assertCount(2, $lignesOrigine, 'Le BL commun doit porter les DEUX lignes, des deux magasins.');
 
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [
@@ -650,6 +665,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         }
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: $lignes,

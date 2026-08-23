@@ -458,6 +458,9 @@ final class RechercheVenteControllerTest extends WebTestCase
         $ancienIdBonLivraison = $bonLivraisonOrigine->getIdBonLivraison();
 
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '8')],
@@ -610,6 +613,8 @@ final class RechercheVenteControllerTest extends WebTestCase
     {
         $numBonLivraison = 'BL-T4-RCH-'.substr(uniqid(), -8).'-'.$this->compteur++;
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -656,6 +661,9 @@ final class RechercheVenteControllerTest extends WebTestCase
         }
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: $lignes,

@@ -152,6 +152,7 @@ final class VenteDirecteControllerTest extends WebTestCase
                 'id_client' => $client->getIdClient(),
                 'commun' => '0',
                 'num_bon_livraison' => $numBonLivraison,
+                'date_livraison' => '2026-02-15',
                 'lignes' => [
                     0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '4'],
                 ],
@@ -242,6 +243,7 @@ final class VenteDirecteControllerTest extends WebTestCase
             'id_client' => $client->getIdClient(),
             'commun' => '1',
             'num_bon_livraison' => $numBonLivraison,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produitMagasin1->getIdProduit(), 'quantite' => '3'],
                 1 => ['id_produit' => (string) $produitMagasin2->getIdProduit(), 'quantite' => '4'],
@@ -375,6 +377,7 @@ final class VenteDirecteControllerTest extends WebTestCase
             'id_client' => $client->getIdClient(),
             'commun' => '0',
             'num_bon_livraison' => $numBonLivraison,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '12'],
             ],

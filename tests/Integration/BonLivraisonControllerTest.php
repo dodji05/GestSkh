@@ -276,6 +276,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
             'num_bon_livraison' => $numBonLivraison,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '20'],
             ],
@@ -331,6 +332,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
             $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
                 'num_bon_livraison' => $numBonLivraison,
+                'date_livraison' => '2026-02-15',
                 'lignes' => [
                     0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '6'],
                 ],
@@ -374,6 +376,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
             'num_bon_livraison' => $numBL1,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '12'],
             ],
@@ -390,6 +393,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
             'num_bon_livraison' => $numBL2,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '8'],
             ],
@@ -487,6 +491,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
             'num_bon_livraison' => $numBonLivraison,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '18'],
             ],
@@ -536,6 +541,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commandeDejaLivree->getIdCommande()), [
             'num_bon_livraison' => $numBonLivraisonDejaPris,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produitDejaLivre->getIdProduit(), 'quantite' => '10'],
             ],
@@ -555,6 +561,7 @@ final class BonLivraisonControllerTest extends WebTestCase
 
         $crawlerPost = $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()), [
             'num_bon_livraison' => $numBonLivraisonDejaPris,
+            'date_livraison' => '2026-02-15',
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '5'],
             ],

@@ -217,6 +217,9 @@ final class ModifierCommandeUseCaseTest extends KernelTestCase
         $this->validerBonLivraisonUseCase->execute(
             $commande,
             new ValiderBonLivraisonCommande(
+                numFacture: null,
+                numProforma: null,
+                dateLivraison: new \DateTimeImmutable('2026-02-01'),
                 idCommande: (string) $commande->getIdCommande(),
                 numBonLivraison: 'BL-MODIF-REFUS-'.substr(uniqid(), -8),
                 lignes: [new LigneBonLivraisonCommande(idProduit: $produit->getIdProduit(), quantite: '10')],

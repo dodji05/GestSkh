@@ -120,6 +120,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-'.substr(uniqid(), -8);
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '15')],
@@ -187,6 +190,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
         $commande = $this->creerCommandeJetable($produit, 10, 'BC-T4-DEP-'.substr(uniqid(), -8));
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: 'BL-T4-DEP-'.substr(uniqid(), -8),
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '15')],
@@ -230,6 +236,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-STOCK-'.substr(uniqid(), -8);
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             // 10 <= 20 commandés (RG-VTE-20 passerait), mais > 5 en stock.
@@ -284,6 +293,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
 
         $numBonLivraison = 'BL-T4-DUP-'.substr(uniqid(), -8);
         $donnees1 = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande1->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '5')],
@@ -295,6 +307,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
         $commande2 = $this->creerCommandeJetable($produit2, 10, 'BC-T4-NUM2-'.substr(uniqid(), -8));
 
         $donnees2 = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande2->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '5')],
@@ -328,6 +343,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
 
         // Première livraison : 15 sur 20 commandés.
         $donnees1 = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: 'BL-T4-CUMUL-1-'.substr(uniqid(), -8),
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '15')],
@@ -339,6 +357,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
 
         // Deuxième livraison : 5 restants sur 20 -> solde exactement soldé.
         $donnees2 = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: 'BL-T4-CUMUL-2-'.substr(uniqid(), -8),
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '5')],
@@ -362,6 +383,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
         // Troisième tentative : la commande est désormais totalement soldée
         // (15 + 5 = 20), toute quantité supplémentaire dépasse.
         $donnees3 = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: 'BL-T4-CUMUL-3-'.substr(uniqid(), -8),
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '1')],
@@ -383,6 +407,9 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
         $commande = $this->creerCommandeJetable($produit, 10, 'BC-T4-ZERO-'.substr(uniqid(), -8));
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: 'BL-T4-ZERO-'.substr(uniqid(), -8),
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '0')],

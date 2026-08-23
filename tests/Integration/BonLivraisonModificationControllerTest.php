@@ -899,6 +899,9 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         }
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: $lignes,
@@ -953,6 +956,8 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
     private function validerVenteDirecteJetable(Produit $produit, int $quantite): BonLivraison
     {
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client_->getIdClient(),
             commun: false,
             numBonLivraison: $this->numeroJetable('BLVD'),
@@ -970,6 +975,9 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
     private function validerLivraisonSansBonCommandeJetable(Produit $produit, int $quantite): BonLivraison
     {
         $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $this->client_->getIdClient(),
             commun: false,
             numBonLivraison: $this->numeroJetable('BLSBC'),

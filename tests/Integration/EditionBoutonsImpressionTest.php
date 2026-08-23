@@ -351,6 +351,8 @@ final class EditionBoutonsImpressionTest extends WebTestCase
     {
         $numBonLivraison = 'BL-T7-M8-'.substr(uniqid(), -8).'-'.$this->compteur++;
         $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idClient: $client->getIdClient(),
             commun: false,
             numBonLivraison: $numBonLivraison,
@@ -389,6 +391,9 @@ final class EditionBoutonsImpressionTest extends WebTestCase
         }
 
         $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
             numBonLivraison: $numBonLivraison,
             lignes: $lignes,
