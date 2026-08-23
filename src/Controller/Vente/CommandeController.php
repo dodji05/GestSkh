@@ -9,11 +9,13 @@ use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\ModifierCommandeCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\ModifierCommandeUseCase;
+use App\Application\UseCase\SupprimerCommandeUseCase;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\LigneCde;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
 use App\Domain\Exception\ClientObligatoireException;
+use App\Domain\Exception\CommandeADesLivraisonsException;
 use App\Domain\Exception\CommandeDejaLivreeException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonCommandeDoublonException;
@@ -468,6 +470,85 @@ final class CommandeController extends AbstractController
             'erreurs' => $erreurs,
             'alerteDoublon' => false,            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
         ]);
+    }
+
+    /**
+     * Écran de gestion : tous les BC de Cas 1 (`ALC`) et Cas 2 (`SBC`)
+     * visibles par l'utilisateur, avec les actions adaptées à leur
+     * type/état — docs/superpowers/specs/2026-08-23-liste-gestion-bons-commande-design.md.
+     * Distinct de `listerLivrables()` (non soldés `ALC` uniquement, un seul
+     * lien) et de `RechercheVenteController::liste()` (recherche avancée en
+     * lecture seule, UC-M4-08) : cet écran est le point d'entrée quotidien
+     * de gestion (voir, modifier, générer le BL, régulariser, supprimer).
+     */
+    #[Route('/commandes', name: 'commande_liste', methods: ['GET'])]
+    public function liste(
+        CommandeRepository $commandeRepository,
+        EtatCommandeCalculateur $etatCommandeCalculateur,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CONSULTER_DOCUMENTS_VENTE);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $commandes = $commandeRepository->listerToutesVisiblesPar($perimetre);
+
+        $etatsLivraison = [];
+        foreach ($commandes as $commande) {
+            $etatsLivraison[(string) $commande->getIdCommande()] = $etatCommandeCalculateur->etatLivraison($commande);
+        }
+
+        return $this->render('vente/commandes/liste-gestion.html.twig', [
+            'commandes' => $commandes,
+            'etatsLivraison' => $etatsLivraison,
+        ]);
+    }
+
+    /**
+     * RG-VTE-12 — suppression d'un BC sans livraison rattachée. Même patron
+     * exact que `ProduitController::supprimer()` : le contrôleur charge la
+     * commande, vérifie CSRF + cloisonnement, traduit l'exception métier en
+     * flash, jamais de réaffichage de formulaire (CLAUDE.md règle 3).
+     */
+    #[Route('/commandes/{id}/supprimer', name: 'commande_supprimer', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function supprimer(
+        string $id,
+        Request $request,
+        CommandeRepository $commandeRepository,
+        SupprimerCommandeUseCase $useCase,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::SUPPRIMER_COMMANDE_SANS_BL);
+
+        $commande = $commandeRepository->find($id);
+
+        if (!$commande instanceof Commande) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
+            throw $this->createNotFoundException('Commande introuvable.');
+        }
+
+        if (!$this->isCsrfTokenValid('commande-supprimer-'.$id, (string) $request->request->get('_csrf_token'))) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+        }
+
+        try {
+            $useCase->execute($commande, $utilisateur->getUserIdentifier());
+
+            $this->addFlash('success', 'Bon de commande supprimé.');
+        } catch (CommandeADesLivraisonsException $exception) {
+            $this->addFlash('danger', $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('commande_liste');
     }
 
     /**
