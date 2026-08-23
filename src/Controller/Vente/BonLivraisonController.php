@@ -25,6 +25,7 @@ use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\LigneBLRepository;
 use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -109,6 +110,7 @@ final class BonLivraisonController extends AbstractController
         ValiderBonLivraisonUseCase $validerUseCase,
         ValidatorInterface $validator,
         PerimetreMagasinResolver $perimetreMagasinResolver,
+        StockRepository $stockRepository,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::VALIDER_BL);
 
@@ -139,6 +141,9 @@ final class BonLivraisonController extends AbstractController
             $donnees = new ValiderBonLivraisonCommande(
                 idCommande: $commande->getIdCommande(),
                 numBonLivraison: $this->valeurOuNull($request, 'num_bon_livraison'),
+                numFacture: $this->valeurOuNull($request, 'num_facture'),
+                numProforma: $this->valeurOuNull($request, 'num_proforma'),
+                dateLivraison: $this->dateOuNull($request, 'date_livraison'),
                 lignes: $this->extraireLignes($request),
             );
 
@@ -188,9 +193,16 @@ final class BonLivraisonController extends AbstractController
 
         $resultat = $preparerUseCase->execute($commande);
 
+        $produitsLignes = array_map(
+            static fn ($ligne) => $ligne->produit,
+            $resultat->lignes,
+        );
+        $stocksInitiaux = $stockRepository->trouverQuantitesParProduits($produitsLignes);
+
         return $this->render('vente/bons-livraison/preparer.html.twig', [
             'resultat' => $resultat,
             'erreurs' => $erreurs,
+            'stocksInitiaux' => $stocksInitiaux,
         ]);
     }
 
@@ -618,6 +630,25 @@ final class BonLivraisonController extends AbstractController
         $valeur = $request->request->get($champ);
 
         return null === $valeur || '' === $valeur ? null : (string) $valeur;
+    }
+
+    /**
+     * Même patron que `CommandeController::dateOuNull()` (M4 Tâche 2) : un
+     * `<input type="date">` vide ou mal formé donne `null`, à charge de
+     * `Assert\NotBlank` (sur `ValiderBonLivraisonCommande::$dateLivraison`)
+     * de produire le refus — pas une erreur 500 sur un format inattendu.
+     */
+    private function dateOuNull(Request $request, string $champ): ?\DateTimeImmutable
+    {
+        $valeur = $this->valeurOuNull($request, $champ);
+
+        if (null === $valeur) {
+            return null;
+        }
+
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $valeur);
+
+        return false !== $date ? $date : null;
     }
 
     /**

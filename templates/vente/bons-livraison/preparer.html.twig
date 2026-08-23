@@ -21,11 +21,13 @@
         </div>
     {% endif %}
 
-    <p>
-        Commande n° {{ resultat.commande.numeroBonCommande ?? '—' }}
-        du {{ resultat.commande.dateCommande ? resultat.commande.dateCommande|date('d/m/Y') : '—' }}
-        {% if resultat.commande.client %} — {{ resultat.commande.client.nom }}{% endif %}
-    </p>
+    <div class="card mb-3">
+        <div class="card-body">
+            <strong>Client :</strong> {{ resultat.commande.client ? resultat.commande.client.nom : '—' }}<br>
+            <strong>Commande n°</strong> {{ resultat.commande.numeroBonCommande ?? '—' }}
+            du {{ resultat.commande.dateCommande ? resultat.commande.dateCommande|date('d/m/Y') : '—' }}
+        </div>
+    </div>
 
     {% if resultat.estVide %}
         <div class="alert alert-info">Cette commande n'a plus rien à livrer.</div>
@@ -43,11 +45,21 @@
             <label for="inputNumBonLivraison">N° de bon de livraison</label>
             <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" required>
 
+            <label for="inputNumFacture">N° de facture</label>
+            <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50">
+
+            <label for="inputNumProforma">N° proforma</label>
+            <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50">
+
+            <label for="inputDateLivraison">Date de livraison</label>
+            <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ 'now'|date('Y-m-d') }}" required>
+
             <table class="table">
                 <thead>
                     <tr>
                         <th>Référence</th>
                         <th>Libellé</th>
+                        <th>Quantité en stock</th>
                         <th>Quantité commandée</th>
                         <th>Déjà livrée</th>
                         <th>Restant à livrer</th>
@@ -59,12 +71,13 @@
                         <tr>
                             <td>{{ ligne.reference }}</td>
                             <td>{{ ligne.libelle }}</td>
+                            <td>{{ stocksInitiaux[ligne.produit.idProduit] ?? 0 }}</td>
                             <td>{{ ligne.quantiteCommandee }}</td>
                             <td>{{ ligne.quantiteDejaLivree }}</td>
                             <td>{{ ligne.restantALivrer }}</td>
                             <td>
                                 <input type="hidden" name="lignes[{{ i }}][id_produit]" value="{{ ligne.produit.idProduit }}">
-                                <input type="number" min="0" max="{{ ligne.restantALivrer }}" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligne.restantALivrer }}">
+                                <input type="number" min="0" max="{{ ligne.restantALivrer }}" step="1" name="lignes[{{ i }}][quantite]" class="form-control" placeholder="À saisir">
                             </td>
                         </tr>
                     {% endfor %}
