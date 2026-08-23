@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Controller\Vente;
 
+use App\Application\Command\CreerModifierTiersCommande;
+use App\Application\UseCase\CreerModifierClientUseCase;
+use App\Domain\Entity\Client;
 use App\Domain\Entity\User;
+use App\Domain\Exception\SimilariteDetecteeException;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\ProduitRepository;
@@ -14,6 +18,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * Endpoints JSON en lecture seule (+ une création minimale, Tâche 3)
@@ -78,6 +83,60 @@ final class RechercheDocumentVenteController extends AbstractController
             ],
             $produits,
         ));
+    }
+
+    #[Route('/api/vente/clients/creation-rapide', name: 'vente_creation_rapide_client', methods: ['POST'])]
+    public function creerClientRapide(
+        Request $request,
+        ValidatorInterface $validator,
+        CreerModifierClientUseCase $useCase,
+    ): JsonResponse {
+        $this->exigerAccesFormulaireVente();
+
+        $donnees = json_decode($request->getContent(), true, flags: JSON_THROW_ON_ERROR);
+
+        if (!$this->isCsrfTokenValid('vente-creation-rapide-client', (string) ($donnees['_csrf_token'] ?? ''))) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+        }
+
+        $commande = new CreerModifierTiersCommande(
+            idTiers: null,
+            nom: (string) ($donnees['nom'] ?? ''),
+            numeroIfu: null,
+            telephone: $this->chaineOuNull($donnees['telephone'] ?? null),
+            email: null,
+            codeClient: null,
+            observations: null,
+            confirmerMalgreSimilarite: true === ($donnees['confirmer_malgre_similarite'] ?? false),
+        );
+
+        $erreurs = array_map(
+            static fn ($violation): string => (string) $violation->getMessage(),
+            iterator_to_array($validator->validate($commande)),
+        );
+
+        if ([] !== $erreurs) {
+            return new JsonResponse(['erreurs' => $erreurs], 422);
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+
+        try {
+            $resultat = $useCase->execute(null, $commande, $utilisateur->getUserIdentifier());
+
+            /** @var Client $client */
+            $client = $resultat->tiers;
+
+            return new JsonResponse(['idClient' => $client->getIdClient(), 'nom' => $client->getNom()], 201);
+        } catch (SimilariteDetecteeException $exception) {
+            return new JsonResponse(['alerteSimilarite' => $exception->getMessage()], 409);
+        }
+    }
+
+    private function chaineOuNull(mixed $valeur): ?string
+    {
+        return null === $valeur || '' === $valeur ? null : (string) $valeur;
     }
 
     /**
