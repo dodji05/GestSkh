@@ -39,5 +39,10 @@
 /.claude/logs/
 /.claude/hooks/logs/
 /.claude/HANDOFF.md
+/.claude/HANDOFF.md.consumed
+/.claude/feedback/
+/.claude/orchestration/
+/.claude/telemetry/
+/.claude/launch.json
 ###< claude code runtime ###
 
