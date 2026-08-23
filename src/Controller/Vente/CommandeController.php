@@ -397,16 +397,16 @@ final class CommandeController extends AbstractController
         // entité séparée) : une seconde map par idProduit est constituée en
         // plus du produit lui-même, plutôt que d'appeler (à tort) une
         // méthode inexistante sur `Produit` depuis le template.
+        // Fix round 1 (revue) : anti-pattern N+1 — un `find()` + un
+        // `trouverParProduit()` PAR LIGNE remplacés par les deux méthodes
+        // batch déjà prévues pour ce cas (1 requête IN chacune), au lieu de
+        // 2 requêtes par ligne de commande.
+        $produits = $produitRepository->trouverParIdentifiants(array_column($lignesExistantes, 'idProduit'));
         $produitsInitiauxParId = [];
-        $stocksInitiauxParId = [];
-        foreach ($lignesExistantes as $ligne) {
-            $produit = $produitRepository->find($ligne['idProduit']);
-            if ($produit instanceof Produit) {
-                $produitsInitiauxParId[$ligne['idProduit']] = $produit;
-                $stock = $stockRepository->trouverParProduit($produit);
-                $stocksInitiauxParId[$ligne['idProduit']] = $stock?->getQuantiteEnStock() ?? '0';
-            }
+        foreach ($produits as $produit) {
+            $produitsInitiauxParId[(string) $produit->getIdProduit()] = $produit;
         }
+        $stocksInitiauxParId = $stockRepository->trouverQuantitesParProduits($produits);
 
         return $this->render('vente/commandes/formulaire.html.twig', [
             'commande' => $commande,
