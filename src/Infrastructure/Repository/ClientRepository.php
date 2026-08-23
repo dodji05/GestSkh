@@ -34,4 +34,31 @@ class ClientRepository extends ServiceEntityRepository
                 ->getResult(),
         );
     }
+
+    /**
+     * Recherche dynamique du formulaire de saisie de vente (client) :
+     * déclenchée côté client à partir de 2 caractères (contrôleur Stimulus
+     * `autocomplete_controller.js`), reproduite ici côté serveur en défense
+     * en profondeur. Aucun cloisonnement par magasin : `Client` n'a pas de
+     * notion de magasin dans le schéma (CLAUDE.md, table figée) — tous les
+     * clients sont visibles par tout utilisateur pouvant saisir un document
+     * de vente, comme c'était déjà le cas du `<select>` complet qu'elle
+     * remplace.
+     *
+     * @return list<Client>
+     */
+    public function rechercherParNom(string $q): array
+    {
+        if (mb_strlen($q) < 2) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('c')
+            ->andWhere('c.nom LIKE :q')
+            ->setParameter('q', '%'.$q.'%')
+            ->orderBy('c.nom', 'ASC')
+            ->setMaxResults(20)
+            ->getQuery()
+            ->getResult();
+    }
 }
