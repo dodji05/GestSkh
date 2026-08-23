@@ -1,0 +1,39 @@
+{# templates/vente/_modal_ajout_client.html.twig
+   Paramètre : `idModal` (string, ex. "modalAjoutClient") — permet plusieurs
+   instances sur une même page si nécessaire (pas le cas actuel, mais évite
+   un id en dur qui casserait silencieusement si ce partiel était un jour
+   inclus deux fois). #}
+<div class="modal fade" id="{{ idModal }}" tabindex="-1" aria-hidden="true"
+     data-controller="modal-client"
+     data-modal-client-url-value="{{ path('vente_creation_rapide_client') }}"
+     data-modal-client-csrf-token-value="{{ csrf_token('vente-creation-rapide-client') }}">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Ajouter un client</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div data-modal-client-target="erreurs" class="alert alert-danger d-none"></div>
+
+                <div class="mb-3">
+                    <label class="form-label" for="{{ idModal }}NomClient">Nom du client</label>
+                    <input type="text" class="form-control" id="{{ idModal }}NomClient" data-modal-client-target="input">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ idModal }}TelephoneClient">Téléphone</label>
+                    <input type="text" class="form-control" id="{{ idModal }}TelephoneClient" data-modal-client-target="telephone">
+                </div>
+
+                <button type="button" class="btn btn-warning d-none" data-modal-client-target="boutonConfirmerSimilarite"
+                        data-action="modal-client#confirmerMalgreSimilarite">
+                    Continuer quand même
+                </button>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-primary" data-action="modal-client#soumettre">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+</div>
