@@ -78,6 +78,10 @@ final class ValiderLivraisonSansBonCommandeCommande
             maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.',
         )]
         public readonly string $numBonLivraison,
+        public readonly ?string $numFacture,
+        public readonly ?string $numProforma,
+        #[Assert\NotBlank(message: 'Veuillez indiquer la date de livraison.')]
+        public readonly ?\DateTimeImmutable $dateLivraison,
         public readonly array $lignes,
     ) {
     }

@@ -38,6 +38,10 @@ final class ValiderBonLivraisonCommande
         public readonly ?string $idCommande,
         #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
         public readonly ?string $numBonLivraison,
+        public readonly ?string $numFacture,
+        public readonly ?string $numProforma,
+        #[Assert\NotBlank(message: 'Veuillez indiquer la date de livraison.')]
+        public readonly ?\DateTimeImmutable $dateLivraison,
         public readonly array $lignes,
     ) {
     }

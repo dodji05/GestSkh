@@ -230,7 +230,9 @@ final class ValiderBonLivraisonUseCase
         $bonLivraison->setNumBonLivraison($numBonLivraison);
         $bonLivraison->setIdMagasin($commande->getIdMagasin());
         $bonLivraison->setCommun($commande->isCommun());
-        $bonLivraison->setDateLivraison($maintenant);
+        $bonLivraison->setDateLivraison($donnees->dateLivraison);
+        $bonLivraison->setNumFacture($donnees->numFacture);
+        $bonLivraison->setNumProforma($donnees->numProforma);
         $bonLivraison->setSaisiPar($identifiantLegacySaisiPar);
         $bonLivraison->setSaisiLe($maintenant);
         $bonLivraison->setModifiePar($identifiantLegacyModifiePar);

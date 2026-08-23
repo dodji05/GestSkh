@@ -296,7 +296,9 @@ final class ValiderLivraisonSansBonCommandeUseCase
         $bonLivraison->setNumBonLivraison($numBonLivraison);
         $bonLivraison->setIdMagasin($magasin->getIdMagasin());
         $bonLivraison->setCommun($commun);
-        $bonLivraison->setDateLivraison($maintenant);
+        $bonLivraison->setDateLivraison($donnees->dateLivraison);
+        $bonLivraison->setNumFacture($donnees->numFacture);
+        $bonLivraison->setNumProforma($donnees->numProforma);
         $bonLivraison->setSaisiPar($identifiantLegacyBLSaisiPar);
         $bonLivraison->setSaisiLe($maintenant);
         $bonLivraison->setModifiePar($identifiantLegacyBLModifiePar);
