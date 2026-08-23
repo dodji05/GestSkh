@@ -47,13 +47,11 @@
             Document commun (mélange de magasins autorisé)
         </label>
 
-        <label for="selectClient">Client</label>
-        <select name="id_client" id="selectClient" class="form-control" required>
-            <option value="">— Sélectionner —</option>
-            {% for client in clients %}
-                <option value="{{ client.idClient }}" {{ donnees and donnees.idClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
-            {% endfor %}
-        </select>
+        {% include 'vente/_champ_recherche_client.html.twig' with {
+            nomChampCache: 'id_client',
+            idClientInitial: donnees ? donnees.idClient : null,
+            nomClientInitial: '',
+        } %}
 
         {# E2 (décision reconduite) : lien simple vers la création de client
            à la volée, sans mécanisme de préservation de saisie
@@ -65,83 +63,17 @@
         <label for="inputNumBonLivraison">N° de bon de livraison</label>
         <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
 
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Produit</th>
-                    <th>Quantité livrée</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for i in 0..(nombreLignes - 1) %}
-                    <tr>
-                        <td>
-                            <select name="lignes[{{ i }}][id_produit]" class="form-control selectProduit">
-                                <option value="">—</option>
-                                {% for produit in produits %}
-                                    <option value="{{ produit.idProduit }}" data-magasin="{{ produit.magasin ? produit.magasin.idMagasin : '' }}">{{ produit.reference }} — {{ produit.libelle }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td>
-                            <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="form-control">
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        {% include 'vente/_tableau_lignes_produits.html.twig' with {
+            nomChampLignes: 'lignes',
+            lignesInitiales: [],
+            produitsInitiaux: {},
+            stocksInitiaux: {},
+        } %}
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('livraison-sans-bc') }}">
 
         <button class="btn btn-primary" type="submit">Enregistrer la livraison</button>
     </form>
 
-    {# Fix Minor m-4 (revue finale sous-lot ①), reconduit ici à l'identique :
-       affichage/masquage pur des `<option>` déjà chargées, aucune requête
-       réseau, aucune décision métier (CLAUDE.md règle 3) — le cloisonnement
-       réel reste vérifié côté serveur (`LivraisonSansBonCommandeController::nouveau()`
-       + RG-VTE-04 dans le use case). #}
-    <script>
-        (function () {
-            var formulaire = document.getElementById('formulaireLivraisonSansBC');
-            var checkboxCommun = document.getElementById('checkboxCommun');
-
-            if (!formulaire || !checkboxCommun) {
-                return;
-            }
-
-            var estAdministrateur = '1' === formulaire.dataset.estAdministrateur;
-            var magasinsVisibles = [];
-            try {
-                magasinsVisibles = JSON.parse(formulaire.dataset.magasinsVisibles || '[]');
-            } catch (erreur) {
-                magasinsVisibles = [];
-            }
-
-            function filtrerOptionsProduits() {
-                var communCoche = checkboxCommun.checked;
-
-                formulaire.querySelectorAll('select.selectProduit').forEach(function (select) {
-                    Array.prototype.forEach.call(select.options, function (option) {
-                        if ('' === option.value) {
-                            return;
-                        }
-
-                        var magasinOption = option.dataset.magasin || '';
-                        var visible = estAdministrateur || communCoche || -1 !== magasinsVisibles.indexOf(magasinOption);
-
-                        option.hidden = !visible;
-
-                        if (!visible && option.selected) {
-                            option.selected = false;
-                            select.value = '';
-                        }
-                    });
-                });
-            }
-
-            checkboxCommun.addEventListener('change', filtrerOptionsProduits);
-            filtrerOptionsProduits();
-        })();
-    </script>
+    {% include 'vente/_modal_ajout_client.html.twig' with { idModal: 'modalAjoutClient' } %}
 {% endblock %}
