@@ -40,6 +40,16 @@ chaque tâche. Cette page liste ce qui reste à couvrir par des tests automatis�
   source Doctrine et de la contrainte FK en base, jamais par une exécution concurrente effective. C'est le point
   le plus important à couvrir si ce lot est repris.
 
+## Lot « champs facture/proforma/livraison + stock + client visible (BL Cas 1/2/3) » (`feature/champs-bl-cas123`)
+
+- Revue finale de branche (2026-08-23) : les 34 fichiers de test adaptés pour ce lot ajoutent `date_livraison` aux
+  requêtes existantes pour les faire passer, mais AUCUN test n'affirme explicitement que `NumFacture`/`NumProforma`/
+  `DateLivraison` sont réellement persistées avec les valeurs saisies (plutôt que la date système, comportement
+  d'avant ce lot). Vérifié manuellement à chaque tâche (3/4/5) par requête SQL réelle, jamais automatisé.
+  Correctif suggéré, peu coûteux : les 3 tests HTTP nominaux de chaque Cas font déjà un `SELECT` sur `BonLivraison`
+  après soumission — il ne manque que 3 assertions par test (`assertSame` sur `NumFacture`/`NumProforma`/
+  `DateLivraison`).
+
 ## Priorité suggérée si on y revient
 
 1. Test de concurrence sur le verrou anti-TOCTOU de `SupprimerCommandeUseCase` (le seul point vérifié par
