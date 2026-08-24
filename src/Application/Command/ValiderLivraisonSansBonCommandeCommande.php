@@ -53,6 +53,11 @@ use Symfony\Component\Validator\Constraints as Assert;
  * document dont l'absence de lignes casserait la validité fonctionnelle est
  * le BL saisi par l'utilisateur (`LigneRequiseException::pourBonLivraison()`),
  * pas le BC auto-généré.
+ *
+ * `numFacture`/`numProforma` : `Assert\Length(max: 50)` (fix I-2, revue
+ * finale whole-branch) — `BonLivraison.NumFacture`/`NumProforma` sont
+ * `VARCHAR(50)` (Dictionnaire A.3) et ne portaient ici AUCUNE limite de
+ * longueur serveur ; même patron que `numBonLivraison` sur ce point.
  */
 final class ValiderLivraisonSansBonCommandeCommande
 {
@@ -78,7 +83,9 @@ final class ValiderLivraisonSansBonCommandeCommande
             maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.',
         )]
         public readonly string $numBonLivraison,
+        #[Assert\Length(max: 50, maxMessage: 'Le numéro de facture ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numFacture,
+        #[Assert\Length(max: 50, maxMessage: 'Le numéro proforma ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numProforma,
         #[Assert\NotBlank(message: 'Veuillez indiquer la date de livraison.')]
         public readonly ?\DateTimeImmutable $dateLivraison,

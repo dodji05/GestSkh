@@ -64,6 +64,7 @@ Rôle : en-tête des bons de livraison. **Seul document qui sort du stock** (à 
 | IDCommande | BIGINT déf. 0, FK→Commande **ON DELETE CASCADE** | Commande d'origine (source de vérité du lien) |
 | NumBonLivraison | VARCHAR(50) **UNIQUE** | N° du BL. Réutilisable lors d'une modification par suppression/recréation (H2) |
 | NumFacture | VARCHAR(50) ∅ | Référence de facturation **externe** (2 469 renseignés). À reporter lors d'une modification |
+| NumProforma | VARCHAR(50) ∅ | Référence de facture proforma **externe**, même patron que NumFacture. À reporter lors d'une modification. **Colonne ajoutée à cette table legacy — exception ciblée à la règle 1 de CLAUDE.md, voir `docs/00_REVISION_v2.4_Champs_Facture_Proforma_Livraison.md`** |
 | IDMagasin | BIGINT déf. 0 | Magasin du document (sans FK) |
 | commun | TINYINT ∅ | 1 = document mixte deux magasins |
 | ModifiéLe | DATETIME ∅ | — |

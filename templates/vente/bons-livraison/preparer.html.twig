@@ -37,22 +37,23 @@
             RG-VTE-24, PreparerBonLivraisonUseCase) et validation
             (ValiderBonLivraisonUseCase) fusionnées dans le même écran —
             décision documentée dans le docblock de BonLivraisonController.
-            Les quantités sont préremplies avec le RESTANT À LIVRER (valeur
-            maximale proposée), modifiable par l'utilisateur pour une
-            livraison partielle.
+            La quantité à livrer est VIDE par défaut (préremplissage retiré,
+            Tâche 3) — `ligne.restantALivrer` reste seulement la borne `max`
+            proposée au champ, saisie manuelle requise pour une livraison
+            partielle comme pour une livraison complète.
         #}
         <form method="post">
             <label for="inputNumBonLivraison">N° de bon de livraison</label>
-            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" required>
+            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
 
             <label for="inputNumFacture">N° de facture</label>
-            <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50">
+            <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
 
             <label for="inputNumProforma">N° proforma</label>
-            <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50">
+            <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
 
             <label for="inputDateLivraison">Date de livraison</label>
-            <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ 'now'|date('Y-m-d') }}" required>
+            <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
 
             <table class="table">
                 <thead>

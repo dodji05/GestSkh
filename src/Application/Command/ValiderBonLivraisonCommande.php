@@ -28,6 +28,14 @@ use Symfony\Component\Validator\Constraints as Assert;
  * RG-VTE-20 et le cas "toutes les lignes filtrées à zéro"
  * (`LigneRequiseException::pourBonLivraison()`) sont des règles métier
  * levées par le use case.
+ *
+ * `numFacture`/`numProforma` : `Assert\Length(max: 50)` (fix I-2, revue
+ * finale whole-branch) — `BonLivraison.NumFacture`/`NumProforma` sont
+ * `VARCHAR(50)` (Dictionnaire A.3) et ne portaient ici AUCUNE limite de
+ * longueur serveur ; un POST forgé au-delà de 50 caractères produisait une
+ * erreur 500 (« Data too long », sql_mode strict) au lieu d'un refus propre.
+ * Même patron que `numBonLivraison` sur ce point (validation de forme, pas
+ * une règle RG-VTE).
  */
 final class ValiderBonLivraisonCommande
 {
@@ -38,7 +46,9 @@ final class ValiderBonLivraisonCommande
         public readonly ?string $idCommande,
         #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
         public readonly ?string $numBonLivraison,
+        #[Assert\Length(max: 50, maxMessage: 'Le numéro de facture ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numFacture,
+        #[Assert\Length(max: 50, maxMessage: 'Le numéro proforma ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numProforma,
         #[Assert\NotBlank(message: 'Veuillez indiquer la date de livraison.')]
         public readonly ?\DateTimeImmutable $dateLivraison,

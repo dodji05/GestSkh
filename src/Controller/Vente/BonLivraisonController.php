@@ -130,6 +130,16 @@ final class BonLivraisonController extends AbstractController
 
         $erreurs = [];
 
+        // Fix I-3 (revue finale whole-branch) : `$donnees` doit survivre à
+        // un POST refusé pour être repassé à la vue — sinon le template
+        // retombe sur ses valeurs par défaut codées en dur (date du jour,
+        // champs vides) et l'utilisateur perd silencieusement sa saisie au
+        // réaffichage après erreur. Même patron que
+        // `VenteDirecteController::nouveau()`/`LivraisonSansBonCommandeController::nouveau()`
+        // (`$donnees = null` avant la branche POST, repassé tel quel à
+        // `render()`).
+        $donnees = null;
+
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('valider-bl', (string) $request->request->get('_csrf_token'))) {
                 throw $this->createAccessDeniedException('Jeton CSRF invalide.');
@@ -203,6 +213,7 @@ final class BonLivraisonController extends AbstractController
             'resultat' => $resultat,
             'erreurs' => $erreurs,
             'stocksInitiaux' => $stocksInitiaux,
+            'donnees' => $donnees,
         ]);
     }
 

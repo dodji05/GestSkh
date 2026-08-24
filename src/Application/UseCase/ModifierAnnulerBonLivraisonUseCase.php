@@ -66,12 +66,34 @@ use Doctrine\ORM\EntityManagerInterface;
  * (RG-VTE-20) : l'ancienne ligne n'existe plus au moment du recomptage, pas
  * de double comptage.
  *
- * `NumFacture` (RG-VTE-28, référence externe jamais générée, toujours
- * reportée) : `ValiderBonLivraisonCommande` ne porte AUCUN champ
- * `numFacture` (DTO du sous-lot ①, non modifié ici). La valeur d'origine est
- * donc capturée AVANT la suppression physique, puis reposée directement sur
- * le `BonLivraison` recréé après l'appel à `executeCoeur()`, avec un
- * `flush()` supplémentaire — dans la MÊME transaction.
+ * `NumFacture`/`NumProforma`/`DateLivraison` (RG-VTE-28, références externes
+ * jamais générées, toujours reportées) : **correction du docblock (fix I-1,
+ * revue finale whole-branch du sous-lot ②)** — contrairement à ce
+ * qu'affirmait une version antérieure de ce commentaire,
+ * `ValiderBonLivraisonCommande` PORTE bien ces trois champs depuis le
+ * sous-lot ② (`numFacture`, `numProforma`, `dateLivraison`). Le report de la
+ * valeur d'ORIGINE (celle de l'ancien `BonLivraison`, avant sa suppression)
+ * dans `$nouvellesValeurs` est fait par le CONTRÔLEUR
+ * (`BonLivraisonController::modifier()`, branche document entier) AVANT
+ * l'appel à ce use case — jamais par une saisie utilisateur, `modifier.html.twig`
+ * n'exposant d'ailleurs aucun de ces 3 champs (CLAUDE.md § « Modification
+ * d'un BL validé » : la recréation reporte les valeurs d'origine, elle ne
+ * les redemande pas).
+ *
+ * Report DÉFENSIF supplémentaire, CÔTÉ USE CASE (en plus de celui déjà fait
+ * côté contrôleur) : les trois valeurs d'origine (`$numFactureOrigine`,
+ * `$numProformaOrigine`, `$dateLivraisonOrigine`) sont capturées ici AVANT
+ * la suppression physique, puis reposées EXPLICITEMENT sur le
+ * `BonLivraison` recréé après l'appel à `executeCoeur()`, avec un `flush()`
+ * supplémentaire — dans la MÊME transaction. Ce filet de sécurité est
+ * volontairement redondant avec le report déjà fait par le contrôleur : un
+ * futur appelant de ce use case qui ne reproduirait pas exactement ce
+ * report (ex. un futur appel console ou un autre contrôleur) écraserait
+ * sinon silencieusement `NumFacture`/`NumProforma`/`DateLivraison` avec les
+ * valeurs (potentiellement absentes ou différentes) de `$nouvellesValeurs`
+ * — le use case, seul composant qui connaît réellement l'ancien
+ * `BonLivraison`, ne doit pas dépendre de la discipline de ses appelants
+ * pour préserver ces trois champs.
  *
  * T14 (annulation pure) s'arrête après l'étape ③ (suppression physique) —
  * hormis le report de `RefBonLivraison` (fix I-4, voir plus bas). AUCUNE
@@ -206,11 +228,14 @@ final class ModifierAnnulerBonLivraisonUseCase
             $idClientOrigine = $clientOrigine?->getIdClient();
             $nomClientOrigine = $clientOrigine?->getNom();
 
-            // NumFacture (RG-VTE-28) : reporté explicitement plus bas —
-            // `ValiderBonLivraisonCommande` ne porte pas ce champ (voir
-            // docblock de la classe). Capturé ici, AVANT suppression, pour
-            // la même raison que les identifiants ci-dessus.
+            // NumFacture/NumProforma/DateLivraison (RG-VTE-28) : reportés
+            // explicitement plus bas, en filet de sécurité défensif — voir
+            // docblock de la classe (fix I-1, revue finale whole-branch).
+            // Capturés ici, AVANT suppression, pour la même raison que les
+            // identifiants ci-dessus.
             $numFactureOrigine = $bonLivraison->getNumFacture();
+            $numProformaOrigine = $bonLivraison->getNumProforma();
+            $dateLivraisonOrigine = $bonLivraison->getDateLivraison();
 
             // Étape ① — snapshot complet (en-tête + toutes les lignes) →
             // AuditLog, AVANT toute suppression : ce sont les seules valeurs
@@ -265,10 +290,13 @@ final class ModifierAnnulerBonLivraisonUseCase
                 $resultat = $this->validerBonLivraisonUseCase->executeCoeur($commandeOrigine, $nouvellesValeurs, $utilisateur);
                 $nouveauBonLivraison = $resultat->bonLivraison;
 
-                // RG-VTE-28 : NumFacture reporté explicitement, même
-                // transaction — executeCoeur() ne le connaît pas
-                // (ValiderBonLivraisonCommande n'a pas ce champ).
+                // RG-VTE-28 : NumFacture/NumProforma/DateLivraison reportés
+                // explicitement, même transaction — filet de sécurité
+                // défensif redondant avec le report déjà fait par le
+                // contrôleur (voir docblock de la classe, fix I-1).
                 $nouveauBonLivraison->setNumFacture($numFactureOrigine);
+                $nouveauBonLivraison->setNumProforma($numProformaOrigine);
+                $nouveauBonLivraison->setDateLivraison($dateLivraisonOrigine);
                 $this->entityManager->flush();
             } elseif (null !== $commandeOrigine) {
                 // Fix I-4 (revue finale whole-branch, sous-lot ④) — RG-VTE-27 :
