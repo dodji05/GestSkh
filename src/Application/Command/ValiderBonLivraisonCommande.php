@@ -24,6 +24,19 @@ use Symfony\Component\Validator\Constraints as Assert;
  * portent chacun un message RG-VTE dédié levé par le use case (décision
  * brief Tâche 1).
  *
+ * `numBonLivraison` : `Assert\Length(max: 50)` (fix I-2 round 2, revue
+ * finale whole-branch) — `BonLivraison.NumBonLivraison` est `VARCHAR(50)`
+ * (Dictionnaire A.3) et ne portait ici AUCUNE limite de longueur serveur ;
+ * même risque de 500 « Data too long » (sql_mode strict) que pour
+ * `numFacture`/`numProforma` ci-dessous. `50` directement ici — PAS la
+ * borne dérivée `33` des DTOs Cas 2/3
+ * (`ValiderVenteDirecteCommande`/`ValiderLivraisonSansBonCommandeCommande`) :
+ * dans ce Cas 1 (`ALC`), le BC existe déjà (`idCommande`), ce numéro de BL
+ * n'est jamais encapsulé dans un numéro de BC généré
+ * (`GenerateurNumeroBonCommandeAuto::genererDepuisBL()`, propre aux Cas
+ * 2/3) — il correspond directement à la colonne `BonLivraison.NumBonLivraison`,
+ * sans contrainte de gabarit supplémentaire.
+ *
  * `lignes` : sans contrainte `Assert`, même décision que partout ailleurs —
  * RG-VTE-20 et le cas "toutes les lignes filtrées à zéro"
  * (`LigneRequiseException::pourBonLivraison()`) sont des règles métier
@@ -45,6 +58,7 @@ final class ValiderBonLivraisonCommande
     public function __construct(
         public readonly ?string $idCommande,
         #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
+        #[Assert\Length(max: 50, maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numBonLivraison,
         #[Assert\Length(max: 50, maxMessage: 'Le numéro de facture ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numFacture,

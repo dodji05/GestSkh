@@ -95,6 +95,21 @@ use Doctrine\ORM\EntityManagerInterface;
  * `BonLivraison`, ne doit pas dépendre de la discipline de ses appelants
  * pour préserver ces trois champs.
  *
+ * **`dateLivraison` : report CONDITIONNEL, pas inconditionnel (fix round 2,
+ * revue finale whole-branch)** — contrairement à `NumFacture`/`NumProforma`
+ * (NULL → NULL est le comportement voulu, aucune contrainte `NotBlank`
+ * dessus), écraser systématiquement avec `$dateLivraisonOrigine` casserait
+ * le repli du contrôleur : `BonLivraisonController::modifier()` pose
+ * `dateLivraison: $bonLivraison->getDateLivraison() ?? new
+ * \DateTimeImmutable()` PARCE QUE `ValiderBonLivraisonCommande::$dateLivraison`
+ * porte `Assert\NotBlank`, et qu'un `BonLivraison` legacy (cohabitation
+ * WinDev) peut avoir `DateLivraison` NULL en base. Si l'origine capturée
+ * ici est NULL, ce filet défensif NE REPOSE PAS le champ — la valeur déjà
+ * posée sur `$nouveauBonLivraison` par `executeCoeur()` (celle transmise
+ * par le contrôleur, potentiellement déjà la date du jour en repli) reste
+ * en place. Le filet ne s'active donc que quand il a réellement une valeur
+ * d'origine à préserver.
+ *
  * T14 (annulation pure) s'arrête après l'étape ③ (suppression physique) —
  * hormis le report de `RefBonLivraison` (fix I-4, voir plus bas). AUCUNE
  * autre écriture sur `Commande` : son état
@@ -296,7 +311,29 @@ final class ModifierAnnulerBonLivraisonUseCase
                 // contrôleur (voir docblock de la classe, fix I-1).
                 $nouveauBonLivraison->setNumFacture($numFactureOrigine);
                 $nouveauBonLivraison->setNumProforma($numProformaOrigine);
-                $nouveauBonLivraison->setDateLivraison($dateLivraisonOrigine);
+
+                // Fix round 2 (revue finale whole-branch) : contrairement à
+                // NumFacture/NumProforma (NULL → NULL est le comportement
+                // voulu, aucune contrainte `NotBlank` dessus), le report de
+                // `dateLivraison` doit rester CONDITIONNEL. Le contrôleur
+                // (`BonLivraisonController::modifier()`) pose volontairement
+                // `dateLivraison: $bonLivraison->getDateLivraison() ?? new
+                // \DateTimeImmutable()` avant d'appeler ce use case —
+                // repli nécessaire car `ValiderBonLivraisonCommande` porte
+                // `Assert\NotBlank` sur ce champ, et un `BonLivraison`
+                // legacy (cohabitation WinDev) peut avoir `DateLivraison`
+                // NULL en base. Écraser inconditionnellement avec
+                // `$dateLivraisonOrigine` remettrait le champ à NULL dans ce
+                // cas précis, au lieu de garder la valeur de repli déjà
+                // posée par `executeCoeur()` — une régression, pas un filet
+                // de sécurité. On ne réécrit donc que si l'origine n'est PAS
+                // NULL ; sinon, on laisse la valeur déjà posée sur
+                // `$nouveauBonLivraison` (celle transmise par le
+                // contrôleur).
+                if (null !== $dateLivraisonOrigine) {
+                    $nouveauBonLivraison->setDateLivraison($dateLivraisonOrigine);
+                }
+
                 $this->entityManager->flush();
             } elseif (null !== $commandeOrigine) {
                 // Fix I-4 (revue finale whole-branch, sous-lot ④) — RG-VTE-27 :
