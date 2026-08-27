@@ -53,4 +53,22 @@ class LigneCdeRepository extends ServiceEntityRepository
 
         return null === $total ? 0 : (int) $total;
     }
+
+    /**
+     * Toutes les lignes d'une commande donnée — nécessaire à la
+     * resynchronisation des `LigneCde` d'un BC auto-généré (Cas 2 non
+     * régularisé/Cas 3, `ModifierAnnulerBonLivraisonUseCase`/
+     * `ModifierAnnulerLignesBonLivraisonCommunesUseCase`), même patron que
+     * `LigneBLRepository::trouverParBonLivraison()`.
+     *
+     * @return list<LigneCde>
+     */
+    public function trouverParCommande(Commande $commande): array
+    {
+        return $this->createQueryBuilder('l')
+            ->andWhere('l.commande = :commande')
+            ->setParameter('commande', $commande)
+            ->getQuery()
+            ->getResult();
+    }
 }
