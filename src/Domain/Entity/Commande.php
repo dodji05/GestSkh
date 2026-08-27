@@ -205,6 +205,29 @@ class Commande
             && 'SBC' === $this->type;
     }
 
+    /**
+     * Vrai quand cette Commande a été auto-générée EN MÊME TEMPS que son
+     * BonLivraison (Cas 2 SBC non régularisé, ou Cas 3 VD) — elle reste
+     * alors liée au cycle de vie du BL : le supprimer/le modifier doit
+     * supprimer/resynchroniser cette Commande en cascade (spec
+     * 2026-08-27-ecran-resume-bl-design.md §3). Méthode CALCULÉE (CLAUDE.md
+     * règle 8), aucune colonne ajoutée.
+     *
+     * Faux pour Cas 1 (`ALC`, Commande indépendante du cycle de vie du BL)
+     * ET pour un SBC déjà régularisé (`EstRegularise=true`) : une fois
+     * régularisée, la Commande porte le vrai numéro de BC du client et n'a
+     * plus de raison d'être liée au BL qui l'a fait naître — traitée comme
+     * le Cas 1 (décision explicite, spec §1).
+     */
+    public function estAutoGenereeModifiable(): bool
+    {
+        if ('VD' === $this->type) {
+            return true;
+        }
+
+        return 'SBC' === $this->type && false === $this->estRegularise;
+    }
+
     public function getRefBonLivraison(): ?string
     {
         return $this->refBonLivraison;
