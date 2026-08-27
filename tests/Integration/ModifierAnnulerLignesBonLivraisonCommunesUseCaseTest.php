@@ -9,12 +9,15 @@ use App\Application\Command\CreerModifierProduitCommande;
 use App\Application\Command\LigneBonLivraisonCommande;
 use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\LigneLivraisonSansBonCommandeCommande;
 use App\Application\Command\SaisirEntreeStockCommande;
+use App\Application\Command\ValiderLivraisonSansBonCommandeCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\ModifierAnnulerLignesBonLivraisonCommunesUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
+use App\Application\UseCase\ValiderLivraisonSansBonCommandeUseCase;
 use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
@@ -63,6 +66,8 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCaseTest extends KernelT
 
     private ValiderBonLivraisonUseCase $validerBonLivraisonUseCase;
 
+    private ValiderLivraisonSansBonCommandeUseCase $validerLivraisonSansBonCommandeUseCase;
+
     private CreerCommandeUseCase $creerCommandeUseCase;
 
     private CreerModifierProduitUseCase $creerProduitUseCase;
@@ -88,6 +93,7 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCaseTest extends KernelT
         $this->connection = $this->entityManager->getConnection();
         $this->useCase = self::getContainer()->get(ModifierAnnulerLignesBonLivraisonCommunesUseCase::class);
         $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
+        $this->validerLivraisonSansBonCommandeUseCase = self::getContainer()->get(ValiderLivraisonSansBonCommandeUseCase::class);
         $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
@@ -521,6 +527,126 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCaseTest extends KernelT
             ['BonLivraison', $idBonLivraison, 'SUPPRESSION'],
         );
         self::assertCount(0, $auditsSuppression, 'Aucun audit ne doit avoir été écrit : la \LogicException est levée AVANT le snapshot.');
+    }
+
+    /**
+     * Cascade Commande, mode ligne-à-ligne (spec
+     * 2026-08-27-ecran-resume-bl-design.md §4b) : un BL `commun` Cas 2 (SBC
+     * non régularisé) modifié par UN SEUL magasinier (ses lignes
+     * uniquement) doit resynchroniser les LigneCde à partir de TOUTES les
+     * LigneBL actuelles (les deux magasins), pas seulement celles du
+     * périmètre de l'acteur.
+     */
+    public function testModifierSesLignesSurUnBlCommunSbcResynchroniseLesLigneCdeAvecTouteLIntegraliteDuBl(): void
+    {
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 20);
+        $this->approvisionnerJetable($produit2, 20);
+
+        $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: true,
+            numBonLivraison: $this->numeroJetable('BLSBC-COMMUN'),
+            lignes: [
+                new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '10'),
+                new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '10'),
+            ],
+        );
+        $bonLivraison = $this->validerLivraisonSansBonCommandeUseCase->execute($donnees, 'testeur.resync-lal')->bonLivraison;
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+        self::assertTrue($bonLivraison->isCommun());
+
+        $perimetreMagasin1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+
+        $this->useCase->execute(
+            $bonLivraison,
+            $perimetreMagasin1,
+            [new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '6')],
+            'testeur.resync-lal',
+        );
+
+        $lignesCdeApres = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ? ORDER BY IDProduit',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(2, $lignesCdeApres, 'Les LigneCde doivent refléter les DEUX magasins, pas seulement celui modifié.');
+
+        $quantitesParProduit = [];
+        foreach ($lignesCdeApres as $ligne) {
+            $quantitesParProduit[(string) $ligne['IDProduit']] = (string) $ligne['Quantité'];
+        }
+        self::assertSame('6', $quantitesParProduit[(string) $produit1->getIdProduit()], 'Ligne du magasin modifié : nouvelle quantité.');
+        self::assertSame('10', $quantitesParProduit[(string) $produit2->getIdProduit()], 'Ligne de l\'AUTRE magasin : inchangée mais toujours présente dans le resync.');
+    }
+
+    /**
+     * Preuve directe du PRÉ-resync (`preResynchroniserLigneCdeDuPerimetre()`,
+     * Tâche 5, anticipation proactive du bug corrigé en Tâche 3 sur
+     * `ModifierAnnulerBonLivraisonUseCase`) : sur un BL `commun` Cas 3 (VD,
+     * auto-régularisé), une AUGMENTATION de la quantité de ses propres
+     * lignes (8 -> 15, strictement supérieure à l'ancienne quantité
+     * commandée/livrée) ne doit PAS lever `QuantiteLivreeExcedentaireException`.
+     * Sans le pré-resync (LigneCde resynchronisées seulement APRÈS
+     * `recreerLignes()`), RG-VTE-20 comparerait la nouvelle quantité à
+     * l'ANCIENNE LigneCde (8) et rejetterait à tort une augmentation
+     * pourtant légitime sur un BC auto-généré/auto-régularisé qui doit
+     * suivre le BL.
+     */
+    public function testAugmenterSesLignesSurUnBlCommunVdNeLevePasQuantiteLivreeExcedentaireGraceAuPreResync(): void
+    {
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 30);
+        $this->approvisionnerJetable($produit2, 30);
+
+        $donnees = new \App\Application\Command\ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: true,
+            numBonLivraison: $this->numeroJetable('BLVD-COMMUN'),
+            lignes: [
+                new \App\Application\Command\LigneVenteDirecteCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '8'),
+                new \App\Application\Command\LigneVenteDirecteCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '8'),
+            ],
+        );
+        $validerVenteDirecteUseCase = self::getContainer()->get(\App\Application\UseCase\ValiderVenteDirecteUseCase::class);
+        $bonLivraison = $validerVenteDirecteUseCase->execute($donnees, 'testeur.preresync-lal')->bonLivraison;
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+        self::assertTrue($bonLivraison->isCommun());
+        self::assertTrue($commande->estAutoGenereeModifiable(), 'Précondition : le Cas 3 (VD) auto-régularisé doit rester modifiable via ce mécanisme.');
+
+        $perimetreMagasin1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+
+        // Augmentation 8 -> 15 sur les SEULES lignes du magasin 1 : sans le
+        // pré-resync, RG-VTE-20 comparerait 15 à l'ancienne LigneCde (8) et
+        // lèverait QuantiteLivreeExcedentaireException à tort.
+        $this->useCase->execute(
+            $bonLivraison,
+            $perimetreMagasin1,
+            [new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '15')],
+            'testeur.preresync-lal',
+        );
+
+        $ligneBLApres = $this->connection->fetchAssociative(
+            'SELECT * FROM LigneBL WHERE IDBonLivraison = ? AND IDProduit = ?',
+            [$bonLivraison->getIdBonLivraison(), $produit1->getIdProduit()],
+        );
+        self::assertNotFalse($ligneBLApres);
+        self::assertSame('15', (string) $ligneBLApres['Quantité'], 'La nouvelle quantité augmentée doit être persistée.');
+
+        $ligneCdeApres = $this->connection->fetchAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ? AND IDProduit = ?',
+            [$commande->getIdCommande(), $produit1->getIdProduit()],
+        );
+        self::assertNotFalse($ligneCdeApres);
+        self::assertSame('15', (string) $ligneCdeApres['Quantité'], 'La LigneCde doit avoir suivi la nouvelle quantité livrée (resync post-recréation).');
     }
 
     private function validerBLJetable(Commande $commande, string $numBonLivraison, array $quantitesParIdProduit): BonLivraison
