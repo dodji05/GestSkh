@@ -7,7 +7,9 @@ namespace App\Application\UseCase;
 use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\Result\ModifierAnnulerBonLivraisonResultat;
 use App\Domain\Entity\BonLivraison;
+use App\Domain\Entity\Commande;
 use App\Domain\Entity\LigneBL;
+use App\Domain\Entity\LigneCde;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonLivraisonExistantException;
@@ -21,6 +23,7 @@ use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\LigneBLRepository;
+use App\Infrastructure\Repository\LigneCdeRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -159,6 +162,7 @@ final class ModifierAnnulerBonLivraisonUseCase
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly LigneBLRepository $ligneBLRepository,
+        private readonly LigneCdeRepository $ligneCdeRepository,
         private readonly BonLivraisonRepository $bonLivraisonRepository,
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly AuditTrail $auditTrail,
@@ -239,6 +243,26 @@ final class ModifierAnnulerBonLivraisonUseCase
             // ANNULATION_LIVRAISON devient la SEULE trace exploitable côté
             // stock pour retrouver le client d'origine.
             $commandeOrigine = $bonLivraison->getCommande();
+
+            // Protection TOCTOU supplémentaire (spec 2026-08-27 §4a) :
+            // relecture sous verrou pessimiste, DANS la transaction, AVANT
+            // de décider si la Commande doit être supprimée/resynchronisée
+            // en cascade — évite de supprimer une Commande qui vient d'être
+            // régularisée en concurrence par un autre utilisateur (même
+            // famille de risque que le fix I-2 sur le verrou de
+            // BonLivraison ci-dessus).
+            if (null !== $commandeOrigine) {
+                $commandeVerrouillee = $this->entityManager->find(
+                    Commande::class,
+                    $commandeOrigine->getIdCommande(),
+                    LockMode::PESSIMISTIC_WRITE,
+                );
+
+                if ($commandeVerrouillee instanceof Commande) {
+                    $commandeOrigine = $commandeVerrouillee;
+                }
+            }
+
             $clientOrigine = $commandeOrigine?->getClient();
             $idClientOrigine = $clientOrigine?->getIdClient();
             $nomClientOrigine = $clientOrigine?->getNom();
@@ -335,18 +359,36 @@ final class ModifierAnnulerBonLivraisonUseCase
                 }
 
                 $this->entityManager->flush();
+
+                // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md
+                // §4a) : Cas 2 SBC non régularisé/Cas 3 VD uniquement — les
+                // LigneCde du BC auto-généré doivent toujours refléter les
+                // LigneBL actuelles (RG-VTE-05), y compris après une
+                // modification du BL.
+                if ($commandeOrigine->estAutoGenereeModifiable()) {
+                    $this->resynchroniserLigneCde($commandeOrigine, $nouveauBonLivraison, $utilisateur);
+                }
             } elseif (null !== $commandeOrigine) {
-                // Fix I-4 (revue finale whole-branch, sous-lot ④) — RG-VTE-27 :
-                // `RefBonLivraison` porte le numéro du DERNIER BL ÉMIS.
-                // Après une annulation PURE (T14), le BL qui vient d'être
-                // supprimé physiquement (étape ③ ci-dessus) n'est plus ce
-                // dernier BL. Option (a) retenue (voir docblock de la
-                // classe pour la décision (a)/(b)/(c) et sa justification) :
-                // reporter le numéro du BL restant le plus RÉCEMMENT créé
-                // pour cette commande s'il en reste un, sinon `null`.
-                $bonLivraisonRestant = $this->bonLivraisonRepository->trouverLePlusRecentPourCommande($commandeOrigine);
-                $commandeOrigine->setRefBonLivraison($bonLivraisonRestant?->getNumBonLivraison());
-                $this->entityManager->flush();
+                if ($commandeOrigine->estAutoGenereeModifiable()) {
+                    // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md
+                    // §4a) : annulation Cas 2 SBC non régularisé/Cas 3 VD —
+                    // le BC auto-généré n'a plus de raison d'être sans le BL
+                    // qui l'a fait naître (risque de « commande fantôme »,
+                    // handoff 2026-08-24 §6.1) : suppression en cascade,
+                    // même transaction.
+                    $this->supprimerCommandeAutoGenereeEnCascade($commandeOrigine, $utilisateur);
+                } else {
+                    // Fix I-4 (revue finale whole-branch, sous-lot ④) —
+                    // RG-VTE-27 : `RefBonLivraison` porte le numéro du
+                    // DERNIER BL ÉMIS. S'applique au Cas 1 (ALC) ET au SBC
+                    // déjà régularisé (identité métier propre, traité comme
+                    // le Cas 1 — décision spec §1) : reporter le numéro du
+                    // BL restant le plus RÉCEMMENT créé pour cette commande
+                    // s'il en reste un, sinon `null`.
+                    $bonLivraisonRestant = $this->bonLivraisonRepository->trouverLePlusRecentPourCommande($commandeOrigine);
+                    $commandeOrigine->setRefBonLivraison($bonLivraisonRestant?->getNumBonLivraison());
+                    $this->entityManager->flush();
+                }
             }
 
             $connexion->commit();
@@ -438,6 +480,126 @@ final class ModifierAnnulerBonLivraisonUseCase
             idMagasin: $bonLivraison->getIdMagasin(),
             motif: $motif,
             anciennesValeurs: $anciennesValeurs,
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+
+    /**
+     * Cascade Commande — modification (T13, spec
+     * 2026-08-27-ecran-resume-bl-design.md §4a). Resync complet : les
+     * anciennes `LigneCde` sont supprimées et recréées à l'identique des
+     * `LigneBL` du `BonLivraison` recréé — même transformation qu'à la
+     * création initiale par `ValiderLivraisonSansBonCommandeUseCase`/
+     * `ValiderVenteDirecteUseCase` (produit/quantité recopiés, aucun
+     * contrôle de dépassement : le BC suit désormais le BL).
+     */
+    private function resynchroniserLigneCde(Commande $commande, BonLivraison $nouveauBonLivraison, string $utilisateur): void
+    {
+        $anciennesLignes = $this->ligneCdeRepository->trouverParCommande($commande);
+        foreach ($anciennesLignes as $ancienneLigne) {
+            $this->entityManager->remove($ancienneLigne);
+        }
+        $this->entityManager->flush();
+
+        $nouvellesLignesBL = $this->ligneBLRepository->trouverParBonLivraison($nouveauBonLivraison);
+        foreach ($nouvellesLignesBL as $ligneBL) {
+            $ligneCde = new LigneCde();
+            $ligneCde->setCommande($commande);
+            $ligneCde->setProduit($this->produitDeLaLigne($ligneBL));
+            $ligneCde->setReference($ligneBL->getReference());
+            $ligneCde->setLibProd($ligneBL->getLibProd());
+            $ligneCde->setQuantite((int) $ligneBL->getQuantite());
+
+            $this->entityManager->persist($ligneCde);
+        }
+        $this->entityManager->flush();
+
+        $this->journaliserResyncLigneCde($commande, $nouvellesLignesBL, $utilisateur);
+    }
+
+    /**
+     * Cascade Commande — annulation (T14, spec
+     * 2026-08-27-ecran-resume-bl-design.md §4a). Supprime la Commande
+     * auto-générée et ses `LigneCde` dans la MÊME transaction que la
+     * suppression du BL — snapshot `AuditLog` AVANT suppression (même
+     * patron que `journaliserSuppression()` pour le BL).
+     */
+    private function supprimerCommandeAutoGenereeEnCascade(Commande $commande, string $utilisateur): void
+    {
+        $lignesCde = $this->ligneCdeRepository->trouverParCommande($commande);
+
+        $this->journaliserSuppressionCommande($commande, $lignesCde, $utilisateur);
+
+        foreach ($lignesCde as $ligneCde) {
+            $this->entityManager->remove($ligneCde);
+        }
+        $this->entityManager->flush();
+
+        $this->entityManager->remove($commande);
+        $this->entityManager->flush();
+    }
+
+    /**
+     * @param list<LigneCde> $lignes
+     */
+    private function journaliserSuppressionCommande(Commande $commande, array $lignes, string $utilisateur): void
+    {
+        $entree = $this->auditTrail->construire(
+            action: Action::SUPPRESSION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'Commande',
+            idEntite: $commande->getIdCommande(),
+            numDocument: $commande->getNumeroBonCommande(),
+            idMagasin: $commande->getIdMagasin(),
+            motif: 'Annulation BC auto-généré (Cas 2/3 non régularisé)',
+            anciennesValeurs: [
+                'idClient' => $commande->getClient()?->getIdClient(),
+                'type' => $commande->getType(),
+                'numeroBonCommande' => $commande->getNumeroBonCommande(),
+                'lignes' => array_map(
+                    static fn (LigneCde $ligne): array => [
+                        'idProduit' => $ligne->getProduit()?->getIdProduit(),
+                        'reference' => $ligne->getReference(),
+                        'libProd' => $ligne->getLibProd(),
+                        'quantite' => $ligne->getQuantite(),
+                    ],
+                    $lignes,
+                ),
+            ],
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+
+    /**
+     * @param list<LigneBL> $lignesBL
+     */
+    private function journaliserResyncLigneCde(Commande $commande, array $lignesBL, string $utilisateur): void
+    {
+        $entree = $this->auditTrail->construire(
+            action: Action::MODIFICATION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'Commande',
+            idEntite: $commande->getIdCommande(),
+            numDocument: $commande->getNumeroBonCommande(),
+            idMagasin: $commande->getIdMagasin(),
+            motif: 'Resynchronisation LigneCde après modification du BL (Cas 2/3 non régularisé)',
+            nouvellesValeurs: [
+                'lignes' => array_map(
+                    static fn (LigneBL $ligne): array => [
+                        'idProduit' => $ligne->getProduit()?->getIdProduit(),
+                        'reference' => $ligne->getReference(),
+                        'libProd' => $ligne->getLibProd(),
+                        'quantite' => $ligne->getQuantite(),
+                    ],
+                    $lignesBL,
+                ),
+            ],
         );
 
         $this->entityManager->persist($entree);
