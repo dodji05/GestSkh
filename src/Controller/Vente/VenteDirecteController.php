@@ -184,11 +184,11 @@ final class VenteDirecteController extends AbstractController
 
             if ([] === $erreurs) {
                 try {
-                    $useCase->execute($donnees, $utilisateur->getUserIdentifier());
+                    $resultat = $useCase->execute($donnees, $utilisateur->getUserIdentifier());
 
                     $this->addFlash('success', 'Vente directe enregistrée.');
 
-                    return $this->redirectToRoute('vente_directe_nouveau');
+                    return $this->redirectToRoute('bon_livraison_resume', ['id' => $resultat->bonLivraison->getIdBonLivraison()]);
                 } catch (
                     ClientObligatoireException|
                     LigneRequiseException|

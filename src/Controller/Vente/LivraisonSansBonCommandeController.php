@@ -190,11 +190,11 @@ final class LivraisonSansBonCommandeController extends AbstractController
 
             if ([] === $erreurs) {
                 try {
-                    $useCase->execute($donnees, $utilisateur->getUserIdentifier());
+                    $resultat = $useCase->execute($donnees, $utilisateur->getUserIdentifier());
 
                     $this->addFlash('success', 'Livraison sans bon de commande enregistrée.');
 
-                    return $this->redirectToRoute('livraison_sans_bc_nouveau');
+                    return $this->redirectToRoute('bon_livraison_resume', ['id' => $resultat->bonLivraison->getIdBonLivraison()]);
                 } catch (
                     ClientObligatoireException|
                     LigneRequiseException|

@@ -165,11 +165,11 @@ final class BonLivraisonController extends AbstractController
 
             if ([] === $erreurs) {
                 try {
-                    $validerUseCase->execute($commande, $donnees, $utilisateur->getUserIdentifier());
+                    $resultatValidation = $validerUseCase->execute($commande, $donnees, $utilisateur->getUserIdentifier());
 
                     $this->addFlash('success', 'Bon de livraison validé.');
 
-                    return $this->redirectToRoute('commande_livrables');
+                    return $this->redirectToRoute('bon_livraison_resume', ['id' => $resultatValidation->bonLivraison->getIdBonLivraison()]);
                 } catch (
                     LigneRequiseException|
                     QuantiteLivreeExcedentaireException|
@@ -214,6 +214,51 @@ final class BonLivraisonController extends AbstractController
             'erreurs' => $erreurs,
             'stocksInitiaux' => $stocksInitiaux,
             'donnees' => $donnees,
+        ]);
+    }
+
+    /**
+     * Écran de résumé après soumission d'un BL (Cas 1/2/3, spec
+     * 2026-08-27-ecran-resume-bl-design.md §2) — remplace les redirections
+     * directes vers `commande_livrables`/le formulaire vidé. Même
+     * résolution/cloisonnement que `modifier()`/`annuler()` (404 générique
+     * hors périmètre), permission `Permission::VALIDER_BL` — suite
+     * immédiate d'une validation, les boutons Modifier/Supprimer
+     * re-vérifient `MODIFIER_BL`/`ANNULER_BL` séparément au clic.
+     */
+    #[Route('/bons-livraison/{id}/resume', name: 'bon_livraison_resume', methods: ['GET'], requirements: ['id' => '\d+'])]
+    public function resume(
+        string $id,
+        BonLivraisonRepository $bonLivraisonRepository,
+        CommandeRepository $commandeRepository,
+        LigneBLRepository $ligneBLRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::VALIDER_BL);
+
+        $bonLivraison = $bonLivraisonRepository->find($id);
+
+        if (!$bonLivraison instanceof BonLivraison) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $commande = $bonLivraison->getCommande();
+
+        if (!$commande instanceof Commande) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        return $this->render('vente/bons-livraison/resume.html.twig', [
+            'bonLivraison' => $bonLivraison,
+            'lignes' => $ligneBLRepository->trouverParBonLivraison($bonLivraison),
         ]);
     }
 
