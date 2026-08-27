@@ -302,12 +302,16 @@ final class BonLivraisonController extends AbstractController
      * / `ModifierAnnulerLignesBonLivraisonCommunesUseCase::resoudreProduitDuPerimetre()`
      * côté use case.
      *
-     * Pas de route « afficher » dédiée à un `BonLivraison` dans ce module à
-     * ce stade (seul `preparer()` existe, sur la `Commande`) : succès (des
-     * deux branches) redirige vers `commande_livrables`, même redirection
-     * que `preparer()` après validation — décision documentée dans le
-     * rapport de tâche plutôt que d'inventer une route « afficher » hors
-     * périmètre de ce brief.
+     * **Docblock corrigé (fix Important #3, revue finale whole-branch)** —
+     * une version antérieure de ce paragraphe affirmait qu'aucune route
+     * « afficher » dédiée à un `BonLivraison` n'existait dans ce module :
+     * faux depuis la Tâche 9 (`resume()`, route `bon_livraison_resume`,
+     * ci-dessus). Succès de la branche ligne à ligne : redirige vers
+     * `bon_livraison_resume` avec l'id du BL modifié (en-tête jamais
+     * recréé par ce mécanisme). Succès de la branche document entier :
+     * redirige vers `bon_livraison_resume` avec l'id du NOUVEAU BL recréé
+     * (`$resultat->nouveauBonLivraison`, jamais `null` sur ce chemin — voir
+     * fix Important #2).
      *
      * **Restriction ALC-only LEVÉE** (spec 2026-08-27-ecran-resume-bl-design.md
      * §3) : la cascade Commande (suppression/resync du BC auto-généré, Cas
@@ -404,11 +408,18 @@ final class BonLivraisonController extends AbstractController
                     }
 
                     try {
-                        $useCaseLignes->execute($bonLivraison, $perimetre, $lignes, $utilisateur->getUserIdentifier());
+                        $resultatLignes = $useCaseLignes->execute($bonLivraison, $perimetre, $lignes, $utilisateur->getUserIdentifier());
 
                         $this->addFlash('success', 'Bon de livraison modifié.');
 
-                        return $this->redirectToRoute('commande_livrables');
+                        // Fix Important #2 (revue finale whole-branch) :
+                        // `commande_livrables` ne liste QUE les commandes
+                        // Cas 1 (ALC) — cul-de-sac pour un BL Cas 2/3.
+                        // `$resultatLignes->bonLivraison` porte TOUJOURS
+                        // l'en-tête (jamais recréé/supprimé par ce use case,
+                        // voir son docblock), redirige donc systématiquement
+                        // vers l'écran de résumé (Tâche 9).
+                        return $this->redirectToRoute('bon_livraison_resume', ['id' => $resultatLignes->bonLivraison->getIdBonLivraison()]);
                     } catch (
                         LigneRequiseException|
                         QuantiteLivreeExcedentaireException|
@@ -464,11 +475,26 @@ final class BonLivraisonController extends AbstractController
 
                 if ([] === $erreurs) {
                     try {
-                        $useCase->execute($bonLivraison, $donnees, $utilisateur->getUserIdentifier());
+                        $resultat = $useCase->execute($bonLivraison, $donnees, $utilisateur->getUserIdentifier());
 
                         $this->addFlash('success', 'Bon de livraison modifié.');
 
-                        return $this->redirectToRoute('commande_livrables');
+                        // Fix Important #2 (revue finale whole-branch) :
+                        // `commande_livrables` ne liste QUE les commandes
+                        // Cas 1 (ALC) — cul-de-sac pour un BL Cas 2/3.
+                        // `$resultat->nouveauBonLivraison` n'est jamais
+                        // `null` sur ce chemin de succès (T13, `$donnees`
+                        // n'est pas `null` ici) — la garde ci-dessous ne fait
+                        // que satisfaire le typage nullable de
+                        // `ModifierAnnulerBonLivraisonResultat` (partagé avec
+                        // T14, où il l'est réellement). Redirige vers
+                        // l'écran de résumé (Tâche 9) avec le NOUVEAU BL
+                        // recréé.
+                        if (!$resultat->nouveauBonLivraison instanceof BonLivraison) {
+                            throw new \LogicException('Bon de livraison recréé introuvable après modification : anomalie.');
+                        }
+
+                        return $this->redirectToRoute('bon_livraison_resume', ['id' => $resultat->nouveauBonLivraison->getIdBonLivraison()]);
                     } catch (
                         LigneRequiseException|
                         QuantiteLivreeExcedentaireException|
@@ -525,6 +551,17 @@ final class BonLivraisonController extends AbstractController
      * que `modifier()`, même routage document-entier/ligne-à-ligne — mais
      * `$nouvellesValeurs = null` / `$nouvellesLignesDuPerimetre = []` :
      * annulation PURE, jamais de recréation.
+     *
+     * **Redirection post-succès (fix Important #2, revue finale
+     * whole-branch)** : contrairement à `modifier()`, le BL n'existe PLUS
+     * après une annulation document entier — `bon_livraison_resume` n'est
+     * donc pas utilisable dans cette branche. Redirige vers la route
+     * d'entrée adaptée au `type` de la commande (même patron que le bouton
+     * « Nouveau » de `resume.html.twig`) : `livraison_sans_bc_nouveau`
+     * (SBC), `vente_directe_nouveau` (VD), `commande_livrables` sinon
+     * (ALC). La branche ligne à ligne (annulation PARTIELLE), elle, laisse
+     * le BL survivre : redirige vers `bon_livraison_resume` comme
+     * `modifier()`.
      *
      * **Restriction ALC-only LEVÉE** (spec 2026-08-27-ecran-resume-bl-design.md
      * §3) : la cascade Commande (suppression/resync du BC auto-généré, Cas
@@ -587,15 +624,37 @@ final class BonLivraisonController extends AbstractController
                 throw $this->createAccessDeniedException('Jeton CSRF invalide.');
             }
 
+            // Fix Important #2 (revue finale whole-branch) :
+            // `commande_livrables` ne liste QUE les commandes Cas 1 (ALC) —
+            // cul-de-sac pour un BL Cas 2/3.
             if ($ligneALigne) {
-                $useCaseLignes->execute($bonLivraison, $perimetre, [], $utilisateur->getUserIdentifier());
-            } else {
-                $useCase->execute($bonLivraison, null, $utilisateur->getUserIdentifier());
+                // Annulation PARTIELLE (ligne à ligne) : le BL survit
+                // toujours (en-tête jamais supprimé par ce use case) —
+                // redirige vers l'écran de résumé (Tâche 9) avec son id.
+                $resultatLignes = $useCaseLignes->execute($bonLivraison, $perimetre, [], $utilisateur->getUserIdentifier());
+
+                $this->addFlash('success', 'Bon de livraison annulé.');
+
+                return $this->redirectToRoute('bon_livraison_resume', ['id' => $resultatLignes->bonLivraison->getIdBonLivraison()]);
             }
+
+            // Annulation document entier (T14) : le BL vient d'être
+            // supprimé physiquement — `bon_livraison_resume` n'est donc pas
+            // utilisable ici. Même patron que le bouton « Nouveau » de
+            // `resume.html.twig` : redirige vers la route d'entrée adaptée
+            // au TYPE de la commande, lue AVANT l'appel au use case (`$commande`
+            // résolue en tout début de méthode — l'annulation document
+            // entier ne supprime la Commande en cascade que pour un BC
+            // auto-généré non régularisé, ce qui ne change pas son `type`).
+            $useCase->execute($bonLivraison, null, $utilisateur->getUserIdentifier());
 
             $this->addFlash('success', 'Bon de livraison annulé.');
 
-            return $this->redirectToRoute('commande_livrables');
+            return match ($commande->getType()) {
+                'SBC' => $this->redirectToRoute('livraison_sans_bc_nouveau'),
+                'VD' => $this->redirectToRoute('vente_directe_nouveau'),
+                default => $this->redirectToRoute('commande_livrables'),
+            };
         }
 
         return $this->render('vente/bons-livraison/annuler.html.twig', [

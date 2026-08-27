@@ -409,7 +409,11 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
             'lignes' => [0 => ['id_produit' => (string) $produit1->getIdProduit(), 'quantite' => '6']],
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        // Fix Important #2 (revue finale whole-branch) : mécanisme ligne à
+        // ligne, l'en-tête n'est jamais recréé — redirige vers l'écran de
+        // résumé avec le MÊME id, plus vers `commande_livrables` (cul-de-sac
+        // pour un BL commun/Cas 2-3).
+        self::assertResponseRedirects(sprintf('/bons-livraison/%s/resume', $idBonLivraison));
 
         // Lignes du magasin 2 : identiques (même identifiant), pas touchées.
         $ligneMagasin2Apres = $this->connection->fetchAssociative(
@@ -468,7 +472,6 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '15']],
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
 
         $ancienBl = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE IDBonLivraison = ?', [$ancienId]);
         self::assertFalse($ancienBl, 'L\'ancien enregistrement (même IDBonLivraison) doit avoir été supprimé (suppression physique + recréation).');
@@ -476,6 +479,11 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         $nouveauBl = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraison]);
         self::assertNotFalse($nouveauBl, 'Un nouveau BonLivraison avec le MÊME NumBonLivraison doit exister.');
         self::assertNotSame($ancienId, $nouveauBl['IDBonLivraison'], 'Nouvel enregistrement (nouvel identifiant technique), numéro fonctionnel réutilisé.');
+
+        // Fix Important #2 (revue finale whole-branch) : document entier,
+        // redirige vers l'écran de résumé du NOUVEAU BL recréé, plus vers
+        // `commande_livrables`.
+        self::assertResponseRedirects(sprintf('/bons-livraison/%s/resume', $nouveauBl['IDBonLivraison']));
 
         $lignesNouvelles = $this->connection->fetchAllAssociative('SELECT * FROM LigneBL WHERE IDBonLivraison = ?', [$nouveauBl['IDBonLivraison']]);
         self::assertCount(1, $lignesNouvelles);
@@ -522,7 +530,10 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
             'lignes' => [0 => ['id_produit' => (string) $produit1->getIdProduit(), 'quantite' => '4']],
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        // Fix Important #2 (revue finale whole-branch) : mécanisme ligne à
+        // ligne, l'en-tête n'est jamais recréé — redirige vers l'écran de
+        // résumé avec le MÊME id.
+        self::assertResponseRedirects(sprintf('/bons-livraison/%s/resume', $idBonLivraison));
 
         $stockMagasin1 = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit1->getIdProduit()]);
         self::assertSame('16', (string) $stockMagasin1, '20 - 4 = 16 (restockage des 10 initiaux puis nouvelle livraison de 4).');
@@ -642,7 +653,10 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         $this->client->request('POST', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()), [
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        // Fix Important #2 (revue finale whole-branch) : annulation document
+        // entier d'un BL VD — le BL n'existe plus, `bon_livraison_resume` est
+        // inutilisable ; redirige vers la route d'entrée du type (VD).
+        self::assertResponseRedirects('/vente-directe/nouveau');
 
         $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
         self::assertFalse($commandeApres, 'La Commande VD auto-générée doit avoir été supprimée en cascade via la requête HTTP.');
@@ -668,7 +682,11 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         $this->client->request('POST', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()), [
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        // Fix Important #2 (revue finale whole-branch) : annulation document
+        // entier d'un BL SBC non régularisé — le BL n'existe plus,
+        // `bon_livraison_resume` est inutilisable ; redirige vers la route
+        // d'entrée du type (SBC).
+        self::assertResponseRedirects('/livraison-sans-bc/nouveau');
 
         $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
         self::assertFalse($commandeApres, 'La Commande SBC non régularisée doit avoir été supprimée en cascade via la requête HTTP.');
@@ -697,7 +715,14 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '9']],
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+
+        $nouveauBl = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraison]);
+        self::assertNotFalse($nouveauBl, 'Un nouveau BonLivraison avec le MÊME NumBonLivraison doit exister.');
+
+        // Fix Important #2 (revue finale whole-branch) : modification
+        // document entier — redirige vers l'écran de résumé du NOUVEAU BL
+        // recréé.
+        self::assertResponseRedirects(sprintf('/bons-livraison/%s/resume', $nouveauBl['IDBonLivraison']));
 
         $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$idCommande]);
         self::assertCount(1, $ligneCdeApres);
@@ -728,12 +753,21 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         self::assertResponseIsSuccessful('Un BL SBC régularisé doit accéder au formulaire de modification, traité comme le Cas 1.');
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
 
+        $numBonLivraisonOrigine = $bonLivraison->getNumBonLivraison();
+
         $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()), [
-            'num_bon_livraison' => $bonLivraison->getNumBonLivraison(),
+            'num_bon_livraison' => $numBonLivraisonOrigine,
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '2']],
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+
+        $nouveauBl = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraisonOrigine]);
+        self::assertNotFalse($nouveauBl, 'Un nouveau BonLivraison avec le MÊME NumBonLivraison doit exister.');
+
+        // Fix Important #2 (revue finale whole-branch) : modification
+        // document entier (SBC régularisé traité comme le Cas 1) — redirige
+        // vers l'écran de résumé du NOUVEAU BL recréé.
+        self::assertResponseRedirects(sprintf('/bons-livraison/%s/resume', $nouveauBl['IDBonLivraison']));
 
         $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$commande->getIdCommande()]);
         self::assertCount(1, $ligneCdeApres);
@@ -839,7 +873,6 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '15']],
             '_csrf_token' => $csrfToken,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
 
         $blAvecNumeroForge = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numeroForge]);
         self::assertFalse($blAvecNumeroForge, 'Aucun BonLivraison ne doit porter le numéro forgé.');
@@ -847,6 +880,11 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         $blAvecNumeroOrigine = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraisonOrigine]);
         self::assertNotFalse($blAvecNumeroOrigine, 'Le nouveau BonLivraison doit avoir gardé le numéro D\'ORIGINE (RG-VTE-30), pas le numéro forgé posté.');
         self::assertNotSame($ancienId, $blAvecNumeroOrigine['IDBonLivraison'], 'Nouvel enregistrement technique, même numéro fonctionnel.');
+
+        // Fix Important #2 (revue finale whole-branch) : modification
+        // document entier — redirige vers l'écran de résumé du NOUVEAU BL
+        // recréé (numéro d'origine réutilisé, pas le numéro forgé).
+        self::assertResponseRedirects(sprintf('/bons-livraison/%s/resume', $blAvecNumeroOrigine['IDBonLivraison']));
     }
 
     // -----------------------------------------------------------------
