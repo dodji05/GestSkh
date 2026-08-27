@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCase;
 
+use App\Application\Command\LigneBonLivraisonCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\Result\ModifierAnnulerBonLivraisonResultat;
 use App\Domain\Entity\BonLivraison;
@@ -24,6 +25,7 @@ use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\LigneBLRepository;
 use App\Infrastructure\Repository\LigneCdeRepository;
+use App\Infrastructure\Repository\ProduitRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -164,6 +166,7 @@ final class ModifierAnnulerBonLivraisonUseCase
         private readonly LigneBLRepository $ligneBLRepository,
         private readonly LigneCdeRepository $ligneCdeRepository,
         private readonly BonLivraisonRepository $bonLivraisonRepository,
+        private readonly ProduitRepository $produitRepository,
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly AuditTrail $auditTrail,
         private readonly ValiderBonLivraisonUseCase $validerBonLivraisonUseCase,
@@ -326,6 +329,23 @@ final class ModifierAnnulerBonLivraisonUseCase
             // supplémentaire sur Commande, son état est calculé (RG-VTE-32).
             $nouveauBonLivraison = null;
             if (null !== $nouvellesValeurs && null !== $commandeOrigine) {
+                // Fix Critical (round de correction 1, revue Task 3) : la
+                // resynchronisation des LigneCde du BC auto-généré DOIT
+                // précéder l'appel à `executeCoeur()`, pas le suivre — voir
+                // le docblock de `resynchroniserLigneCdeDepuisNouvellesLignes()`
+                // pour l'explication complète du bug (RG-VTE-20 comparait la
+                // nouvelle quantité totale à d'ANCIENNES LigneCde pas encore
+                // resynchronisées, rejetant à tort toute augmentation de
+                // quantité).
+                if ($commandeOrigine->estAutoGenereeModifiable()) {
+                    $lignesUtiles = array_values(array_filter(
+                        $nouvellesValeurs->lignes,
+                        static fn (LigneBonLivraisonCommande $ligne): bool => (int) $ligne->quantite > 0,
+                    ));
+
+                    $this->resynchroniserLigneCdeDepuisNouvellesLignes($commandeOrigine, $lignesUtiles, $utilisateur);
+                }
+
                 $resultat = $this->validerBonLivraisonUseCase->executeCoeur($commandeOrigine, $nouvellesValeurs, $utilisateur);
                 $nouveauBonLivraison = $resultat->bonLivraison;
 
@@ -359,15 +379,6 @@ final class ModifierAnnulerBonLivraisonUseCase
                 }
 
                 $this->entityManager->flush();
-
-                // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md
-                // §4a) : Cas 2 SBC non régularisé/Cas 3 VD uniquement — les
-                // LigneCde du BC auto-généré doivent toujours refléter les
-                // LigneBL actuelles (RG-VTE-05), y compris après une
-                // modification du BL.
-                if ($commandeOrigine->estAutoGenereeModifiable()) {
-                    $this->resynchroniserLigneCde($commandeOrigine, $nouveauBonLivraison, $utilisateur);
-                }
             } elseif (null !== $commandeOrigine) {
                 if ($commandeOrigine->estAutoGenereeModifiable()) {
                     // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md
@@ -490,12 +501,39 @@ final class ModifierAnnulerBonLivraisonUseCase
      * Cascade Commande — modification (T13, spec
      * 2026-08-27-ecran-resume-bl-design.md §4a). Resync complet : les
      * anciennes `LigneCde` sont supprimées et recréées à l'identique des
-     * `LigneBL` du `BonLivraison` recréé — même transformation qu'à la
-     * création initiale par `ValiderLivraisonSansBonCommandeUseCase`/
+     * NOUVELLES valeurs saisies — même transformation qu'à la création
+     * initiale par `ValiderLivraisonSansBonCommandeUseCase`/
      * `ValiderVenteDirecteUseCase` (produit/quantité recopiés, aucun
      * contrôle de dépassement : le BC suit désormais le BL).
+     *
+     * **Fix Critical (round de correction 1, revue Task 3)** : cette méthode
+     * est appelée AVANT `ValiderBonLivraisonUseCase::executeCoeur()`, pas
+     * après — et reconstruit les nouvelles `LigneCde` directement depuis
+     * `$nouvellesValeurs->lignes` (le DTO de saisie), PAS depuis les
+     * `LigneBL` du nouveau `BonLivraison` (qui n'existe pas encore à ce
+     * stade). La version initiale de ce fichier appelait `executeCoeur()`
+     * D'ABORD, puis resynchronisait ensuite à partir du `BonLivraison`
+     * fraîchement créé : mais `executeCoeur()` lève RG-VTE-20
+     * (`QuantiteLivreeExcedentaireException`) en comparant la quantité
+     * demandée à `LigneCdeRepository::quantiteCommandeeParProduit()`, qui
+     * lisait alors encore les ANCIENNES `LigneCde` (pas encore
+     * resynchronisées, la resync arrivant après). Résultat : toute
+     * AUGMENTATION de quantité sur un BL Cas 2/3 (ex. livrer 8 au lieu de 5
+     * déjà commandés) était refusée à tort, alors que le docblock de cette
+     * méthode annonçait explicitement « aucun contrôle de dépassement : le
+     * BC suit désormais le BL ». En resynchronisant AVANT `executeCoeur()`,
+     * `quantiteCommandeeParProduit()` lit déjà les nouvelles `LigneCde` au
+     * moment du contrôle RG-VTE-20, qui devient donc un no-op pour ce cas
+     * (nouvelle quantité commandée == nouvelle quantité livrée par
+     * construction) — conforme à l'intention documentée.
+     *
+     * @param list<LigneBonLivraisonCommande> $lignesUtiles Déjà filtrées
+     *                                                       (RG-VTE-25,
+     *                                                       quantité > 0),
+     *                                                       même filtre que
+     *                                                       `executeCoeur()`
      */
-    private function resynchroniserLigneCde(Commande $commande, BonLivraison $nouveauBonLivraison, string $utilisateur): void
+    private function resynchroniserLigneCdeDepuisNouvellesLignes(Commande $commande, array $lignesUtiles, string $utilisateur): void
     {
         $anciennesLignes = $this->ligneCdeRepository->trouverParCommande($commande);
         foreach ($anciennesLignes as $ancienneLigne) {
@@ -503,20 +541,49 @@ final class ModifierAnnulerBonLivraisonUseCase
         }
         $this->entityManager->flush();
 
-        $nouvellesLignesBL = $this->ligneBLRepository->trouverParBonLivraison($nouveauBonLivraison);
-        foreach ($nouvellesLignesBL as $ligneBL) {
+        $nouvellesLignesCde = [];
+        foreach ($lignesUtiles as $ligne) {
+            $produit = $this->resoudreProduitPourResync($ligne->idProduit);
+
             $ligneCde = new LigneCde();
             $ligneCde->setCommande($commande);
-            $ligneCde->setProduit($this->produitDeLaLigne($ligneBL));
-            $ligneCde->setReference($ligneBL->getReference());
-            $ligneCde->setLibProd($ligneBL->getLibProd());
-            $ligneCde->setQuantite((int) $ligneBL->getQuantite());
+            $ligneCde->setProduit($produit);
+            // Champs figés au moment de la saisie, même patron que
+            // `ValiderBonLivraisonUseCase::executeCoeur()` pour `LigneBL` :
+            // PAS une FK vivante, une copie de l'état du produit à cet
+            // instant.
+            $ligneCde->setReference($produit->getReference());
+            $ligneCde->setLibProd($produit->getLibelle());
+            $ligneCde->setQuantite((int) $ligne->quantite);
 
             $this->entityManager->persist($ligneCde);
+            $nouvellesLignesCde[] = $ligneCde;
         }
         $this->entityManager->flush();
 
-        $this->journaliserResyncLigneCde($commande, $nouvellesLignesBL, $utilisateur);
+        // Audit posé APRÈS le flush ci-dessus : reflète les valeurs
+        // RÉELLEMENT persistées (produit résolu, référence/libellé figés),
+        // pas les valeurs brutes du DTO — même exigence que pour tout autre
+        // audit `CREATION`/`MODIFICATION` de cette classe.
+        $this->journaliserResyncLigneCde($commande, $nouvellesLignesCde, $utilisateur);
+    }
+
+    /**
+     * Même patron que `ValiderBonLivraisonUseCase::resoudreProduit()`
+     * (défense en profondeur : identifiant de produit inconnu refusé plutôt
+     * que de traverser silencieusement). Dupliqué ici plutôt que réutilisé
+     * car `resoudreProduit()` y est `private` — pas de factorisation
+     * possible sans élargir sa visibilité, hors périmètre de ce fix.
+     */
+    private function resoudreProduitPourResync(string $idProduit): Produit
+    {
+        $produit = $this->produitRepository->find($idProduit);
+
+        if (!$produit instanceof Produit) {
+            throw ProduitMagasinIncompatibleException::produitIntrouvable();
+        }
+
+        return $produit;
     }
 
     /**
@@ -576,9 +643,9 @@ final class ModifierAnnulerBonLivraisonUseCase
     }
 
     /**
-     * @param list<LigneBL> $lignesBL
+     * @param list<LigneCde> $lignesCde
      */
-    private function journaliserResyncLigneCde(Commande $commande, array $lignesBL, string $utilisateur): void
+    private function journaliserResyncLigneCde(Commande $commande, array $lignesCde, string $utilisateur): void
     {
         $entree = $this->auditTrail->construire(
             action: Action::MODIFICATION,
@@ -591,13 +658,13 @@ final class ModifierAnnulerBonLivraisonUseCase
             motif: 'Resynchronisation LigneCde après modification du BL (Cas 2/3 non régularisé)',
             nouvellesValeurs: [
                 'lignes' => array_map(
-                    static fn (LigneBL $ligne): array => [
+                    static fn (LigneCde $ligne): array => [
                         'idProduit' => $ligne->getProduit()?->getIdProduit(),
                         'reference' => $ligne->getReference(),
                         'libProd' => $ligne->getLibProd(),
                         'quantite' => $ligne->getQuantite(),
                     ],
-                    $lignesBL,
+                    $lignesCde,
                 ),
             ],
         );
