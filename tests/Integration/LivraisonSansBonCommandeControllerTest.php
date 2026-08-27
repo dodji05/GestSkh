@@ -147,7 +147,10 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
                 '_csrf_token' => $csrfToken,
             ]);
 
-            self::assertResponseRedirects('/livraison-sans-bc/nouveau', 302, sprintf('LIVRAISON_SANS_BC doit permettre à %s de soumettre par POST (pas de 403).', $label));
+            self::assertTrue($this->client->getResponse()->isRedirect(), sprintf('LIVRAISON_SANS_BC doit permettre à %s de soumettre par POST (pas de 403).', $label));
+            $location = $this->client->getResponse()->headers->get('Location');
+            self::assertNotNull($location);
+            self::assertStringContainsString('/resume', $location, sprintf('La soumission par %s doit rediriger vers l\'écran de résumé.', $label));
 
             $bonLivraison = $this->connection->fetchAssociative(
                 'SELECT * FROM BonLivraison WHERE NumBonLivraison = ?',
@@ -237,7 +240,10 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/livraison-sans-bc/nouveau', 302, 'Un document commun avec au moins une ligne dans le périmètre doit réussir (pas de 403).');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'Un document commun avec au moins une ligne dans le périmètre doit réussir (pas de 403).');
+        $location = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location);
+        self::assertStringContainsString('/resume', $location, 'Un document commun réussi doit rediriger vers l\'écran de résumé.');
 
         $bonLivraison = $this->connection->fetchAssociative(
             'SELECT * FROM BonLivraison WHERE NumBonLivraison = ?',
@@ -354,7 +360,10 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/livraison-sans-bc/nouveau');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La soumission nominale doit rediriger.');
+        $location = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location);
+        self::assertStringContainsString('/resume', $location);
 
         $bonLivraison = $this->connection->fetchAssociative(
             'SELECT * FROM BonLivraison WHERE NumBonLivraison = ?',

@@ -159,7 +159,10 @@ final class VenteDirecteControllerTest extends WebTestCase
                 '_csrf_token' => $csrfToken,
             ]);
 
-            self::assertResponseRedirects('/vente-directe/nouveau', 302, sprintf('VENTE_DIRECTE doit permettre à %s de soumettre une vente directe par POST (pas de 403).', $label));
+            self::assertTrue($this->client->getResponse()->isRedirect(), sprintf('VENTE_DIRECTE doit permettre à %s de soumettre une vente directe par POST (pas de 403).', $label));
+            $location = $this->client->getResponse()->headers->get('Location');
+            self::assertNotNull($location);
+            self::assertStringContainsString('/resume', $location, sprintf('La soumission par %s doit rediriger vers l\'écran de résumé.', $label));
 
             $bonLivraison = $this->connection->fetchAssociative(
                 'SELECT * FROM BonLivraison WHERE NumBonLivraison = ?',
@@ -251,7 +254,10 @@ final class VenteDirecteControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/vente-directe/nouveau', 302, 'Un document commun avec des produits des deux magasins doit réussir (pas de 403).');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'Un document commun avec des produits des deux magasins doit réussir (pas de 403).');
+        $location = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location);
+        self::assertStringContainsString('/resume', $location, 'Un document commun réussi doit rediriger vers l\'écran de résumé.');
 
         $bonLivraison = $this->connection->fetchAssociative(
             'SELECT * FROM BonLivraison WHERE NumBonLivraison = ?',
@@ -384,7 +390,10 @@ final class VenteDirecteControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/vente-directe/nouveau');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La soumission nominale doit rediriger.');
+        $location = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location);
+        self::assertStringContainsString('/resume', $location);
 
         $bonLivraison = $this->connection->fetchAssociative(
             'SELECT * FROM BonLivraison WHERE NumBonLivraison = ?',

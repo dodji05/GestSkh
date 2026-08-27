@@ -283,7 +283,10 @@ final class BonLivraisonControllerTest extends WebTestCase
             '_csrf_token' => $csrfToken,
         ]);
 
-        self::assertResponseRedirects('/commandes/livrables');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La validation doit rediriger.');
+        $location = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location);
+        self::assertStringContainsString('/resume', $location);
 
         $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('10', (string) $stockApres, '30 en stock - 20 livrés = 10.');
@@ -339,7 +342,10 @@ final class BonLivraisonControllerTest extends WebTestCase
                 '_csrf_token' => $csrfToken,
             ]);
 
-            self::assertResponseRedirects('/commandes/livrables', 302, sprintf('VALIDER_BL doit permettre à %s de valider un BL par POST (pas de 403).', $label));
+            self::assertTrue($this->client->getResponse()->isRedirect(), sprintf('VALIDER_BL doit permettre à %s de valider un BL par POST (pas de 403).', $label));
+            $location = $this->client->getResponse()->headers->get('Location');
+            self::assertNotNull($location);
+            self::assertStringContainsString('/resume', $location, sprintf('La validation par %s doit rediriger vers l\'écran de résumé.', $label));
 
             $bonLivraison = $this->connection->fetchAssociative(
                 'SELECT * FROM BonLivraison WHERE IDCommande = ? AND NumBonLivraison = ?',
@@ -382,7 +388,10 @@ final class BonLivraisonControllerTest extends WebTestCase
             ],
             '_csrf_token' => $csrf1,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La première livraison partielle doit rediriger.');
+        $location1 = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location1);
+        self::assertStringContainsString('/resume', $location1);
 
         // Deuxième livraison, dans la MÊME session HTTP, sur le reste à livrer (8).
         $crawler2 = $this->client->request('GET', sprintf('/commandes/%s/preparer-bl', $commande->getIdCommande()));
@@ -399,7 +408,10 @@ final class BonLivraisonControllerTest extends WebTestCase
             ],
             '_csrf_token' => $csrf2,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La deuxième livraison partielle doit rediriger.');
+        $location2 = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location2);
+        self::assertStringContainsString('/resume', $location2);
 
         $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('10', (string) $stockApres, '30 en stock - 12 - 8 livrés = 10.');
@@ -497,7 +509,10 @@ final class BonLivraisonControllerTest extends WebTestCase
             ],
             '_csrf_token' => $csrfTokenBl,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La validation doit rediriger.');
+        $location = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($location);
+        self::assertStringContainsString('/resume', $location);
 
         $stockApres = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('7', (string) $stockApres, '25 en stock - 18 livrés = 7.');
@@ -547,7 +562,10 @@ final class BonLivraisonControllerTest extends WebTestCase
             ],
             '_csrf_token' => $csrfTokenPremier,
         ]);
-        self::assertResponseRedirects('/commandes/livrables');
+        self::assertTrue($this->client->getResponse()->isRedirect(), 'La validation du premier BL doit rediriger.');
+        $locationPremier = $this->client->getResponse()->headers->get('Location');
+        self::assertNotNull($locationPremier);
+        self::assertStringContainsString('/resume', $locationPremier);
 
         // Seconde commande, distincte, sur laquelle on tente de réutiliser
         // le MÊME numéro de BL (RG-VTE-22).
