@@ -10,6 +10,7 @@ use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\LigneBL;
+use App\Domain\Entity\LigneCde;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
@@ -265,6 +266,22 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCase
                     throw LigneRequiseException::pourBonLivraison();
                 }
 
+                // Fix pré-empté (même piège que le fix Critical du round de
+                // correction 1 sur `ModifierAnnulerBonLivraisonUseCase`,
+                // Tâche 3 — voir le docblock de
+                // `preResynchroniserLigneCdeDuPerimetre()`) : `recreerLignes()`
+                // fait son propre contrôle RG-VTE-20 via
+                // `LigneCdeRepository::quantiteCommandeeParProduit()` AVANT
+                // de persister les nouvelles LigneBL du périmètre. Si les
+                // LigneCde n'étaient resynchronisées qu'APRÈS cet appel
+                // (comme le fait la resync complète du brief, plus bas),
+                // toute augmentation de quantité sur un BL commun Cas 2/3
+                // non régularisé serait rejetée à tort (RG-VTE-20 comparant
+                // à d'ANCIENNES LigneCde pas encore resynchronisées).
+                if ($commande->estAutoGenereeModifiable()) {
+                    $this->preResynchroniserLigneCdeDuPerimetre($commande, $lignesUtiles, $perimetre);
+                }
+
                 $lignesRecreees = $this->recreerLignes(
                     $bonLivraison,
                     $lignesUtiles,
@@ -289,6 +306,18 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCase
             $bonLivraison->setModifiePar($identifiantLegacyModifiePar);
             $bonLivraison->setModifieLe(new \DateTimeImmutable());
             $this->entityManager->flush();
+
+            // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md
+            // §4b) : Cas 2 SBC non régularisé/Cas 3 VD uniquement, sur un BL
+            // `commun` — même après un edit PARTIEL (un seul magasinier), le
+            // BC auto-généré doit refléter l'INTÉGRALITÉ des LigneBL
+            // actuelles (les deux magasins), pas seulement le périmètre de
+            // l'acteur courant. Décision explicite (spec §1) : jamais de
+            // suppression de la Commande dans ce mode — l'en-tête BL n'est
+            // jamais supprimé ici.
+            if ($commande->estAutoGenereeModifiable()) {
+                $this->resynchroniserLigneCde($commande, $bonLivraison, $utilisateur);
+            }
 
             $connexion->commit();
 
@@ -587,6 +616,137 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCase
                 'idMagasinLignes' => $idMagasinConcerne,
                 'commun' => $bonLivraison->isCommun(),
                 'lignes' => $lignesAudit,
+            ],
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+
+    /**
+     * Cascade Commande — pré-resync CIBLÉE, fix reproduit du fix Critical
+     * (round de correction 1, revue Task 3) de
+     * `ModifierAnnulerBonLivraisonUseCase::resynchroniserLigneCdeDepuisNouvellesLignes()`,
+     * adapté au mécanisme ligne à ligne.
+     *
+     * `recreerLignes()` réimplémente RG-VTE-20 en comparant la quantité
+     * demandée à `LigneCdeRepository::quantiteCommandeeParProduit()`, lu
+     * AVANT toute persistance des nouvelles LigneBL du périmètre. Si les
+     * LigneCde n'étaient resynchronisées qu'APRÈS l'appel à
+     * `recreerLignes()` — ce que ferait la resync complète ci-dessous
+     * (`resynchroniserLigneCde()`, brief §4b) si elle était seule — ce
+     * contrôle lirait encore les ANCIENNES quantités commandées et
+     * rejetterait à tort toute augmentation de quantité sur un BL commun
+     * Cas 2/3 non régularisé (exactement le bug corrigé sur la Tâche 3).
+     *
+     * Contrairement à la resync complète (document entier, TOUTES les
+     * LigneCde de la commande supprimées/recréées), cette méthode ne touche
+     * QUE les LigneCde des produits du PÉRIMÈTRE soumis : les lignes de
+     * l'AUTRE magasinier restent intactes ici (elles seront de toute façon
+     * régénérées par la resync complète qui suit `recreerLignes()`, mais il
+     * n'y a aucune raison de les faire disparaître, même temporairement,
+     * dans cette même transaction).
+     *
+     * Aucun audit dédié ici (contrairement à
+     * `resynchroniserLigneCdeDepuisNouvellesLignes()` de la Tâche 3) : cette
+     * pré-resync ne reflète qu'un état INTERMÉDIAIRE et incomplet (le seul
+     * périmètre de l'acteur courant), immédiatement remplacé par la resync
+     * complète qui suit `recreerLignes()` — c'est cette dernière qui porte
+     * l'entrée d'audit `MODIFICATION` sur `Commande` reflétant l'état final
+     * réellement significatif.
+     *
+     * @param list<LigneBonLivraisonCommande> $lignesUtiles Déjà filtrées
+     *                                                       (RG-VTE-25,
+     *                                                       quantité > 0) —
+     *                                                       même liste que
+     *                                                       celle passée à
+     *                                                       `recreerLignes()`.
+     */
+    private function preResynchroniserLigneCdeDuPerimetre(Commande $commande, array $lignesUtiles, PerimetreMagasin $perimetre): void
+    {
+        $idsProduitsDuPerimetre = array_map(
+            static fn (LigneBonLivraisonCommande $ligne): string => $ligne->idProduit,
+            $lignesUtiles,
+        );
+
+        $anciennesLignes = $this->ligneCdeRepository->trouverParCommande($commande);
+        foreach ($anciennesLignes as $ancienneLigne) {
+            $idProduitLigne = (string) $ancienneLigne->getProduit()?->getIdProduit();
+            if (in_array($idProduitLigne, $idsProduitsDuPerimetre, true)) {
+                $this->entityManager->remove($ancienneLigne);
+            }
+        }
+        $this->entityManager->flush();
+
+        foreach ($lignesUtiles as $ligne) {
+            // Même résolution que `recreerLignes()` (défense en profondeur
+            // ligne à ligne : un idProduit hors périmètre lève
+            // ProduitMagasinIncompatibleException ici comme là-bas, avant
+            // toute persistance de LigneBL — rollback complet de la
+            // transaction en cas d'exception, aucune LigneCde orpheline).
+            $produit = $this->resoudreProduitDuPerimetre($ligne->idProduit, $perimetre);
+
+            $ligneCde = new LigneCde();
+            $ligneCde->setCommande($commande);
+            $ligneCde->setProduit($produit);
+            $ligneCde->setReference($produit->getReference());
+            $ligneCde->setLibProd($produit->getLibelle());
+            $ligneCde->setQuantite((int) $ligne->quantite);
+
+            $this->entityManager->persist($ligneCde);
+        }
+        $this->entityManager->flush();
+    }
+
+    /**
+     * Cascade Commande — resync ligne-à-ligne (spec
+     * 2026-08-27-ecran-resume-bl-design.md §4b). Contrairement à
+     * `ModifierAnnulerBonLivraisonUseCase::resynchroniserLigneCde()`
+     * (document entier), part de TOUTES les `LigneBL` actuelles du BL — pas
+     * seulement celles du périmètre de l'acteur courant — puisqu'un seul
+     * magasinier peut avoir agi mais le BC doit refléter le document
+     * entier.
+     */
+    private function resynchroniserLigneCde(Commande $commande, BonLivraison $bonLivraison, string $utilisateur): void
+    {
+        $anciennesLignes = $this->ligneCdeRepository->trouverParCommande($commande);
+        foreach ($anciennesLignes as $ancienneLigne) {
+            $this->entityManager->remove($ancienneLigne);
+        }
+        $this->entityManager->flush();
+
+        $toutesLesLignesBL = $this->ligneBLRepository->trouverParBonLivraison($bonLivraison);
+        foreach ($toutesLesLignesBL as $ligneBL) {
+            $ligneCde = new LigneCde();
+            $ligneCde->setCommande($commande);
+            $ligneCde->setProduit($this->produitDeLaLigne($ligneBL));
+            $ligneCde->setReference($ligneBL->getReference());
+            $ligneCde->setLibProd($ligneBL->getLibProd());
+            $ligneCde->setQuantite((int) $ligneBL->getQuantite());
+
+            $this->entityManager->persist($ligneCde);
+        }
+        $this->entityManager->flush();
+
+        $entree = $this->auditTrail->construire(
+            action: Action::MODIFICATION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'Commande',
+            idEntite: $commande->getIdCommande(),
+            numDocument: $commande->getNumeroBonCommande(),
+            idMagasin: $commande->getIdMagasin(),
+            motif: 'Resynchronisation LigneCde après modification ligne à ligne du BL commun (Cas 2/3 non régularisé)',
+            nouvellesValeurs: [
+                'lignes' => array_map(
+                    static fn (LigneBL $ligne): array => [
+                        'idProduit' => $ligne->getProduit()?->getIdProduit(),
+                        'reference' => $ligne->getReference(),
+                        'libProd' => $ligne->getLibProd(),
+                        'quantite' => $ligne->getQuantite(),
+                    ],
+                    $toutesLesLignesBL,
+                ),
             ],
         );
 
