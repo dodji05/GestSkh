@@ -55,6 +55,23 @@ trancher seul, ne jamais inventer une règle métier — demander.
 
 ## 2. Ma méthode de travail (process suivi tout au long de cette session)
 
+### 2.0 Dépendance : le plugin `superpowers`
+
+Toutes les skills citées ci-dessous viennent du plugin **`superpowers`** (marketplace `claude-plugins-official`),
+installé **localement** sur le poste où cette session a tourné (`~/.claude/plugins/cache/claude-plugins-official/superpowers/`).
+Ce n'est PAS synchronisé automatiquement via le compte — sur un nouveau poste, il faut le réinstaller :
+`/plugin marketplace add claude-plugins-official` puis `/plugin install superpowers` (depuis un terminal
+interactif Claude Code, pas depuis une session déjà démarrée) — ou `/plugin` seul pour chercher "superpowers"
+dans le gestionnaire si ces commandes exactes ont changé.
+
+**Si le plugin n'est pas disponible sur le nouveau poste** : la méthode décrite en 2.1-2.3 reste applicable À LA
+MAIN, sans invoquer les skills formellement — c'est la DISCIPLINE qui compte (conception validée avant code,
+spec+plan écrits, dispatch d'agents frais par tâche avec revue systématique, jamais de confiance aveugle dans un
+rapport d'agent), pas l'outillage `Skill` en tant que tel. Continuer à écrire les specs/plans dans
+`docs/superpowers/specs/` et `docs/superpowers/plans/` (les répertoires eux-mêmes ne dépendent pas du plugin) et
+à utiliser l'outil `Agent` directement pour le dispatch, en reproduisant manuellement les étapes du cycle SDD
+décrit en 2.2 (BASE avant dispatch, paquet de revue avant chaque revue, ledger de suivi, etc.).
+
 ### 2.1 Skills invoquées systématiquement
 
 - **`superpowers:brainstorming`** — invoquée AVANT toute action dès qu'une demande de feature arrive, même
