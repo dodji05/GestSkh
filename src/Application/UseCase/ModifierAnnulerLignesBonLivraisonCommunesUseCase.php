@@ -200,6 +200,31 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCase
             $numBonLivraison = $bonLivraison->getNumBonLivraison();
 
             $commande = $this->commandeDuBonLivraison($bonLivraison);
+
+            // Fix Important #1 (revue finale whole-branch, ce sous-lot) —
+            // même patron et même raisonnement que le fix I-2/TOCTOU de
+            // `ModifierAnnulerBonLivraisonUseCase::execute()` (voir son
+            // commentaire inline, lignes ~250-267) : `commandeDuBonLivraison()`
+            // ne fait que lire l'association déjà chargée, sans verrou —
+            // potentiellement périmée si un autre utilisateur a régularisé
+            // cette Commande (EstRegularise: false → true) entre l'ouverture
+            // du formulaire et la soumission de ce use case. Sans cette
+            // relecture sous verrou pessimiste, `estAutoGenereeModifiable()`
+            // (testé plus bas, avant le pré-resync et la resync finale)
+            // pourrait retourner `true` à tort sur une Commande venant
+            // d'être régularisée, et `resynchroniserLigneCde()`
+            // supprimerait/réécrirait les LigneCde d'une commande qui doit
+            // désormais être traitée comme le Cas 1 — jamais touchée.
+            $commandeVerrouillee = $this->entityManager->find(
+                Commande::class,
+                $commande->getIdCommande(),
+                LockMode::PESSIMISTIC_WRITE,
+            );
+
+            if ($commandeVerrouillee instanceof Commande) {
+                $commande = $commandeVerrouillee;
+            }
+
             $client = $commande->getClient();
             $idClient = $client?->getIdClient();
             $nomClient = $client?->getNom();
