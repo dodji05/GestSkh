@@ -9,13 +9,21 @@ use App\Application\Command\CreerModifierProduitCommande;
 use App\Application\Command\LigneBonLivraisonCommande;
 use App\Application\Command\LigneCommandeCommande;
 use App\Application\Command\LigneEntreeStockCommande;
+use App\Application\Command\LigneLivraisonSansBonCommandeCommande;
+use App\Application\Command\LigneVenteDirecteCommande;
+use App\Application\Command\RegulariserCommandeCommande;
 use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
+use App\Application\Command\ValiderLivraisonSansBonCommandeCommande;
+use App\Application\Command\ValiderVenteDirecteCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\ModifierAnnulerBonLivraisonUseCase;
+use App\Application\UseCase\RegulariserCommandeUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
+use App\Application\UseCase\ValiderLivraisonSansBonCommandeUseCase;
+use App\Application\UseCase\ValiderVenteDirecteUseCase;
 use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
@@ -67,6 +75,12 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
 
     private ValiderBonLivraisonUseCase $validerBonLivraisonUseCase;
 
+    private ValiderVenteDirecteUseCase $validerVenteDirecteUseCase;
+
+    private ValiderLivraisonSansBonCommandeUseCase $validerLivraisonSansBonCommandeUseCase;
+
+    private RegulariserCommandeUseCase $regulariserCommandeUseCase;
+
     private CreerCommandeUseCase $creerCommandeUseCase;
 
     private CreerModifierProduitUseCase $creerProduitUseCase;
@@ -96,6 +110,9 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $this->connection = $this->entityManager->getConnection();
         $this->useCase = self::getContainer()->get(ModifierAnnulerBonLivraisonUseCase::class);
         $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
+        $this->validerVenteDirecteUseCase = self::getContainer()->get(ValiderVenteDirecteUseCase::class);
+        $this->validerLivraisonSansBonCommandeUseCase = self::getContainer()->get(ValiderLivraisonSansBonCommandeUseCase::class);
+        $this->regulariserCommandeUseCase = self::getContainer()->get(RegulariserCommandeUseCase::class);
         $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
         $this->creerProduitUseCase = self::getContainer()->get(CreerModifierProduitUseCase::class);
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
@@ -655,6 +672,168 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $snapshot = json_decode((string) $auditsSuppression[0]['AnciennesValeurs'], true, flags: \JSON_THROW_ON_ERROR);
         self::assertTrue($snapshot['commun'], 'Le snapshot doit capturer commun=true.');
         self::assertCount(2, $snapshot['lignes'], 'Le snapshot doit capturer les DEUX lignes du document commun.');
+    }
+
+    // -----------------------------------------------------------------
+    // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md §4a).
+    // -----------------------------------------------------------------
+
+    public function testAnnulerUnBlVenteDirecteSupprimeLaCommandeEtSesLigneCdeEnCascade(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        $idCommande = $bonLivraison->getCommande()?->getIdCommande();
+        self::assertNotNull($idCommande);
+
+        $this->useCase->execute($bonLivraison, null, 'testeur.cascade-vd-annuler');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertFalse($commandeApres, 'La Commande auto-générée (VD) doit avoir été supprimée en cascade.');
+
+        $lignesCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$idCommande]);
+        self::assertCount(0, $lignesCdeApres, 'Les LigneCde doivent avoir été supprimées en cascade.');
+    }
+
+    public function testAnnulerUnBlSbcNonRegulariseSupprimeLaCommandeEnCascade(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $idCommande = $bonLivraison->getCommande()?->getIdCommande();
+        self::assertNotNull($idCommande);
+
+        $this->useCase->execute($bonLivraison, null, 'testeur.cascade-sbc-annuler');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertFalse($commandeApres, 'La Commande auto-générée (SBC non régularisé) doit avoir été supprimée en cascade.');
+    }
+
+    public function testAnnulerUnBlSbcRegulariseNeSupprimePasLaCommande(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+        $idCommande = $commande->getIdCommande();
+
+        $this->regulariserCommandeUseCase->execute(
+            $commande,
+            new RegulariserCommandeCommande(numeroBonCommande: 'BC-REEL-'.substr(uniqid(), -8)),
+            'testeur.cascade-sbc-regularise',
+        );
+
+        $this->useCase->execute($bonLivraison, null, 'testeur.cascade-sbc-regularise-annuler');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertNotFalse($commandeApres, 'Une Commande régularisée doit être traitée comme le Cas 1 : jamais supprimée en cascade.');
+    }
+
+    public function testAnnulerUnBlAlcNeSupprimePasLaCommande(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $commande = $this->creerCommandeJetable($produit, 5, false);
+        $idCommande = $commande->getIdCommande();
+        $bonLivraison = $this->validerBLJetable($commande, $this->numeroJetable('BL'), [$produit->getIdProduit() => '5']);
+
+        $this->useCase->execute($bonLivraison, null, 'testeur.cascade-alc-annuler');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertNotFalse($commandeApres, 'Non-régression : une Commande Cas 1 (ALC) ne doit jamais être supprimée en cascade.');
+    }
+
+    public function testModifierUnBlVenteDirecteResynchroniseLesLigneCde(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+
+        $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $bonLivraison->getNumBonLivraison(),
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '8')],
+        );
+
+        $this->useCase->execute($bonLivraison, $nouvellesValeurs, 'testeur.cascade-vd-modifier');
+
+        $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertCount(1, $ligneCdeApres);
+        self::assertSame('8', (string) $ligneCdeApres[0]['Quantité'], 'La LigneCde doit refléter la nouvelle quantité livrée (RG-VTE-05).');
+    }
+
+    public function testModifierUnBlSbcRegulariseNeTouchePasLesLigneCde(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+
+        $this->regulariserCommandeUseCase->execute(
+            $commande,
+            new RegulariserCommandeCommande(numeroBonCommande: 'BC-REEL-'.substr(uniqid(), -8)),
+            'testeur.cascade-sbc-regularise-modifier',
+        );
+
+        $ligneCdeAvant = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertCount(1, $ligneCdeAvant);
+        self::assertSame('5', (string) $ligneCdeAvant[0]['Quantité']);
+
+        $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $bonLivraison->getNumBonLivraison(),
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '2')],
+        );
+
+        $this->useCase->execute($bonLivraison, $nouvellesValeurs, 'testeur.cascade-sbc-regularise-modifier');
+
+        $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertCount(1, $ligneCdeApres);
+        self::assertSame('5', (string) $ligneCdeApres[0]['Quantité'], 'Une Commande régularisée garde ses LigneCde d\'origine : jamais resynchronisées.');
+    }
+
+    /**
+     * Fix C-1 (repris de BonLivraisonModificationControllerTest, spec §5) :
+     * `validerVenteDirecteJetable()`/`validerLivraisonSansBonCommandeJetable()`
+     * — mêmes fixtures que le use case de création, adaptées à ce fichier.
+     */
+    private function validerVenteDirecteJetable(Produit $produit, int $quantite): BonLivraison
+    {
+        $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: false,
+            numBonLivraison: $this->numeroJetable('BLVD'),
+            lignes: [new LigneVenteDirecteCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->validerVenteDirecteUseCase->execute($donnees, 'testeur.cascade')->bonLivraison;
+    }
+
+    private function validerLivraisonSansBonCommandeJetable(Produit $produit, int $quantite): BonLivraison
+    {
+        $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: false,
+            numBonLivraison: $this->numeroJetable('BLSBC'),
+            lignes: [new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->validerLivraisonSansBonCommandeUseCase->execute($donnees, 'testeur.cascade')->bonLivraison;
     }
 
     private function validerBLJetable(Commande $commande, string $numBonLivraison, array $quantitesParIdProduit): BonLivraison
