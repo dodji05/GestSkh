@@ -177,17 +177,18 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $bonLivraison = $this->validerBLJetable($commande, $numBonLivraison, [$produit->getIdProduit() => '15']);
         $ancienId = $bonLivraison->getIdBonLivraison();
 
-        // RG-VTE-28 : simule un NumFacture déjà rapproché sur le BL
-        // d'origine, à reporter tel quel sur la recréation.
-        $numFactureOrigine = 'FACT-'.substr((string) uniqid(), -8);
-        $bonLivraison->setNumFacture($numFactureOrigine);
-        $this->entityManager->flush();
+        // Champs modifiables (2026-08-27, décision du porteur de projet) :
+        // NumFacture est désormais une saisie du formulaire de modification,
+        // pas un champ automatiquement reporté — la valeur qui doit se
+        // retrouver sur le BL recréé est celle SOUMISE dans `$nouvellesValeurs`
+        // ci-dessous, pas une valeur préexistante sur le BL d'origine.
+        $numFactureSoumis = 'FACT-'.substr((string) uniqid(), -8);
 
         $stockApresPremiereLivraison = $this->connection->fetchOne('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit->getIdProduit()]);
         self::assertSame('15', (string) $stockApresPremiereLivraison, '30 - 15 = 15.');
 
         $nouvellesValeurs = new ValiderBonLivraisonCommande(
-            numFacture: null,
+            numFacture: $numFactureSoumis,
             numProforma: null,
             dateLivraison: new \DateTimeImmutable('2026-02-01'),
             idCommande: $commande->getIdCommande(),
@@ -201,7 +202,7 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $nouvelId = $resultat->nouveauBonLivraison->getIdBonLivraison();
         self::assertNotSame($ancienId, $nouvelId, 'La recréation doit porter un IDENTIFIANT différent (pas un UPDATE).');
         self::assertSame($numBonLivraison, $resultat->nouveauBonLivraison->getNumBonLivraison(), 'RG-VTE-30 : le numéro est réutilisé.');
-        self::assertSame($numFactureOrigine, $resultat->nouveauBonLivraison->getNumFacture(), 'RG-VTE-28 : NumFacture reporté.');
+        self::assertSame($numFactureSoumis, $resultat->nouveauBonLivraison->getNumFacture(), 'Champs modifiables : NumFacture soumis honoré.');
 
         $ancienEncore = $this->connection->fetchAssociative('SELECT IDBonLivraison FROM BonLivraison WHERE IDBonLivraison = ?', [$ancienId]);
         self::assertFalse($ancienEncore, 'L\'ancien BL doit avoir été physiquement supprimé.');
@@ -209,7 +210,7 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $nouveauEnBase = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE IDBonLivraison = ?', [$nouvelId]);
         self::assertNotFalse($nouveauEnBase);
         self::assertSame($numBonLivraison, $nouveauEnBase['NumBonLivraison']);
-        self::assertSame($numFactureOrigine, $nouveauEnBase['NumFacture']);
+        self::assertSame($numFactureSoumis, $nouveauEnBase['NumFacture']);
 
         $nouvelleLigne = $this->connection->fetchAssociative('SELECT * FROM LigneBL WHERE IDBonLivraison = ?', [$nouvelId]);
         self::assertNotFalse($nouvelleLigne);
@@ -800,6 +801,70 @@ final class ModifierAnnulerBonLivraisonUseCaseTest extends KernelTestCase
         $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$commande->getIdCommande()]);
         self::assertCount(1, $ligneCdeApres);
         self::assertSame('5', (string) $ligneCdeApres[0]['Quantité'], 'Une Commande régularisée garde ses LigneCde d\'origine : jamais resynchronisées.');
+    }
+
+    /**
+     * Client modifiable (2026-08-27, décision explicite du porteur de
+     * projet) : le mécanisme annulation/recréation réémet un NOUVEAU
+     * mouvement LIVRAISON — celui-ci doit porter le NOUVEAU client, tandis
+     * que le mouvement ANNULATION_LIVRAISON déjà émis (restockage de
+     * l'ancienne livraison) garde l'ANCIEN client. `Commande.client` est
+     * également mis à jour, avec un audit MODIFICATION dédié.
+     */
+    public function testModifierUnBlChangeLeClientEtLesNouveauxMouvementsPortentLeNouveauClient(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $commande = $this->creerCommandeJetable($produit, 10, false);
+        $bonLivraison = $this->validerBLJetable($commande, $this->numeroJetable('BL'), [$produit->getIdProduit() => '5']);
+
+        $nouveauClient = new Client();
+        $nouveauClient->setNom('Client de remplacement '.substr(uniqid(), -8));
+        $this->entityManager->persist($nouveauClient);
+        $this->entityManager->flush();
+
+        $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $bonLivraison->getNumBonLivraison(),
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '5')],
+        );
+
+        $resultat = $this->useCase->execute(
+            $bonLivraison,
+            $nouvellesValeurs,
+            'testeur.client-modifiable',
+            $nouveauClient->getIdClient(),
+        );
+
+        self::assertNotNull($resultat->nouveauBonLivraison);
+        self::assertSame($nouveauClient->getIdClient(), $resultat->nouveauBonLivraison->getIdClient());
+
+        $commandeEnBase = $this->connection->fetchAssociative('SELECT IDClient FROM Commande WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertNotFalse($commandeEnBase);
+        self::assertSame($nouveauClient->getIdClient(), (string) $commandeEnBase['IDClient'], 'Commande.client doit avoir été mis à jour.');
+
+        // Les DEUX DERNIERS mouvements (par ordre d'insertion) sont ceux
+        // produits par CETTE modification — un LIVRAISON initial existe
+        // déjà (celui de `validerBLJetable()` à la création du BL).
+        $mouvements = $this->connection->fetchAllAssociative(
+            "SELECT TypeMouvement, NomTiers FROM MouvementStock WHERE IDProduit = ? AND TypeMouvement IN ('ANNULATION_LIVRAISON', 'LIVRAISON') ORDER BY IDMouvement DESC LIMIT 2",
+            [$produit->getIdProduit()],
+        );
+        self::assertCount(2, $mouvements);
+        [$dernierMouvement, $avantDernierMouvement] = $mouvements;
+        self::assertSame('LIVRAISON', $dernierMouvement['TypeMouvement']);
+        self::assertSame($nouveauClient->getNom(), $dernierMouvement['NomTiers'], 'Le nouveau mouvement de livraison (la modification) porte le NOUVEAU client.');
+        self::assertSame('ANNULATION_LIVRAISON', $avantDernierMouvement['TypeMouvement']);
+        self::assertSame($this->client->getNom(), $avantDernierMouvement['NomTiers'], 'Le mouvement d\'annulation (restockage de l\'ancienne livraison) garde l\'ANCIEN client.');
+
+        $auditClient = $this->connection->fetchAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'Commande' AND IDEntite = ? AND Motif = 'Changement de client depuis la modification du bon de livraison'",
+            [$commande->getIdCommande()],
+        );
+        self::assertNotFalse($auditClient, 'Un audit MODIFICATION dédié doit tracer le changement de client.');
     }
 
     /**

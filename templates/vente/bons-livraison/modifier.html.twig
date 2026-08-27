@@ -7,9 +7,16 @@
     le contrôleur (`ligneALigne`) : document entier (annulation + recréation
     complète du BL) ou ligne à ligne (BL `commun`, acteur non-administrateur —
     seules SES lignes sont annulées/recréées, jamais celles de l'autre
-    magasinier). Le formulaire est identique dans les deux cas — seule la
-    liste de produits proposée diffère déjà côté contrôleur
-    (`ProduitRepository::listerVisiblesPar()`).
+    magasinier). Le formulaire est identique dans les deux cas — la
+    recherche produit (`/api/vente/produits/recherche`, partiel
+    `_tableau_lignes_produits.html.twig`) est déjà filtrée par périmètre
+    magasin côté serveur.
+
+    Aligné sur les formulaires d'ajout (demande du porteur de projet,
+    2026-08-27) : même composant dynamique (recherche par autocomplete,
+    lignes ajoutées/supprimées à la volée, stock affiché) que Vente
+    directe/Livraison sans BC/BC — remplace l'ancien menu déroulant + lignes
+    fixes.
 #}
 
 {% block body %}
@@ -43,7 +50,10 @@
         </p>
     {% endif %}
 
-    <form method="post" id="formulaireModifierBl">
+    {# `data-turbo="false"` : même contournement que les formulaires d'ajout
+       (Turbo Drive avale silencieusement une réponse 200 de réaffichage
+       après erreur métier — dette connue, docs/superpowers/dette-tests-formulaire-vente-dynamique.md). #}
+    <form method="post" id="formulaireModifierBl" data-turbo="false">
         {% if not ligneALigne %}
             {#
                 Fix I-3 (revue finale whole-branch, sous-lot ④) — RG-VTE-30 :
@@ -59,39 +69,50 @@
             #}
             <label for="inputNumBonLivraison">N° de bon de livraison</label>
             <input type="text" id="inputNumBonLivraison" class="form-control" value="{{ bonLivraison.numBonLivraison }}" readonly>
+
+            {#
+                Client/facture/proforma/date MODIFIABLES (demande du porteur
+                de projet, 2026-08-27) — mécanisme document entier
+                seulement : la modification annule puis recrée le BL, un
+                NOUVEAU mouvement de stock est de toute façon réémis avec le
+                client/la date au moment de cette recréation (voir docblock
+                de `ModifierAnnulerBonLivraisonUseCase::execute()`). Hors
+                périmètre pour le mécanisme ligne-à-ligne : il ne recrée
+                jamais l'en-tête, ces champs n'y ont pas de sens.
+            #}
+            {% include 'vente/_champ_recherche_client.html.twig' with {
+                nomChampCache: 'id_client',
+                idClientInitial: idClientInitial,
+                nomClientInitial: nomClientInitial,
+            } %}
+
+            <label for="inputNumFacture">N° de facture</label>
+            <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50" value="{{ donnees ? donnees.numFacture : bonLivraison.numFacture }}">
+
+            {% if bonLivraison.commande.type != 'VD' %}
+                <label for="inputNumProforma">N° proforma</label>
+                <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50" value="{{ donnees ? donnees.numProforma : bonLivraison.numProforma }}">
+            {% endif %}
+
+            <label for="inputDateLivraison">Date de livraison</label>
+            <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : (bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('Y-m-d') : '') }}" required>
         {% endif %}
 
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Produit</th>
-                    <th>Quantité livrée</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for i in 0..(nombreLignes - 1) %}
-                    {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
-                    <tr>
-                        <td>
-                            <select name="lignes[{{ i }}][id_produit]" class="form-control">
-                                <option value="">—</option>
-                                {% for produit in produits %}
-                                    <option value="{{ produit.idProduit }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td>
-                            <input type="number" min="0" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        {% include 'vente/_tableau_lignes_produits.html.twig' with {
+            nomChampLignes: 'lignes',
+            lignesInitiales: lignesInitiales,
+            produitsInitiaux: produitsInitiaux,
+            stocksInitiaux: stocksInitiaux,
+        } %}
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('bon-livraison-modifier-' ~ bonLivraison.idBonLivraison) }}">
 
         <button class="btn btn-primary" type="submit">Enregistrer les modifications</button>
     </form>
+
+    {% if not ligneALigne %}
+        {% include 'vente/_modal_ajout_client.html.twig' with { idModal: 'modalAjoutClient' } %}
+    {% endif %}
 
     <p><a href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
 {% endblock %}

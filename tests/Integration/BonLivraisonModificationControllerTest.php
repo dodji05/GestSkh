@@ -469,6 +469,7 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $ancienId), [
             'num_bon_livraison' => $numBonLivraison,
+            'date_livraison' => '2026-02-01',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '15']],
             '_csrf_token' => $csrfToken,
         ]);
@@ -712,6 +713,7 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()), [
             'num_bon_livraison' => $numBonLivraison,
+            'date_livraison' => '2026-02-01',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '9']],
             '_csrf_token' => $csrfToken,
         ]);
@@ -757,6 +759,7 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
 
         $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()), [
             'num_bon_livraison' => $numBonLivraisonOrigine,
+            'date_livraison' => '2026-02-01',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '2']],
             '_csrf_token' => $csrfToken,
         ]);
@@ -870,6 +873,7 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
         // doit l'ignorer et utiliser la valeur RÉELLE de l'entité.
         $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $ancienId), [
             'num_bon_livraison' => $numeroForge,
+            'date_livraison' => '2026-02-01',
             'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '15']],
             '_csrf_token' => $csrfToken,
         ]);

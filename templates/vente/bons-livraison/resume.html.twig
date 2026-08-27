@@ -35,6 +35,7 @@
             <tr>
                 <th>Référence</th>
                 <th>Libellé</th>
+                <th>Quantité commandée</th>
                 <th>Quantité livrée</th>
             </tr>
         </thead>
@@ -43,6 +44,7 @@
                 <tr>
                     <td>{{ ligne.reference }}</td>
                     <td>{{ ligne.libProd }}</td>
+                    <td>{{ ligne.produit ? (quantitesCommandees[ligne.produit.idProduit] ?? '—') : '—' }}</td>
                     <td>{{ ligne.quantite }}</td>
                 </tr>
             {% endfor %}

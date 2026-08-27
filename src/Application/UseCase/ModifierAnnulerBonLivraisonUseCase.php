@@ -8,10 +8,12 @@ use App\Application\Command\LigneBonLivraisonCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\Result\ModifierAnnulerBonLivraisonResultat;
 use App\Domain\Entity\BonLivraison;
+use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\LigneBL;
 use App\Domain\Entity\LigneCde;
 use App\Domain\Entity\Produit;
+use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonLivraisonExistantException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
@@ -23,6 +25,7 @@ use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
 use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use App\Infrastructure\Repository\BonLivraisonRepository;
+use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\LigneBLRepository;
 use App\Infrastructure\Repository\LigneCdeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
@@ -71,49 +74,17 @@ use Doctrine\ORM\EntityManagerInterface;
  * (RG-VTE-20) : l'ancienne ligne n'existe plus au moment du recomptage, pas
  * de double comptage.
  *
- * `NumFacture`/`NumProforma`/`DateLivraison` (RG-VTE-28, références externes
- * jamais générées, toujours reportées) : **correction du docblock (fix I-1,
- * revue finale whole-branch du sous-lot ②)** — contrairement à ce
- * qu'affirmait une version antérieure de ce commentaire,
- * `ValiderBonLivraisonCommande` PORTE bien ces trois champs depuis le
- * sous-lot ② (`numFacture`, `numProforma`, `dateLivraison`). Le report de la
- * valeur d'ORIGINE (celle de l'ancien `BonLivraison`, avant sa suppression)
- * dans `$nouvellesValeurs` est fait par le CONTRÔLEUR
- * (`BonLivraisonController::modifier()`, branche document entier) AVANT
- * l'appel à ce use case — jamais par une saisie utilisateur, `modifier.html.twig`
- * n'exposant d'ailleurs aucun de ces 3 champs (CLAUDE.md § « Modification
- * d'un BL validé » : la recréation reporte les valeurs d'origine, elle ne
- * les redemande pas).
- *
- * Report DÉFENSIF supplémentaire, CÔTÉ USE CASE (en plus de celui déjà fait
- * côté contrôleur) : les trois valeurs d'origine (`$numFactureOrigine`,
- * `$numProformaOrigine`, `$dateLivraisonOrigine`) sont capturées ici AVANT
- * la suppression physique, puis reposées EXPLICITEMENT sur le
- * `BonLivraison` recréé après l'appel à `executeCoeur()`, avec un `flush()`
- * supplémentaire — dans la MÊME transaction. Ce filet de sécurité est
- * volontairement redondant avec le report déjà fait par le contrôleur : un
- * futur appelant de ce use case qui ne reproduirait pas exactement ce
- * report (ex. un futur appel console ou un autre contrôleur) écraserait
- * sinon silencieusement `NumFacture`/`NumProforma`/`DateLivraison` avec les
- * valeurs (potentiellement absentes ou différentes) de `$nouvellesValeurs`
- * — le use case, seul composant qui connaît réellement l'ancien
- * `BonLivraison`, ne doit pas dépendre de la discipline de ses appelants
- * pour préserver ces trois champs.
- *
- * **`dateLivraison` : report CONDITIONNEL, pas inconditionnel (fix round 2,
- * revue finale whole-branch)** — contrairement à `NumFacture`/`NumProforma`
- * (NULL → NULL est le comportement voulu, aucune contrainte `NotBlank`
- * dessus), écraser systématiquement avec `$dateLivraisonOrigine` casserait
- * le repli du contrôleur : `BonLivraisonController::modifier()` pose
- * `dateLivraison: $bonLivraison->getDateLivraison() ?? new
- * \DateTimeImmutable()` PARCE QUE `ValiderBonLivraisonCommande::$dateLivraison`
- * porte `Assert\NotBlank`, et qu'un `BonLivraison` legacy (cohabitation
- * WinDev) peut avoir `DateLivraison` NULL en base. Si l'origine capturée
- * ici est NULL, ce filet défensif NE REPOSE PAS le champ — la valeur déjà
- * posée sur `$nouveauBonLivraison` par `executeCoeur()` (celle transmise
- * par le contrôleur, potentiellement déjà la date du jour en repli) reste
- * en place. Le filet ne s'active donc que quand il a réellement une valeur
- * d'origine à préserver.
+ * `NumFacture`/`NumProforma`/`DateLivraison` : **MODIFIABLES depuis la
+ * Tâche « champs modifiables » (2026-08-27, décision explicite du porteur
+ * de projet)** — revient sur la décision antérieure (RG-VTE-28 lu comme
+ * « toujours reportés ») : `modifier.html.twig` expose désormais ces 3
+ * champs à la saisie, et `BonLivraisonController::modifier()` construit
+ * `$nouvellesValeurs` avec les valeurs RÉELLEMENT soumises (plus de report
+ * automatique des valeurs d'origine). `ValiderBonLivraisonUseCase::executeCoeur()`
+ * les pose directement sur le `BonLivraison` recréé depuis `$nouvellesValeurs`
+ * — ce use case ne les reporte plus lui-même après coup (l'ancien filet
+ * défensif écraserait sinon silencieusement la modification acceptée par le
+ * contrôleur).
  *
  * T14 (annulation pure) s'arrête après l'étape ③ (suppression physique) —
  * hormis le report de `RefBonLivraison` (fix I-4, voir plus bas). AUCUNE
@@ -167,6 +138,7 @@ final class ModifierAnnulerBonLivraisonUseCase
         private readonly LigneCdeRepository $ligneCdeRepository,
         private readonly BonLivraisonRepository $bonLivraisonRepository,
         private readonly ProduitRepository $produitRepository,
+        private readonly ClientRepository $clientRepository,
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly AuditTrail $auditTrail,
         private readonly ValiderBonLivraisonUseCase $validerBonLivraisonUseCase,
@@ -174,6 +146,14 @@ final class ModifierAnnulerBonLivraisonUseCase
     }
 
     /**
+     * @param string|null $nouvelIdClient Client modifiable (demande du
+     *                                     porteur de projet, 2026-08-27) —
+     *                                     T13 (modification) seulement,
+     *                                     ignoré sur T14 (annulation pure,
+     *                                     `$nouvellesValeurs` null). `null`
+     *                                     ou identique au client actuel =
+     *                                     aucun changement.
+     *
      * @throws LigneRequiseException               RG-VTE-25 (T13 seulement,
      *                                               propagée par la
      *                                               recréation)
@@ -182,11 +162,15 @@ final class ModifierAnnulerBonLivraisonUseCase
      * @throws ProduitMagasinIncompatibleException  Défense en profondeur
      *                                               (T13 seulement)
      * @throws StockInsuffisantException            RG-VTE-21 (T13 seulement)
+     * @throws ClientObligatoireException           `$nouvelIdClient` fourni
+     *                                               mais introuvable (T13
+     *                                               seulement)
      */
     public function execute(
         BonLivraison $bonLivraison,
         ?ValiderBonLivraisonCommande $nouvellesValeurs,
         string $utilisateur,
+        ?string $nouvelIdClient = null,
     ): ModifierAnnulerBonLivraisonResultat {
         $connexion = $this->entityManager->getConnection();
         $connexion->beginTransaction();
@@ -270,15 +254,6 @@ final class ModifierAnnulerBonLivraisonUseCase
             $idClientOrigine = $clientOrigine?->getIdClient();
             $nomClientOrigine = $clientOrigine?->getNom();
 
-            // NumFacture/NumProforma/DateLivraison (RG-VTE-28) : reportés
-            // explicitement plus bas, en filet de sécurité défensif — voir
-            // docblock de la classe (fix I-1, revue finale whole-branch).
-            // Capturés ici, AVANT suppression, pour la même raison que les
-            // identifiants ci-dessus.
-            $numFactureOrigine = $bonLivraison->getNumFacture();
-            $numProformaOrigine = $bonLivraison->getNumProforma();
-            $dateLivraisonOrigine = $bonLivraison->getDateLivraison();
-
             // Étape ① — snapshot complet (en-tête + toutes les lignes) →
             // AuditLog, AVANT toute suppression : ce sont les seules valeurs
             // encore lisibles une fois le BL physiquement supprimé.
@@ -329,6 +304,24 @@ final class ModifierAnnulerBonLivraisonUseCase
             // supplémentaire sur Commande, son état est calculé (RG-VTE-32).
             $nouveauBonLivraison = null;
             if (null !== $nouvellesValeurs && null !== $commandeOrigine) {
+                // Client modifiable (demande du porteur de projet,
+                // 2026-08-27) : le mécanisme annulation/recréation réémet de
+                // toute façon un mouvement ANNULATION_LIVRAISON (client
+                // d'ORIGINE, déjà capturé ci-dessus dans $idClientOrigine)
+                // puis un mouvement LIVRAISON — changer le client de
+                // $commandeOrigine ICI, AVANT executeCoeur(), fait porter ce
+                // NOUVEAU mouvement le nouveau client, sans jamais toucher au
+                // mouvement d'annulation déjà émis à l'étape ②. Applicable
+                // aux 3 Cas (ALC/SBC/VD) — décision explicite du porteur de
+                // projet malgré la restriction similaire sur la modification
+                // de BC (`ModifierCommandeUseCase`, bloquée dès qu'un BL
+                // existe) : ce cas-ci diffère car un NOUVEAU mouvement de
+                // stock est de toute façon réémis, contrairement à un BC
+                // seul qui ne mouvemente jamais le stock (CLAUDE.md).
+                if (null !== $nouvelIdClient && $nouvelIdClient !== $idClientOrigine) {
+                    $this->changerClientCommande($commandeOrigine, $nouvelIdClient, $utilisateur);
+                }
+
                 // Fix Critical (round de correction 1, revue Task 3) : la
                 // resynchronisation des LigneCde du BC auto-généré DOIT
                 // précéder l'appel à `executeCoeur()`, pas le suivre — voir
@@ -346,39 +339,16 @@ final class ModifierAnnulerBonLivraisonUseCase
                     $this->resynchroniserLigneCdeDepuisNouvellesLignes($commandeOrigine, $lignesUtiles, $utilisateur);
                 }
 
+                // NumFacture/NumProforma/DateLivraison MODIFIABLES (demande
+                // du porteur de projet, 2026-08-27, revient sur le choix
+                // précédent de toujours les reporter tels quels) :
+                // `executeCoeur()` les pose déjà sur `$nouveauBonLivraison`
+                // directement depuis `$nouvellesValeurs` (voir
+                // `ValiderBonLivraisonUseCase::executeCoeur()`) — plus aucun
+                // report défensif ici, il écraserait silencieusement la
+                // modification que le contrôleur vient d'accepter.
                 $resultat = $this->validerBonLivraisonUseCase->executeCoeur($commandeOrigine, $nouvellesValeurs, $utilisateur);
                 $nouveauBonLivraison = $resultat->bonLivraison;
-
-                // RG-VTE-28 : NumFacture/NumProforma/DateLivraison reportés
-                // explicitement, même transaction — filet de sécurité
-                // défensif redondant avec le report déjà fait par le
-                // contrôleur (voir docblock de la classe, fix I-1).
-                $nouveauBonLivraison->setNumFacture($numFactureOrigine);
-                $nouveauBonLivraison->setNumProforma($numProformaOrigine);
-
-                // Fix round 2 (revue finale whole-branch) : contrairement à
-                // NumFacture/NumProforma (NULL → NULL est le comportement
-                // voulu, aucune contrainte `NotBlank` dessus), le report de
-                // `dateLivraison` doit rester CONDITIONNEL. Le contrôleur
-                // (`BonLivraisonController::modifier()`) pose volontairement
-                // `dateLivraison: $bonLivraison->getDateLivraison() ?? new
-                // \DateTimeImmutable()` avant d'appeler ce use case —
-                // repli nécessaire car `ValiderBonLivraisonCommande` porte
-                // `Assert\NotBlank` sur ce champ, et un `BonLivraison`
-                // legacy (cohabitation WinDev) peut avoir `DateLivraison`
-                // NULL en base. Écraser inconditionnellement avec
-                // `$dateLivraisonOrigine` remettrait le champ à NULL dans ce
-                // cas précis, au lieu de garder la valeur de repli déjà
-                // posée par `executeCoeur()` — une régression, pas un filet
-                // de sécurité. On ne réécrit donc que si l'origine n'est PAS
-                // NULL ; sinon, on laisse la valeur déjà posée sur
-                // `$nouveauBonLivraison` (celle transmise par le
-                // contrôleur).
-                if (null !== $dateLivraisonOrigine) {
-                    $nouveauBonLivraison->setDateLivraison($dateLivraisonOrigine);
-                }
-
-                $this->entityManager->flush();
             } elseif (null !== $commandeOrigine) {
                 if ($commandeOrigine->estAutoGenereeModifiable()) {
                     // Cascade Commande (spec 2026-08-27-ecran-resume-bl-design.md
@@ -410,7 +380,8 @@ final class ModifierAnnulerBonLivraisonUseCase
             QuantiteLivreeExcedentaireException|
             NumeroBonLivraisonExistantException|
             ProduitMagasinIncompatibleException|
-            StockInsuffisantException $exception
+            StockInsuffisantException|
+            ClientObligatoireException $exception
         ) {
             if ($connexion->isTransactionActive()) {
                 $connexion->rollBack();
@@ -533,6 +504,50 @@ final class ModifierAnnulerBonLivraisonUseCase
      *                                                       même filtre que
      *                                                       `executeCoeur()`
      */
+    /**
+     * Changement de client (demande du porteur de projet, 2026-08-27) —
+     * modifie `Commande.client` (jamais `BonLivraison.idClient` directement,
+     * reporté par `ValiderBonLivraisonUseCase::executeCoeur()` à la
+     * recréation, comme pour tout nouveau BL) et journalise un audit
+     * `MODIFICATION` dédié sur la Commande — même patron que
+     * `ModifierCommandeUseCase::journaliserModification()`.
+     */
+    private function changerClientCommande(Commande $commande, string $nouvelIdClient, string $utilisateur): void
+    {
+        $nouveauClient = $this->clientRepository->find($nouvelIdClient);
+
+        if (!$nouveauClient instanceof Client) {
+            throw ClientObligatoireException::pourCommande();
+        }
+
+        $ancienClient = $commande->getClient();
+
+        $commande->setClient($nouveauClient);
+        $this->entityManager->flush();
+
+        $entree = $this->auditTrail->construire(
+            action: Action::MODIFICATION,
+            utilisateur: $utilisateur,
+            application: self::APPLICATION,
+            entite: 'Commande',
+            idEntite: $commande->getIdCommande(),
+            numDocument: $commande->getNumeroBonCommande(),
+            idMagasin: $commande->getIdMagasin(),
+            motif: 'Changement de client depuis la modification du bon de livraison',
+            anciennesValeurs: [
+                'idClient' => $ancienClient?->getIdClient(),
+                'nomClient' => $ancienClient?->getNom(),
+            ],
+            nouvellesValeurs: [
+                'idClient' => $nouveauClient->getIdClient(),
+                'nomClient' => $nouveauClient->getNom(),
+            ],
+        );
+
+        $this->entityManager->persist($entree);
+        $this->entityManager->flush();
+    }
+
     private function resynchroniserLigneCdeDepuisNouvellesLignes(Commande $commande, array $lignesUtiles, string $utilisateur): void
     {
         $anciennesLignes = $this->ligneCdeRepository->trouverParCommande($commande);

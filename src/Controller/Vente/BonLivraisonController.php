@@ -15,6 +15,7 @@ use App\Domain\Entity\Commande;
 use App\Domain\Entity\LigneBL;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
+use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonLivraisonExistantException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
@@ -22,8 +23,10 @@ use App\Domain\Exception\QuantiteLivreeExcedentaireException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Repository\BonLivraisonRepository;
+use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\LigneBLRepository;
+use App\Infrastructure\Repository\LigneCdeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
@@ -67,14 +70,6 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class BonLivraisonController extends AbstractController
 {
-    /**
-     * Nombre de lignes vierges affichées par défaut sur le formulaire de
-     * modification, quand elles ne suffisent pas à couvrir les lignes déjà
-     * existantes — même décision (#4, M3) que `CommandeController`/
-     * `EntreeStockController::modifier()`.
-     */
-    private const NOMBRE_LIGNES_FORMULAIRE = 10;
-
     /**
      * Permission `Permission::VALIDER_BL` : même permission que
      * `CommandeController::listerLivrables()` — celui qui peut voir la
@@ -225,6 +220,13 @@ final class BonLivraisonController extends AbstractController
      * hors périmètre), permission `Permission::VALIDER_BL` — suite
      * immédiate d'une validation, les boutons Modifier/Supprimer
      * re-vérifient `MODIFIER_BL`/`ANNULER_BL` séparément au clic.
+     *
+     * Quantité commandée par ligne (colonne ajoutée à la demande du porteur
+     * de projet, 2026-08-27) : `LigneCdeRepository::quantiteCommandeeParProduit()`
+     * par produit de la ligne — pour Cas 2/3, la `LigneCde` reflète
+     * toujours la `LigneBL` (cascade), la colonne affiche donc la même
+     * valeur que « quantité livrée » ; pour Cas 1, elle peut différer (BC
+     * livré partiellement/en plusieurs fois).
      */
     #[Route('/bons-livraison/{id}/resume', name: 'bon_livraison_resume', methods: ['GET'], requirements: ['id' => '\d+'])]
     public function resume(
@@ -232,6 +234,7 @@ final class BonLivraisonController extends AbstractController
         BonLivraisonRepository $bonLivraisonRepository,
         CommandeRepository $commandeRepository,
         LigneBLRepository $ligneBLRepository,
+        LigneCdeRepository $ligneCdeRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::VALIDER_BL);
@@ -256,9 +259,21 @@ final class BonLivraisonController extends AbstractController
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
 
+        $lignes = $ligneBLRepository->trouverParBonLivraison($bonLivraison);
+
+        $quantitesCommandees = [];
+        foreach ($lignes as $ligne) {
+            $produit = $ligne->getProduit();
+
+            if ($produit instanceof Produit) {
+                $quantitesCommandees[(string) $produit->getIdProduit()] = $ligneCdeRepository->quantiteCommandeeParProduit($commande, $produit);
+            }
+        }
+
         return $this->render('vente/bons-livraison/resume.html.twig', [
             'bonLivraison' => $bonLivraison,
-            'lignes' => $ligneBLRepository->trouverParBonLivraison($bonLivraison),
+            'lignes' => $lignes,
+            'quantitesCommandees' => $quantitesCommandees,
         ]);
     }
 
@@ -333,6 +348,8 @@ final class BonLivraisonController extends AbstractController
         ModifierAnnulerLignesBonLivraisonCommunesUseCase $useCaseLignes,
         ValidatorInterface $validator,
         PerimetreMagasinResolver $perimetreMagasinResolver,
+        StockRepository $stockRepository,
+        ClientRepository $clientRepository,
     ): Response {
         $bonLivraison = $bonLivraisonRepository->find($id);
 
@@ -362,6 +379,14 @@ final class BonLivraisonController extends AbstractController
         $ligneALigne = true === $bonLivraison->isCommun() && !$perimetre->estAdministrateur;
 
         $erreurs = [];
+
+        // `$donnees`/`$nouvelIdClient` (branche document-entier uniquement —
+        // le mécanisme ligne-à-ligne ne recrée jamais l'en-tête, ces champs
+        // n'y ont donc pas de sens) doivent survivre à un POST refusé pour
+        // repasser au template ce que l'utilisateur vient de saisir — même
+        // patron que `preparer()`.
+        $donnees = null;
+        $nouvelIdClient = null;
 
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('bon-livraison-modifier-'.$id, (string) $request->request->get('_csrf_token'))) {
@@ -444,38 +469,35 @@ final class BonLivraisonController extends AbstractController
                 // `numBonLivraison` vient TOUJOURS de l'entité `BonLivraison`
                 // déjà résolue, JAMAIS du champ posté — RG-VTE-30 impose la
                 // réutilisation du numéro d'origine lors de la recréation.
-                // Le template rend désormais ce champ en lecture seule, mais
-                // on ne fait jamais confiance au client : même un POST
-                // forgé avec un autre `num_bon_livraison` est ignoré.
+                // Le template rend ce champ en lecture seule, mais on ne
+                // fait jamais confiance au client : même un POST forgé avec
+                // un autre `num_bon_livraison` est ignoré.
                 //
-                // Fix round 1 (revue Tâche 3, régression introduite par la
-                // Tâche 2) : `numFacture`/`numProforma`/`dateLivraison`
-                // reportés depuis le `BonLivraison` EXISTANT — même principe
-                // que `numBonLivraison` ci-dessus, pas depuis un champ posté
-                // (`modifier.html.twig` n'expose d'ailleurs aucun de ces 3
-                // champs à l'utilisateur, cf. CLAUDE.md § « Modification d'un
-                // BL validé » : la recréation reporte les valeurs d'origine,
-                // elle ne les redemande pas). `?? new \DateTimeImmutable()`
-                // : `BonLivraison.DateLivraison` est NULLABLE en base
-                // (cohabitation WinDev, un très vieux BL saisi par WinDev
-                // pourrait ne pas l'avoir) alors que le DTO porte
-                // `Assert\NotBlank` sur ce champ — une modification qui ne
-                // touche même pas la date ne doit pas échouer pour autant,
-                // on retombe sur la date du jour de la modification.
+                // `numFacture`/`numProforma`/`dateLivraison`/client
+                // MODIFIABLES (demande du porteur de projet, 2026-08-27,
+                // revient sur le choix précédent de les reporter tels
+                // quels) : lus depuis le POST comme n'importe quel champ de
+                // formulaire, plus de repli automatique sur les valeurs de
+                // `$bonLivraison` — `Assert\NotBlank` sur `dateLivraison`
+                // refuse proprement une soumission sans date, exactement
+                // comme sur le formulaire de préparation initiale
+                // (`preparer()`).
                 $donnees = new ValiderBonLivraisonCommande(
                     idCommande: $commande->getIdCommande(),
                     numBonLivraison: $bonLivraison->getNumBonLivraison(),
-                    numFacture: $bonLivraison->getNumFacture(),
-                    numProforma: $bonLivraison->getNumProforma(),
-                    dateLivraison: $bonLivraison->getDateLivraison() ?? new \DateTimeImmutable(),
+                    numFacture: $this->valeurOuNull($request, 'num_facture'),
+                    numProforma: $this->valeurOuNull($request, 'num_proforma'),
+                    dateLivraison: $this->dateOuNull($request, 'date_livraison'),
                     lignes: $lignes,
                 );
+
+                $nouvelIdClient = $this->valeurOuNull($request, 'id_client');
 
                 $erreurs = $this->extraireMessages($validator->validate($donnees));
 
                 if ([] === $erreurs) {
                     try {
-                        $resultat = $useCase->execute($bonLivraison, $donnees, $utilisateur->getUserIdentifier());
+                        $resultat = $useCase->execute($bonLivraison, $donnees, $utilisateur->getUserIdentifier(), $nouvelIdClient);
 
                         $this->addFlash('success', 'Bon de livraison modifié.');
 
@@ -500,7 +522,8 @@ final class BonLivraisonController extends AbstractController
                         QuantiteLivreeExcedentaireException|
                         NumeroBonLivraisonExistantException|
                         ProduitMagasinIncompatibleException|
-                        StockInsuffisantException $exception
+                        StockInsuffisantException|
+                        ClientObligatoireException $exception
                     ) {
                         // Même patron que `preparer()` : le use case a fait
                         // `entityManager->clear()` sur ce refus métier
@@ -530,13 +553,59 @@ final class BonLivraisonController extends AbstractController
             ));
         }
 
+        // Formulaire aligné sur les formulaires d'ajout (demande du porteur
+        // de projet, 2026-08-27) : réutilise `_tableau_lignes_produits.html.twig`
+        // (recherche produit par autocomplete, `/api/vente/produits/recherche`
+        // — déjà filtrée par périmètre magasin côté serveur, compatible telle
+        // quelle avec les deux modes document-entier/ligne-à-ligne) plutôt que
+        // le menu déroulant + lignes fixes précédent. `produitsInitiaux`/
+        // `stocksInitiaux` permettent au tableau d'afficher référence/libellé/
+        // stock des lignes déjà existantes sans un aller-retour autocomplete.
+        $lignesInitiales = array_map(
+            static fn (LigneBL $ligne): array => [
+                'idProduit' => (string) $ligne->getProduit()?->getIdProduit(),
+                'quantite' => $ligne->getQuantite(),
+            ],
+            $lignesExistantes,
+        );
+
+        $produitsLignes = array_filter(array_map(
+            static fn (LigneBL $ligne): ?Produit => $ligne->getProduit(),
+            $lignesExistantes,
+        ));
+
+        $produitsInitiaux = [];
+        foreach ($produitsLignes as $produit) {
+            $produitsInitiaux[(string) $produit->getIdProduit()] = $produit;
+        }
+
+        $stocksInitiaux = $stockRepository->trouverQuantitesParProduits($produitsLignes);
+
+        // Client/facture/proforma/date modifiables (demande du porteur de
+        // projet, 2026-08-27), document-entier seulement — même patron de
+        // réaffichage que `CommandeController` (modification de BC) :
+        // `$nouvelIdClient` (soumission refusée) prime sur le client actuel
+        // de la commande, dont le nom est retrouvé pour préremplir le champ
+        // de recherche (`_champ_recherche_client.html.twig`).
+        $idClientAffiche = $nouvelIdClient ?? $commande->getClient()?->getIdClient();
+        $nomClientAffiche = '';
+        if (null !== $idClientAffiche) {
+            $clientAffiche = $nouvelIdClient
+                ? $clientRepository->find($nouvelIdClient)
+                : $commande->getClient();
+            $nomClientAffiche = $clientAffiche?->getNom() ?? '';
+        }
+
         return $this->render('vente/bons-livraison/modifier.html.twig', [
             'bonLivraison' => $bonLivraison,
             'ligneALigne' => $ligneALigne,
             'erreurs' => $erreurs,
-            'lignesExistantes' => $lignesExistantes,
-            'produits' => $produitRepository->listerVisiblesPar($perimetre),
-            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
+            'lignesInitiales' => $lignesInitiales,
+            'produitsInitiaux' => $produitsInitiaux,
+            'stocksInitiaux' => $stocksInitiaux,
+            'donnees' => $donnees,
+            'idClientInitial' => $idClientAffiche,
+            'nomClientInitial' => $nomClientAffiche,
         ]);
     }
 
