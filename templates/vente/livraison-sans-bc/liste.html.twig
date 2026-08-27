@@ -54,4 +54,18 @@
             {% endfor %}
         </tbody>
     </table>
+
+    {# Pagination (demande du porteur de projet, 2026-08-27) — même patron
+       que templates/vente/recherche/liste.html.twig. #}
+    <nav>
+        {% if page > 1 %}
+            <a class="btn btn-link" href="{{ path('livraison_sans_bc_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
+        {% endif %}
+
+        <span>Page {{ page }}</span>
+
+        {% if pageSuivanteExiste %}
+            <a class="btn btn-link" href="{{ path('livraison_sans_bc_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
+        {% endif %}
+    </nav>
 {% endblock %}

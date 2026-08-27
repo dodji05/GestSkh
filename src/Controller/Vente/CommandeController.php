@@ -274,6 +274,7 @@ final class CommandeController extends AbstractController
         LigneCdeRepository $ligneCdeRepository,
         EtatCommandeCalculateur $etatCommandeCalculateur,
         PerimetreMagasinResolver $perimetreMagasinResolver,
+        StockRepository $stockRepository,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::CREER_COMMANDE);
 
@@ -307,9 +308,22 @@ final class CommandeController extends AbstractController
             return $this->redirectToRoute('commande_livrables');
         }
 
+        $lignes = $ligneCdeRepository->findBy(['commande' => $commande]);
+
+        // Stock affiché (demande du porteur de projet, 2026-08-27) — même
+        // patron que `BonLivraisonController::preparer()`/`modifier()` :
+        // `StockRepository::trouverQuantitesParProduits()` sur les produits
+        // des lignes de la commande.
+        $produitsLignes = array_filter(array_map(
+            static fn (LigneCde $ligne): ?Produit => $ligne->getProduit(),
+            $lignes,
+        ));
+        $stocksInitiaux = $stockRepository->trouverQuantitesParProduits($produitsLignes);
+
         return $this->render('vente/commandes/confirmation.html.twig', [
             'commande' => $commande,
-            'lignes' => $ligneCdeRepository->findBy(['commande' => $commande]),
+            'lignes' => $lignes,
+            'stocksInitiaux' => $stocksInitiaux,
         ]);
     }
 
@@ -473,6 +487,13 @@ final class CommandeController extends AbstractController
     }
 
     /**
+     * Taille de page fixe — même valeur et même raisonnement que
+     * `RechercheVenteController::TAILLE_PAGE` (pas de justification métier
+     * plus fine disponible, signalée comme telle plutôt que devinée).
+     */
+    private const TAILLE_PAGE = 50;
+
+    /**
      * Écran de gestion : tous les BC de Cas 1 (`ALC`) et Cas 2 (`SBC`)
      * visibles par l'utilisateur, avec les actions adaptées à leur
      * type/état — docs/superpowers/specs/2026-08-23-liste-gestion-bons-commande-design.md.
@@ -480,9 +501,19 @@ final class CommandeController extends AbstractController
      * lien) et de `RechercheVenteController::liste()` (recherche avancée en
      * lecture seule, UC-M4-08) : cet écran est le point d'entrée quotidien
      * de gestion (voir, modifier, générer le BL, régulariser, supprimer).
+     *
+     * Pagination (demande du porteur de projet, 2026-08-27) : même patron
+     * que `RechercheVenteController::liste()` — `?page=`, taille fixe,
+     * `self::TAILLE_PAGE + 1` lignes demandées pour détecter une page
+     * suivante sans `COUNT()` séparé. Corrige au passage le N+1 déjà
+     * partiellement traité (fix N-1 ci-dessous, conservé) : ce dernier
+     * limitait `etatLivraison()` aux SEULES commandes `ALC`, mais restait
+     * O(n) sur le nombre TOTAL de BC `ALC` visibles (839 mesurées) — borné
+     * ici au nombre de BC `ALC` de la SEULE page affichée.
      */
     #[Route('/commandes', name: 'commande_liste', methods: ['GET'])]
     public function liste(
+        Request $request,
         CommandeRepository $commandeRepository,
         EtatCommandeCalculateur $etatCommandeCalculateur,
         PerimetreMagasinResolver $perimetreMagasinResolver,
@@ -493,14 +524,27 @@ final class CommandeController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $commandes = $commandeRepository->listerToutesVisiblesPar($perimetre);
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
+        $commandes = $commandeRepository->listerToutesVisiblesPar(
+            $perimetre,
+            limite: self::TAILLE_PAGE + 1,
+            offset: $offset,
+        );
+
+        $pageSuivanteExiste = \count($commandes) > self::TAILLE_PAGE;
+        if ($pageSuivanteExiste) {
+            $commandes = \array_slice($commandes, 0, self::TAILLE_PAGE);
+        }
 
         // Fix N-1 (revue finale) : `etatLivraison()` n'est utilisé par le
         // template QUE dans la branche `commande.type == 'ALC'`
         // (`templates/vente/commandes/liste-gestion.html.twig`) — un SBC
         // affiche l'état de régularisation, jamais `etatsLivraison[...]`.
-        // Le calculer pour les 839 SBC en plus des 15 ALC (mesuré) produisait
-        // un N+1 massif (~3861 requêtes SQL) sans jamais être lu.
+        // Le calculer pour tous les SBC en plus des ALC produisait un N+1
+        // massif sans jamais être lu — désormais borné en plus à la SEULE
+        // page affichée (pagination ci-dessus).
         $etatsLivraison = [];
         foreach ($commandes as $commande) {
             if ('ALC' !== $commande->getType()) {
@@ -513,6 +557,8 @@ final class CommandeController extends AbstractController
         return $this->render('vente/commandes/liste-gestion.html.twig', [
             'commandes' => $commandes,
             'etatsLivraison' => $etatsLivraison,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
         ]);
     }
 

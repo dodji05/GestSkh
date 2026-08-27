@@ -87,23 +87,58 @@ class CommandeRepository extends ServiceEntityRepository
      * par défaut (Cas 3, déjà soldé et auto-régularisé à la création — voir
      * la spec de ce lot).
      *
+     * Pagination (demande du porteur de projet, 2026-08-27 — même patron que
+     * `rechercherDocumentsVente()`/`RechercheVenteController::liste()`) :
+     * `$limite`/`$offset` sont appliqués AU NIVEAU SQL (`setMaxResults()`/
+     * `setFirstResult()`), AVANT le filtrage PHP par `estVisiblePar()` —
+     * borne le nombre de lignes chargées, et donc le nombre de requêtes N+1
+     * exécutées ensuite par l'appelant (`EtatCommandeCalculateur::etatLivraison()`,
+     * une par commande `ALC` affichée). Même limite connue que
+     * `rechercherDocumentsVente()` : pour un non-administrateur, un document
+     * `commun` filtré a posteriori par `estVisiblePar()` peut faire
+     * apparaître moins de `$limite` lignes visibles qu'attendu sur une page
+     * — acceptée telle quelle, cohérente avec le patron déjà revu.
+     *
      * @param list<string> $typesInclus
      *
      * @return list<Commande>
      */
-    public function listerToutesVisiblesPar(PerimetreMagasin $perimetre, array $typesInclus = ['ALC', 'SBC']): array
-    {
+    public function listerToutesVisiblesPar(
+        PerimetreMagasin $perimetre,
+        array $typesInclus = ['ALC', 'SBC'],
+        ?int $limite = null,
+        ?int $offset = null,
+    ): array {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return [];
         }
 
-        /** @var list<Commande> $commandes */
-        $commandes = $this->createQueryBuilder('c')
+        // N+1 (demande du porteur de projet, 2026-08-27) : les 3 templates
+        // consommateurs (`liste-gestion`/`livraison-sans-bc`/`vente-directe`)
+        // affichent `commande.client.nom` sur CHAQUE ligne — sans ce
+        // `leftJoin`/`addSelect`, chaque accès déclenche une requête de
+        // chargement paresseux séparée sur le proxy `Client` (une par
+        // commande affichée). `leftJoin` (pas `join`) : `Commande.client`
+        // est `nullable: false` en pratique mais rien ne l'impose au niveau
+        // SQL/legacy, ne pas exclure une commande orpheline par erreur.
+        $qb = $this->createQueryBuilder('c')
+            ->leftJoin('c.client', 'cl')
+            ->addSelect('cl')
             ->andWhere('c.type IN (:types)')
             ->setParameter('types', $typesInclus)
             ->orderBy('c.dateCommande', 'DESC')
-            ->getQuery()
-            ->getResult();
+            ->addOrderBy('c.idCommande', 'DESC');
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
+        }
+
+        /** @var list<Commande> $commandes */
+        $commandes = $qb->getQuery()->getResult();
 
         return array_values(array_filter(
             $commandes,

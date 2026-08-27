@@ -15,6 +15,7 @@
         <thead>
             <tr>
                 <th>Produit</th>
+                <th>Stock disponible</th>
                 <th>Quantité</th>
             </tr>
         </thead>
@@ -22,6 +23,7 @@
             {% for ligne in lignes %}
                 <tr>
                     <td>{{ ligne.reference }} — {{ ligne.libProd }}</td>
+                    <td>{{ ligne.produit ? (stocksInitiaux[ligne.produit.idProduit] ?? 0) : '—' }}</td>
                     <td>{{ ligne.quantite }}</td>
                 </tr>
             {% endfor %}

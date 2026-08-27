@@ -83,14 +83,26 @@ final class VenteDirecteController extends AbstractController
     private const NOMBRE_LIGNES_FORMULAIRE = 10;
 
     /**
+     * Taille de page fixe — même valeur et même raisonnement que
+     * `RechercheVenteController::TAILLE_PAGE`/`CommandeController::TAILLE_PAGE`.
+     */
+    private const TAILLE_PAGE = 50;
+
+    /**
      * Réorganisation menu (2026-08-23) : le menu « Vente directe » redirige
      * désormais vers cette liste plutôt que directement vers le formulaire
      * — le bouton « Nouveau » de la vue mène à `vente_directe_nouveau`.
      * Réutilise `CommandeRepository::listerToutesVisiblesPar()` (déjà
      * écrite pour la liste de gestion des BC), filtrée sur `VD` uniquement.
+     *
+     * Pagination (demande du porteur de projet, 2026-08-27) : même patron
+     * que `CommandeController::liste()`/`RechercheVenteController::liste()`
+     * — `?page=`, taille fixe, `self::TAILLE_PAGE + 1` lignes demandées pour
+     * détecter une page suivante sans `COUNT()` séparé.
      */
     #[Route('/vente-directe', name: 'vente_directe_liste', methods: ['GET'])]
     public function liste(
+        Request $request,
         CommandeRepository $commandeRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
@@ -100,10 +112,25 @@ final class VenteDirecteController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $commandes = $commandeRepository->listerToutesVisiblesPar($perimetre, ['VD']);
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
+        $commandes = $commandeRepository->listerToutesVisiblesPar(
+            $perimetre,
+            ['VD'],
+            limite: self::TAILLE_PAGE + 1,
+            offset: $offset,
+        );
+
+        $pageSuivanteExiste = \count($commandes) > self::TAILLE_PAGE;
+        if ($pageSuivanteExiste) {
+            $commandes = \array_slice($commandes, 0, self::TAILLE_PAGE);
+        }
 
         return $this->render('vente/vente-directe/liste.html.twig', [
             'commandes' => $commandes,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
         ]);
     }
 
