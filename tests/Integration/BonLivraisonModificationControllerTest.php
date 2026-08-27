@@ -618,6 +618,129 @@ final class BonLivraisonModificationControllerTest extends WebTestCase
     }
 
     // -----------------------------------------------------------------
+    // 6. Cascade Commande — Cas 2/3 désormais autorisés sur modifier()/
+    // annuler() (spec 2026-08-27-ecran-resume-bl-design.md §3/§4).
+    // -----------------------------------------------------------------
+
+    public function testAnnulerUnBlVenteDirecteViaHttpSupprimeAussiLaCommandeAutoGeneree(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t8-vd-ann', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        $idCommande = $bonLivraison->getCommande()?->getIdCommande();
+        self::assertNotNull($idCommande);
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseIsSuccessful('Un BL VD doit désormais accéder à l\'écran d\'annulation (plus de 403).');
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()), [
+            '_csrf_token' => $csrfToken,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertFalse($commandeApres, 'La Commande VD auto-générée doit avoir été supprimée en cascade via la requête HTTP.');
+    }
+
+    public function testAnnulerUnBlSbcNonRegulariseViaHttpSupprimeAussiLaCommandeAutoGeneree(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t8-sbc-ann', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $idCommande = $bonLivraison->getCommande()?->getIdCommande();
+        self::assertNotNull($idCommande);
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseIsSuccessful('Un BL SBC non régularisé doit désormais accéder à l\'écran d\'annulation (plus de 403).');
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/annuler', $bonLivraison->getIdBonLivraison()), [
+            '_csrf_token' => $csrfToken,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
+        self::assertFalse($commandeApres, 'La Commande SBC non régularisée doit avoir été supprimée en cascade via la requête HTTP.');
+    }
+
+    public function testModifierUnBlVenteDirecteViaHttpEstAccepteEtResynchroniseLesLigneCde(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t8-vd-mod', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $bonLivraison = $this->validerVenteDirecteJetable($produit, 5);
+        $numBonLivraison = $bonLivraison->getNumBonLivraison();
+        $idCommande = $bonLivraison->getCommande()?->getIdCommande();
+        self::assertNotNull($idCommande);
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseIsSuccessful('Un BL VD doit désormais accéder au formulaire de modification (plus de 403).');
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()), [
+            'num_bon_livraison' => $numBonLivraison,
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '9']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$idCommande]);
+        self::assertCount(1, $ligneCdeApres);
+        self::assertSame('9', (string) $ligneCdeApres[0]['Quantité'], 'La LigneCde doit avoir été resynchronisée via la requête HTTP.');
+    }
+
+    public function testModifierUnBlSbcRegulariseViaHttpEstAccepteMaisNeTouchePasLesLigneCde(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('t8-sbc-reg-mod', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $bonLivraison = $this->validerLivraisonSansBonCommandeJetable($produit, 5);
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+
+        $regulariserCommandeUseCase = self::getContainer()->get(\App\Application\UseCase\RegulariserCommandeUseCase::class);
+        $regulariserCommandeUseCase->execute(
+            $commande,
+            new \App\Application\Command\RegulariserCommandeCommande(numeroBonCommande: 'BC-REEL-'.substr(uniqid(), -8)),
+            'testeur.t8-sbc-reg-mod',
+        );
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()));
+        self::assertResponseIsSuccessful('Un BL SBC régularisé doit accéder au formulaire de modification, traité comme le Cas 1.');
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/modifier', $bonLivraison->getIdBonLivraison()), [
+            'num_bon_livraison' => $bonLivraison->getNumBonLivraison(),
+            'lignes' => [0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '2']],
+            '_csrf_token' => $csrfToken,
+        ]);
+        self::assertResponseRedirects('/commandes/livrables');
+
+        $ligneCdeApres = $this->connection->fetchAllAssociative('SELECT * FROM LigneCde WHERE IDCommande = ?', [$commande->getIdCommande()]);
+        self::assertCount(1, $ligneCdeApres);
+        self::assertSame('5', (string) $ligneCdeApres[0]['Quantité'], 'Une Commande régularisée garde sa LigneCde d\'origine : jamais resynchronisée, même via HTTP.');
+    }
+
+    // -----------------------------------------------------------------
     // 7. Finding Important I-1 — soumission vide sur modifier() (ligne à
     // ligne) refusée, jamais interprétée comme une annulation silencieuse.
     // -----------------------------------------------------------------
