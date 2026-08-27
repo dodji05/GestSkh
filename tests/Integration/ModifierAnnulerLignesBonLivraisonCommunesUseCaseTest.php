@@ -649,6 +649,202 @@ final class ModifierAnnulerLignesBonLivraisonCommunesUseCaseTest extends KernelT
         self::assertSame('15', (string) $ligneCdeApres['Quantité'], 'La LigneCde doit avoir suivi la nouvelle quantité livrée (resync post-recréation).');
     }
 
+    /**
+     * Finding Important #4.1 (revue finale whole-branch) — test de
+     * concurrence sur le verrou pessimiste `Commande` ajouté par le fix
+     * Important #1. Même patron de simulation que le fix I-2 documenté sur
+     * `ModifierAnnulerBonLivraisonUseCase::execute()` : une écriture SQL
+     * DIRECTE, via la connexion DBAL, CONTOURNE volontairement
+     * l'EntityManager pour simuler le COMMIT d'une AUTRE session — invisible
+     * à l'objet PHP `$commande` déjà chargé en mémoire (via l'association
+     * `$bonLivraison->getCommande()`), exactement comme le contrôleur le
+     * chargerait avant l'ouverture de la transaction de ce use case.
+     *
+     * Contrairement à `GestionnaireStockConcurrenceTest` (vrais
+     * sous-processus, nécessaires pour la concurrence RÉELLE sur un verrou
+     * de LIGNE `Stock`), une seule connexion suffit ici : il ne s'agit pas
+     * de prouver qu'un VRAI verrou bloque un VRAI second processus, mais que
+     * la RELECTURE sous verrou pessimiste RAFRAÎCHIT bien l'entité depuis la
+     * base (`EntityManager::find()` avec un `LockMode`, cf. commentaire du
+     * fix) plutôt que de réutiliser silencieusement l'objet PHP périmé déjà
+     * présent dans l'identity map — c'est exactement le mécanisme que le fix
+     * Important #1 ajoute.
+     *
+     * Scénario : BL `commun` Cas 2 (SBC) non régularisé, deux magasins.
+     * Après validation, une régularisation CONCURRENTE de la Commande est
+     * simulée (SQL direct). Le magasinier 1 modifie ensuite SA portion : la
+     * LigneBL doit changer (le mécanisme ligne à ligne reste inconditionnel
+     * sur les lignes), mais les LigneCde ne doivent PAS être resynchronisées
+     * — la relecture sous verrou doit avoir vu `EstRegularise = true` et
+     * donc traité la commande comme le Cas 1 (jamais touchée).
+     */
+    public function testLeVerrouPessimisteSurCommandeDetecteUneRegularisationConcurrenteEtNeResynchronisePasLesLigneCde(): void
+    {
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 20);
+        $this->approvisionnerJetable($produit2, 20);
+
+        $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: true,
+            numBonLivraison: $this->numeroJetable('BLSBC-TOCTOU'),
+            lignes: [
+                new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '10'),
+                new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '10'),
+            ],
+        );
+        $bonLivraison = $this->validerLivraisonSansBonCommandeUseCase->execute($donnees, 'testeur.toctou')->bonLivraison;
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+        self::assertTrue($commande->estAutoGenereeModifiable(), 'Précondition : SBC non régularisé, encore modifiable/cascadable.');
+
+        $ligneCdeAvant = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ? ORDER BY IDProduit',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(2, $ligneCdeAvant);
+
+        // Régularisation CONCURRENTE simulée : commit d'une AUTRE session,
+        // contourne volontairement l'EntityManager.
+        $this->connection->executeStatement(
+            'UPDATE Commande SET EstRegularise = 1 WHERE IDCommande = ?',
+            [$commande->getIdCommande()],
+        );
+
+        // Précondition du test : l'objet PHP déjà chargé reste PÉRIMÉ tant
+        // qu'il n'est pas explicitement relu — sans le fix, c'est CET objet
+        // (retourné par `$bonLivraison->getCommande()` dans le use case) que
+        // `estAutoGenereeModifiable()` testerait, à tort.
+        self::assertFalse($commande->isEstRegularise(), 'L\'entité PHP en mémoire doit rester périmée avant relecture sous verrou (précondition du scénario de course).');
+
+        $perimetreMagasin1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+
+        $this->useCase->execute(
+            $bonLivraison,
+            $perimetreMagasin1,
+            [new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '6')],
+            'magasinier1.toctou',
+        );
+
+        // La LigneBL a bien changé : le mécanisme ligne à ligne lui-même
+        // reste inconditionnel.
+        $ligneBLApres = $this->connection->fetchAssociative(
+            'SELECT * FROM LigneBL WHERE IDBonLivraison = ? AND IDProduit = ?',
+            [$bonLivraison->getIdBonLivraison(), $produit1->getIdProduit()],
+        );
+        self::assertNotFalse($ligneBLApres);
+        self::assertSame('6', (string) $ligneBLApres['Quantité'], 'La ligne du BL doit avoir été modifiée normalement.');
+
+        // Les LigneCde, elles, doivent être restées EXACTEMENT comme avant :
+        // la commande vient d'être régularisée (vue par la relecture sous
+        // verrou), donc traitée comme le Cas 1 — jamais resynchronisée.
+        $ligneCdeApres = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ? ORDER BY IDProduit',
+            [$commande->getIdCommande()],
+        );
+        self::assertSame(
+            $ligneCdeAvant,
+            $ligneCdeApres,
+            'Sans le fix Important #1, la commande venant d\'être régularisée aurait quand même été resynchronisée (LigneCde écrasées) car le use case aurait utilisé l\'objet Commande PÉRIMÉ (EstRegularise encore false en mémoire).',
+        );
+    }
+
+    /**
+     * Finding Important #4.2 (revue finale whole-branch) — test de
+     * non-régression, garde-fou direct pour le bug corrigé par le fix
+     * Important #1 : sur un BL `commun` Cas 2 (SBC) DÉJÀ régularisé (même en
+     * concurrence avec le formulaire ouvert), une ANNULATION ligne à ligne
+     * de la portion d'un magasinier ne doit JAMAIS toucher aux `LigneCde` de
+     * la commande — contrairement au cas auto-généré non régularisé
+     * (`testAnnulationDeLaPortionRestockeSansToucherAuMagasinDeLAutre` ne
+     * couvre que la partie LigneBL/stock ; ce test-ci vérifie spécifiquement
+     * le pont vers `LigneCde`, jamais exercé par les tests existants pour
+     * une annulation régularisée).
+     *
+     * Aurait ÉCHOUÉ avant le fix Important #1 : sans la relecture sous
+     * verrou pessimiste, le use case aurait utilisé l'objet `Commande`
+     * périmé (`EstRegularise` encore `false` en mémoire), traité la
+     * commande comme encore auto-générée modifiable, et appelé
+     * `resynchroniserLigneCde()` — qui aurait alors RECONSTRUIT les
+     * `LigneCde` à partir des SEULES `LigneBL` restantes après annulation de
+     * la portion du magasin 1 (donc SANS la ligne du magasin 1),
+     * détruisant silencieusement la vraie quantité commandée par le client
+     * pour ce produit.
+     */
+    public function testSurUneCommandeSbcDejaRegulariseeLAnnulationLigneALigneNeTouchePasLesLigneCde(): void
+    {
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 20);
+        $this->approvisionnerJetable($produit2, 20);
+
+        $donnees = new ValiderLivraisonSansBonCommandeCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: true,
+            numBonLivraison: $this->numeroJetable('BLSBC-GARDE'),
+            lignes: [
+                new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '10'),
+                new LigneLivraisonSansBonCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '10'),
+            ],
+        );
+        $bonLivraison = $this->validerLivraisonSansBonCommandeUseCase->execute($donnees, 'testeur.garde-sbc')->bonLivraison;
+        $commande = $bonLivraison->getCommande();
+        self::assertNotNull($commande);
+        self::assertTrue($commande->estAutoGenereeModifiable(), 'Précondition avant régularisation.');
+
+        $ligneCdeAvant = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ? ORDER BY IDProduit',
+            [$commande->getIdCommande()],
+        );
+        self::assertCount(2, $ligneCdeAvant);
+
+        // Régularisation — CONCURRENTE (SQL direct, même patron que le test
+        // de concurrence ci-dessus) : simule le vrai scénario multi-requête
+        // (formulaire ouvert par le magasinier 1 pendant qu'un autre
+        // utilisateur régularise la commande).
+        $this->connection->executeStatement(
+            'UPDATE Commande SET EstRegularise = 1 WHERE IDCommande = ?',
+            [$commande->getIdCommande()],
+        );
+
+        $perimetreMagasin1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+
+        // Annulation PURE de la portion du magasin 1 (liste vide).
+        $this->useCase->execute(
+            $bonLivraison,
+            $perimetreMagasin1,
+            [],
+            'magasinier1.garde-sbc-regularise',
+        );
+
+        $lignesBLMagasin1Apres = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneBL WHERE IDBonLivraison = ? AND IDProduit = ?',
+            [$bonLivraison->getIdBonLivraison(), $produit1->getIdProduit()],
+        );
+        self::assertCount(0, $lignesBLMagasin1Apres, 'La LigneBL du magasin 1 doit avoir disparu (annulation pure de sa portion).');
+
+        // Les LigneCde, elles, doivent rester EXACTEMENT comme avant : la
+        // commande est régularisée, jamais resynchronisée, même après une
+        // annulation de portion. C'est le scénario qui aurait échoué avant
+        // le fix Important #1.
+        $ligneCdeApres = $this->connection->fetchAllAssociative(
+            'SELECT * FROM LigneCde WHERE IDCommande = ? ORDER BY IDProduit',
+            [$commande->getIdCommande()],
+        );
+        self::assertSame(
+            $ligneCdeAvant,
+            $ligneCdeApres,
+            'La LigneCde du produit du magasin 1 (encore commandée par le VRAI client) ne doit JAMAIS disparaître à cause d\'une annulation de livraison sur une commande déjà régularisée.',
+        );
+    }
+
     private function validerBLJetable(Commande $commande, string $numBonLivraison, array $quantitesParIdProduit): BonLivraison
     {
         $lignes = [];
