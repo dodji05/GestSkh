@@ -264,19 +264,13 @@ final class BonLivraisonController extends AbstractController
      * rapport de tâche plutôt que d'inventer une route « afficher » hors
      * périmètre de ce brief.
      *
-     * **Restriction TEMPORAIRE Cas 1 (`ALC`) UNIQUEMENT** (finding Critique
-     * C-1, revue finale whole-branch du sous-lot ④, décidée avec le porteur
-     * de projet) : `refuserSiCommandeNonAlc()` est appelée — voir le
-     * docblock de cette méthode privée pour le détail des deux mécanismes
-     * concrets qu'elle empêche (RG-VTE-05 cassée en modification, commande
-     * fantôme en annulation). **Ordre corrigé en round 2 de la revue
-     * finale** : le cloisonnement (`estVisiblePar()`) passe TOUJOURS en
-     * premier, avant ce refus de type — un utilisateur hors périmètre ne
-     * doit jamais recevoir une réponse qui diffère selon le type de la
-     * commande (403 « type non disponible » vs 404), ce qui révélerait
-     * l'existence et le type d'un document qu'il ne devrait même pas
-     * pouvoir soupçonner. La permission (`denyAccessUnlessGranted`) reste
-     * ensuite, comme avant.
+     * **Restriction ALC-only LEVÉE** (spec 2026-08-27-ecran-resume-bl-design.md
+     * §3) : la cascade Commande (suppression/resync du BC auto-généré, Cas
+     * 2 SBC non régularisé/Cas 3 VD) est désormais portée par
+     * `ModifierAnnulerBonLivraisonUseCase`/
+     * `ModifierAnnulerLignesBonLivraisonCommunesUseCase` eux-mêmes
+     * (`Commande::estAutoGenereeModifiable()`) — ce contrôleur n'a plus
+     * besoin de connaître le type de la commande pour refuser l'accès.
      */
     #[Route('/bons-livraison/{id}/modifier', name: 'bon_livraison_modifier', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function modifier(
@@ -307,19 +301,12 @@ final class BonLivraisonController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        // Cloisonnement AVANT le refus de type (fix revue finale round 2) :
-        // un utilisateur hors périmètre ne doit jamais recevoir la moindre
-        // information distincte selon le type de la commande (VD/SBC vs
-        // ALC) — un tel utilisateur ne devrait même pas savoir que ce
-        // document existe. `estVisiblePar()` reste donc le tout premier
-        // filtre, toujours un 404 générique ; `refuserSiCommandeNonAlc()`
-        // n'est atteinte qu'après, pour quelqu'un qui peut déjà voir le
-        // document.
+        // Cloisonnement : un utilisateur hors périmètre ne doit jamais
+        // recevoir la moindre information sur ce document — `estVisiblePar()`
+        // reste donc le tout premier filtre, toujours un 404 générique.
         if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
-
-        $this->refuserSiCommandeNonAlc($commande);
 
         $this->denyAccessUnlessGranted(Permission::MODIFIER_BL, $bonLivraison);
 
@@ -494,15 +481,13 @@ final class BonLivraisonController extends AbstractController
      * `$nouvellesValeurs = null` / `$nouvellesLignesDuPerimetre = []` :
      * annulation PURE, jamais de recréation.
      *
-     * **Restriction TEMPORAIRE Cas 1 (`ALC`) UNIQUEMENT** (finding Critique
-     * C-1, revue finale whole-branch du sous-lot ④, décidée avec le porteur
-     * de projet) : même `refuserSiCommandeNonAlc()` que `modifier()`, appelée
-     * au même point — APRÈS le cloisonnement (`estVisiblePar()`), voir son
-     * docblock pour la raison de cet ordre (round 2 de la revue finale).
-     * Sur `annuler()` en particulier, une annulation VD/SBC
-     * laisserait une COMMANDE FANTÔME : le BC auto-généré resterait en base
-     * bloqué en régularisation à vie (`SBC`) ou soldé sans aucune livraison
-     * réelle (`VD`), sans qu'aucun mécanisme existant ne le nettoie.
+     * **Restriction ALC-only LEVÉE** (spec 2026-08-27-ecran-resume-bl-design.md
+     * §3) : la cascade Commande (suppression/resync du BC auto-généré, Cas
+     * 2 SBC non régularisé/Cas 3 VD) est désormais portée par
+     * `ModifierAnnulerBonLivraisonUseCase`/
+     * `ModifierAnnulerLignesBonLivraisonCommunesUseCase` eux-mêmes
+     * (`Commande::estAutoGenereeModifiable()`) — ce contrôleur n'a plus
+     * besoin de connaître le type de la commande pour refuser l'accès.
      */
     #[Route('/bons-livraison/{id}/annuler', name: 'bon_livraison_annuler', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function annuler(
@@ -531,13 +516,11 @@ final class BonLivraisonController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        // Cloisonnement AVANT le refus de type — même correctif et même
-        // raison que `modifier()` (voir son commentaire).
+        // Cloisonnement — même correctif et même raison que `modifier()`
+        // (voir son commentaire).
         if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
             throw $this->createNotFoundException('Bon de livraison introuvable.');
         }
-
-        $this->refuserSiCommandeNonAlc($commande);
 
         $this->denyAccessUnlessGranted(Permission::ANNULER_BL, $bonLivraison);
 
@@ -575,57 +558,6 @@ final class BonLivraisonController extends AbstractController
             'ligneALigne' => $ligneALigne,
             'lignesExistantes' => $lignesExistantes,
         ]);
-    }
-
-    /**
-     * Finding Critique C-1 (revue finale whole-branch du sous-lot ④, décidée
-     * avec le porteur de projet) — factorisée pour `modifier()` ET
-     * `annuler()` (pas de logique dupliquée, brief point 2).
-     *
-     * POURQUOI cette restriction existe (brief point 3), les DEUX mécanismes
-     * concrets qu'elle empêche :
-     * - **Modification (Cas 3 `VD` ou Cas 2 `SBC`)** : `ModifierAnnulerBonLivraisonUseCase`
-     *   annule puis recrée le `BonLivraison`, mais ne touche JAMAIS au BC
-     *   auto-généré (`Commande`) ni à ses `LigneCde` — RG-VTE-05 (cohérence
-     *   BC↔BL) se retrouve cassée : le BC garde ses anciennes lignes/quantités
-     *   alors que le BL vient d'en recevoir de nouvelles.
-     * - **Annulation (Cas 3 `VD` ou Cas 2 `SBC`)** : le BL est supprimé mais
-     *   le BC auto-généré, lui, reste en base — une COMMANDE FANTÔME : pour
-     *   `SBC` (`EstRegularise=0`), elle reste bloquée À VIE dans l'écran de
-     *   régularisation (plus aucun BL derrière) ; pour `VD`
-     *   (`EstRegularise=1` dès la création), elle apparaît comme une vente
-     *   soldée sans qu'aucune livraison n'ait jamais réellement eu lieu.
-     *
-     * PAS une règle métier permanente de la matrice des règles (07) :
-     * restriction TEMPORAIRE de ce sous-lot, traitement dédié reporté à un
-     * sous-lot futur (brief). Le Cas 1 (`ALC`) reste seul concerné par
-     * `modifier()`/`annuler()` pour l'instant.
-     *
-     * `createAccessDeniedException()` (→ 403) plutôt qu'un 404 : le document
-     * existe et est visible dans le périmètre de l'utilisateur, ce n'est pas
-     * un problème de cloisonnement — un 404 mentirait sur son existence.
-     * Plutôt qu'un message d'erreur silencieux ou un flash+redirection, un
-     * refus HTTP explicite avec message clair est plus honnête sur l'état
-     * réel du système (brief point 1).
-     *
-     * ORDRE D'APPEL — délibérément AVANT le cloisonnement/la permission
-     * (brief point 1, décision actée avec le porteur de projet) : cette
-     * restriction est une limite de FONCTIONNALITÉ (« pas encore disponible
-     * pour ce type de vente »), pas un contrôle de sécurité par périmètre —
-     * elle s'applique UNIFORMÉMENT, quel que soit l'utilisateur. Elle est
-     * néanmoins appelée seulement APRÈS que le BL a été résolu et sa
-     * Commande chargée : un identifiant de BL totalement inexistant continue
-     * de recevoir le 404 habituel avant même d'atteindre ce contrôle.
-     */
-    private function refuserSiCommandeNonAlc(Commande $commande): void
-    {
-        if ('ALC' !== $commande->getType()) {
-            throw $this->createAccessDeniedException(sprintf(
-                "La modification et l'annulation d'un bon de livraison ne sont pas encore disponibles pour ce type de vente (%s). "
-                .'Cette fonctionnalité est réservée aux livraisons issues d\'un bon de commande (Cas 1) pour le moment.',
-                (string) $commande->getType(),
-            ));
-        }
     }
 
     /**
