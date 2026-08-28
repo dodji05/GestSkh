@@ -194,6 +194,55 @@ final class CommandeListeParEtatControllerTest extends WebTestCase
         self::assertStringNotContainsString('BC-ETL-HORS-PERIODE', $texte);
     }
 
+    /**
+     * Finding Important #2 (revue finale) : le filtre par état s'applique
+     * APRÈS le chargement de la page SQL (triée par date décroissante) —
+     * une commande livrée plus ancienne que 50 commandes en cours peut donc
+     * tomber sur une page 2, laissant la page 1 vide. Le message affiché
+     * dans ce cas doit être différent de "Aucun bon de commande." (qui
+     * laisserait croire qu'aucune commande livrée n'existe).
+     */
+    public function testPageVideAvecPageSuivanteAfficheUnMessageDifferentDAucunBonDeCommande(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('etl-pagevide', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $produit = $this->creerProduitJetable();
+        $this->approvisionnerJetable($produit, 100);
+
+        // Commande livrée, datée AVANT les 50 commandes en cours ci-dessous
+        // (tri par date décroissante : elle tombera donc après elles, sur
+        // la page 2).
+        $commandeLivree = $this->creerCommandeAlcJetableADate($produit, new \DateTimeImmutable('2020-06-01'), 'BC-ETL-PAGEVIDE-LIVREE', 1);
+        $this->validerBLJetable($commandeLivree, $produit, 1);
+
+        for ($i = 0; $i < 50; ++$i) {
+            $this->creerCommandeAlcJetableADate($produit, new \DateTimeImmutable('2020-06-15'), 'BC-ETL-PAGEVIDE-ENCOURS-'.$i, 1);
+        }
+
+        // Fenêtre de dates restreinte à ce jeu de données jetable, pour
+        // isoler le scénario des commandes déjà présentes en base (fixtures
+        // partagées avec d'autres tests d'intégration).
+        $fenetre = 'date_debut=2020-06-01&date_fin=2020-06-15';
+
+        // Page 1 : les 50 commandes en cours occupent toute la page —
+        // aucune commande livrée visible, mais il en existe (page 2).
+        $crawlerPage1 = $this->client->request('GET', '/commandes/livrees?'.$fenetre);
+        self::assertResponseIsSuccessful();
+        $textePage1 = $crawlerPage1->text();
+
+        self::assertStringNotContainsString('BC-ETL-PAGEVIDE-LIVREE', $textePage1);
+        self::assertStringContainsString('Aucune commande dans cet état sur cette page', $textePage1);
+        self::assertStringNotContainsString('Aucun bon de commande.', $textePage1);
+
+        // Page 2 : la commande livrée y apparaît bien.
+        $crawlerPage2 = $this->client->request('GET', '/commandes/livrees?'.$fenetre.'&page=2');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('BC-ETL-PAGEVIDE-LIVREE', $crawlerPage2->text());
+    }
+
     private function creerProduitJetable(): Produit
     {
         $commande = new CreerModifierProduitCommande(

@@ -103,7 +103,13 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="{{ etatFiltre is null ? 5 : 4 }}">Aucun bon de commande.</td>
+                    <td colspan="{{ etatFiltre is null ? 5 : 4 }}">
+                        {% if pageSuivanteExiste %}
+                            Aucune commande dans cet état sur cette page — essayez la page suivante.
+                        {% else %}
+                            Aucun bon de commande.
+                        {% endif %}
+                    </td>
                 </tr>
             {% endfor %}
         </tbody>
