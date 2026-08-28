@@ -9,12 +9,15 @@ use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\GenererCodesBarresManquantsUseCase;
 use App\Application\UseCase\ListerMagasinsUseCase;
 use App\Application\UseCase\SupprimerProduitUseCase;
+use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\User;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
 use App\Domain\Exception\SuppressionProduitImpossibleException;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\MouvementStockRepository;
 use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -198,6 +201,77 @@ final class ProduitController extends AbstractController
         }
 
         return $this->redirectToRoute('produit_liste');
+    }
+
+    /**
+     * Fiche détaillée d'un produit (demande du porteur de projet, 2026-08-28) :
+     * stock actuel/virtuel + totaux approvisionné/sorti + 3 onglets
+     * (Mouvements/Entrées/Sorties). UNE SEULE requête
+     * (`MouvementStockRepository::historiqueParProduit()`, déjà existante,
+     * INCHANGÉE — voir son docblock, consommée aussi par
+     * `ControleurCoherenceStock` qui dépend de son tri ASC) alimente tout :
+     * totaux et les 3 onglets en sont dérivés en PHP, sans requête
+     * supplémentaire. Cloisonnement : même patron EXACT que `formulaire()`
+     * ci-dessus (404 générique, jamais 403, si le produit est hors
+     * périmètre).
+     */
+    #[Route('/produits/{id}/fiche', name: 'produit_fiche', methods: ['GET'])]
+    public function fiche(
+        string $id,
+        ProduitRepository $produitRepository,
+        MouvementStockRepository $mouvementStockRepository,
+        StockRepository $stockRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $produit = $produitRepository->find($id);
+
+        if (null === $produit) {
+            throw $this->createNotFoundException(sprintf('Produit %s introuvable.', $id));
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+        $idMagasinProduit = $produit->getMagasin()?->getIdMagasin();
+
+        if (null === $idMagasinProduit || !$perimetre->peutVoirMagasin($idMagasinProduit)) {
+            throw $this->createNotFoundException(sprintf('Produit %s introuvable.', $id));
+        }
+
+        $stock = $stockRepository->trouverParProduit($produit);
+        $stockActuel = $stock?->getQuantiteEnStock() ?? '0';
+
+        $mouvements = $mouvementStockRepository->historiqueParProduit($produit);
+
+        $totalApprovisionne = 0;
+        $totalSorti = 0;
+        $entrees = [];
+        $sorties = [];
+
+        foreach ($mouvements as $mouvement) {
+            $quantite = (int) $mouvement->getQuantite();
+
+            if ('E' === $mouvement->getSens()) {
+                $totalApprovisionne += $quantite;
+                $entrees[] = $mouvement;
+            } else {
+                $totalSorti += $quantite;
+                $sorties[] = $mouvement;
+            }
+        }
+
+        return $this->render('referentiel/produits/fiche.html.twig', [
+            'produit' => $produit,
+            'stockActuel' => $stockActuel,
+            'stockVirtuel' => $totalApprovisionne - $totalSorti,
+            'totalApprovisionne' => $totalApprovisionne,
+            'totalSorti' => $totalSorti,
+            // Plus récent en premier (demande du porteur de projet) — inversé
+            // ICI, jamais dans le repository partagé (voir docblock ci-dessus).
+            'mouvements' => array_reverse($mouvements),
+            'entrees' => array_reverse($entrees),
+            'sorties' => array_reverse($sorties),
+        ]);
     }
 
     /**
