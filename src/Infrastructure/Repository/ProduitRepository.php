@@ -18,30 +18,44 @@ class ProduitRepository extends ServiceEntityRepository
     }
 
     /**
-     * UC-M2-01 (Tâche 8) : câblage réel du cloisonnement par magasin
-     * (`PerimetreMagasinResolver`, M1) sur le listing des produits —
-     * `ProduitController::liste()`. Administrateur : tous les produits, aucun
-     * filtrage. Non-administrateur : uniquement les produits des magasins
-     * visibles (`PerimetreMagasin::$idsMagasinsVisibles`) — une liste vide
-     * (utilisateur non-admin sans magasin assigné, état transitoire normal,
-     * cf. M1) donne intentionnellement AUCUN résultat plutôt qu'une erreur :
-     * `andWhere('p.magasin IN (:ids)')` avec un tableau vide produirait un
-     * DQL invalide, d'où le court-circuit explicite ci-dessous.
+     * N+1 (demande du porteur de projet, 2026-08-28) : `templates/referentiel/produits/liste.html.twig`
+     * affiche `produit.magasin.nomMagasin` sur CHAQUE ligne — sans ce
+     * `leftJoin`/`addSelect`, chaque accès déclenchait une requête de
+     * chargement paresseux séparée sur le proxy `Magasin` (une par produit
+     * affiché). `leftJoin` (pas `join`) : `Produit.magasin` est nullable en
+     * base (legacy), ne pas exclure un produit orphelin par erreur.
      *
-     * @return list<Produit>
+     * Pagination (demande du porteur de projet, 2026-08-28) : `$limite`/
+     * `$offset` optionnels, appliqués au niveau SQL — même patron déjà
+     * établi ailleurs dans ce projet (`CommandeRepository::listerToutesVisiblesPar()`).
+     * Rétro-compatible : tous les appels existants sans ces paramètres
+     * gardent le comportement inchangé (liste complète).
      */
-    public function listerVisiblesPar(PerimetreMagasin $perimetre): array
-    {
+    public function listerVisiblesPar(
+        PerimetreMagasin $perimetre,
+        ?int $limite = null,
+        ?int $offset = null,
+    ): array {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return [];
         }
 
         $qb = $this->createQueryBuilder('p')
+            ->leftJoin('p.magasin', 'm')
+            ->addSelect('m')
             ->orderBy('p.reference', 'ASC');
 
         if (!$perimetre->estAdministrateur) {
             $qb->andWhere('p.magasin IN (:idsMagasinsVisibles)')
                 ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
         }
 
         return $qb->getQuery()->getResult();
