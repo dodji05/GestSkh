@@ -13,8 +13,10 @@ use App\Application\Command\SaisirEntreeStockCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
+use App\Application\UseCase\ModifierAnnulerBonLivraisonUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
+use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
@@ -46,6 +48,8 @@ final class ProduitFicheControllerTest extends WebTestCase
 
     private ValiderBonLivraisonUseCase $validerBonLivraisonUseCase;
 
+    private ModifierAnnulerBonLivraisonUseCase $modifierAnnulerBonLivraisonUseCase;
+
     private Magasin $magasin1;
 
     private Client $client_;
@@ -66,6 +70,7 @@ final class ProduitFicheControllerTest extends WebTestCase
         $this->saisirEntreeStockUseCase = self::getContainer()->get(SaisirEntreeStockUseCase::class);
         $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
         $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
+        $this->modifierAnnulerBonLivraisonUseCase = self::getContainer()->get(ModifierAnnulerBonLivraisonUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -159,6 +164,63 @@ final class ProduitFicheControllerTest extends WebTestCase
         self::assertStringContainsString('/resume', $crawler->filter('#onglet-sorties')->html());
     }
 
+    /**
+     * Demande du porteur de projet (2026-08-28) : le restockage dû à une
+     * ANNULATION_LIVRAISON ne doit être ni visible (onglets
+     * Mouvements/Entrées) ni comptabilisé dans les totaux
+     * (approvisionné/stock virtuel) pour magasinier/secrétaire — même
+     * patron que le masquage de la Piste d'audit
+     * (`PerimetreMagasin::estAdministrateur`, pas de nouvelle permission).
+     * L'administrateur, lui, voit tout sans restriction.
+     */
+    public function testLeRestockageParAnnulationLivraisonEstMasquePourMagasinierEtVisiblePourAdmin(): void
+    {
+        $produit = $this->creerProduitJetable();
+
+        // 20 approvisionnés, 12 livrés puis le BL annulé (restockage de 12
+        // via ANNULATION_LIVRAISON) : totaux ADMIN = 32 approvisionné / 12
+        // sorti / stock virtuel 20 ; totaux MAGASINIER (filtrés) = 20
+        // approvisionné / 12 sorti / stock virtuel 8.
+        $this->approvisionnerJetable($produit, 15);
+        $this->approvisionnerJetable($produit, 5);
+
+        $commande = $this->creerCommandeAlcJetable($produit, 12);
+        $numBl = $this->numeroJetable('BL');
+        $bonLivraison = $this->validerBLJetable($commande, $produit, $numBl, 12);
+
+        $this->modifierAnnulerBonLivraisonUseCase->execute($bonLivraison, null, 'testeur.fiche-produit');
+
+        $magasinier = $this->creerUtilisateurJetable('annul-magasinier', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($magasinier);
+        $crawlerMagasinier = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
+        self::assertResponseIsSuccessful();
+
+        self::assertSame('20', trim($crawlerMagasinier->filter('#carte-total-approvisionne .fs-4')->text()), 'Magasinier : ANNULATION_LIVRAISON exclue du total approvisionné (20, pas 32).');
+        self::assertSame('8', trim($crawlerMagasinier->filter('#carte-stock-virtuel .fs-4')->text()), 'Magasinier : stock virtuel recalculé sans ANNULATION_LIVRAISON (20-12=8).');
+        self::assertStringNotContainsString('ANNULATION_LIVRAISON', $crawlerMagasinier->filter('#onglet-mouvements')->html(), 'Magasinier : aucune ligne ANNULATION_LIVRAISON dans l\'onglet Mouvements.');
+        // L'onglet Entrées n'affiche pas la colonne Type (seulement Date/Référence
+        // document/Quantité/Action) — on vérifie l'ABSENCE de la ligne de
+        // restockage via son numéro de BL (NumDocumentSource, conservé après
+        // suppression du BL — CLAUDE.md), pas via le texte "ANNULATION_LIVRAISON"
+        // qui n'apparaît jamais dans cet onglet, même pour l'admin.
+        self::assertStringNotContainsString($numBl, $crawlerMagasinier->filter('#onglet-entrees')->html(), 'Magasinier : aucune ligne de restockage (référence BL) dans l\'onglet Entrées.');
+
+        $admin = $this->creerUtilisateurJetable('annul-admin', ['ROLE_ADMIN']);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($admin);
+        $crawlerAdmin = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
+        self::assertResponseIsSuccessful();
+
+        self::assertSame('32', trim($crawlerAdmin->filter('#carte-total-approvisionne .fs-4')->text()), 'Admin : total approvisionné complet (20+12=32), ANNULATION_LIVRAISON incluse.');
+        self::assertSame('20', trim($crawlerAdmin->filter('#carte-stock-virtuel .fs-4')->text()), 'Admin : stock virtuel complet (32-12=20).');
+        self::assertStringContainsString('ANNULATION_LIVRAISON', $crawlerAdmin->filter('#onglet-mouvements')->html(), 'Admin : la ligne ANNULATION_LIVRAISON reste visible dans l\'onglet Mouvements.');
+        self::assertStringContainsString($numBl, $crawlerAdmin->filter('#onglet-entrees')->html(), 'Admin : la ligne de restockage (référence BL) reste visible dans l\'onglet Entrées.');
+    }
+
     public function testUnProduitHorsPerimetreDonne404(): void
     {
         $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
@@ -225,7 +287,7 @@ final class ProduitFicheControllerTest extends WebTestCase
         return $this->creerCommandeUseCase->execute($commande, 'testeur.fiche-produit')->commande;
     }
 
-    private function validerBLJetable(\App\Domain\Entity\Commande $commande, Produit $produit, string $numBl, int $quantite): void
+    private function validerBLJetable(\App\Domain\Entity\Commande $commande, Produit $produit, string $numBl, int $quantite): BonLivraison
     {
         $donnees = new ValiderBonLivraisonCommande(
             numFacture: null,
@@ -236,7 +298,7 @@ final class ProduitFicheControllerTest extends WebTestCase
             lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: (string) $quantite)],
         );
 
-        $this->validerBonLivraisonUseCase->execute($commande, $donnees, 'testeur.fiche-produit');
+        return $this->validerBonLivraisonUseCase->execute($commande, $donnees, 'testeur.fiche-produit')->bonLivraison;
     }
 
     /**

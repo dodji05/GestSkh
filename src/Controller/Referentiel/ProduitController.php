@@ -9,6 +9,7 @@ use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\GenererCodesBarresManquantsUseCase;
 use App\Application\UseCase\ListerMagasinsUseCase;
 use App\Application\UseCase\SupprimerProduitUseCase;
+use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\User;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
@@ -239,6 +240,14 @@ final class ProduitController extends AbstractController
      * supplémentaire. Cloisonnement : même patron EXACT que `formulaire()`
      * ci-dessus (404 générique, jamais 403, si le produit est hors
      * périmètre).
+     *
+     * Restockage par ANNULATION_LIVRAISON masqué pour magasinier/secrétaire
+     * (demande du porteur de projet, 2026-08-28) — même patron que le
+     * masquage de la Piste d'audit (`estAdministrateur`, pas de nouvelle
+     * permission). Filtré AVANT le calcul des totaux (pas seulement dans
+     * l'affichage des lignes) : totaux ET onglets Mouvements/Entrées
+     * cohérents entre eux pour un même rôle. L'onglet Sorties n'est jamais
+     * concerné (ANNULATION_LIVRAISON est toujours Sens='E').
      */
     #[Route('/produits/{id}/fiche', name: 'produit_fiche', methods: ['GET'])]
     public function fiche(
@@ -268,12 +277,19 @@ final class ProduitController extends AbstractController
 
         $mouvements = $mouvementStockRepository->historiqueParProduit($produit);
 
+        $mouvementsVisibles = $perimetre->estAdministrateur
+            ? $mouvements
+            : array_values(array_filter(
+                $mouvements,
+                static fn (MouvementStock $mouvement): bool => 'ANNULATION_LIVRAISON' !== $mouvement->getTypeMouvement(),
+            ));
+
         $totalApprovisionne = 0;
         $totalSorti = 0;
         $entrees = [];
         $sorties = [];
 
-        foreach ($mouvements as $mouvement) {
+        foreach ($mouvementsVisibles as $mouvement) {
             $quantite = (int) $mouvement->getQuantite();
 
             if ('E' === $mouvement->getSens()) {
@@ -293,7 +309,7 @@ final class ProduitController extends AbstractController
             'totalSorti' => $totalSorti,
             // Plus récent en premier (demande du porteur de projet) — inversé
             // ICI, jamais dans le repository partagé (voir docblock ci-dessus).
-            'mouvements' => array_reverse($mouvements),
+            'mouvements' => array_reverse($mouvementsVisibles),
             'entrees' => array_reverse($entrees),
             'sorties' => array_reverse($sorties),
         ]);
