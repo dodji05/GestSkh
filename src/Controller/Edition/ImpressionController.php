@@ -10,7 +10,6 @@ use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Inventaire;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
-use App\Domain\Service\PerimetreMagasin;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
@@ -412,6 +411,11 @@ final class ImpressionController extends AbstractController
 
             return $this->redirectToRoute('produit_liste');
         }
+
+        // Revue finale (finding mineur #3) : `trouverParIdentifiants()` trie
+        // par IDProduit ASC, la liste à l'écran est triée par référence ASC —
+        // ré-aligner l'ordre du PDF sur l'écran.
+        usort($produits, static fn (Produit $a, Produit $b): int => ($a->getReference() ?? '') <=> ($b->getReference() ?? ''));
 
         $stocks = $stockRepository->trouverQuantitesParProduits($produits);
 

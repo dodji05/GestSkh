@@ -479,6 +479,60 @@ final class ProduitControllerTest extends WebTestCase
         self::assertGreaterThan(0, $crawler->filter('a:contains("Détails")')->count(), 'Chaque ligne doit avoir un lien Détails vers la fiche produit.');
     }
 
+    /**
+     * Revue finale (Important #2c, spec §5) : aucun test ne couvrait la
+     * colonne "Stock disponible" de la liste contre la vérité SQL. La
+     * quantité connue est amenée par le chemin applicatif réel
+     * (`SaisirEntreeStockUseCase` → `GestionnaireStock`, seul composant
+     * autorisé à écrire dans `Stock`, CLAUDE.md règle 4 — un `UPDATE Stock`
+     * direct dans ce fichier de test est d'ailleurs activement rejeté par
+     * `GestionnaireStockExclusivityTest::testAr03AucuneEcritureBruteEnDehorsDesFichiersAutorises()`,
+     * qui balaie aussi `tests/`), puis comparée à la valeur lue directement
+     * via SQL (lecture seule, autorisée).
+     */
+    public function testLaColonneStockDeLaListeCorrespondALaVeriteSql(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('liste-stock', ['ROLE_ADMIN']);
+        $this->client->loginUser($utilisateur);
+
+        $produit = $this->creerProduitViaFormulaireDansMagasin('liste-stock', '1');
+
+        $fournisseur = new \App\Domain\Entity\Fournisseur();
+        $fournisseur->setNomFournisseur('Fournisseur liste-stock '.substr(uniqid(), -8));
+        $this->entityManager->persist($fournisseur);
+        $this->entityManager->flush();
+
+        $quantiteConnue = '37';
+        /** @var \App\Application\UseCase\SaisirEntreeStockUseCase $saisirEntreeStockUseCase */
+        $saisirEntreeStockUseCase = self::getContainer()->get(\App\Application\UseCase\SaisirEntreeStockUseCase::class);
+        $commande = new \App\Application\Command\SaisirEntreeStockCommande(
+            idMagasin: '1',
+            idFournisseur: $fournisseur->getIdFournisseur(),
+            refLivraison: 'LISTE-STOCK-'.substr(uniqid(), -8),
+            dateAppro: new \DateTimeImmutable('2020-01-01'),
+            lignes: [new \App\Application\Command\LigneEntreeStockCommande(idProduit: (string) $produit['IDProduit'], quantite: $quantiteConnue)],
+        );
+        $saisirEntreeStockUseCase->execute($commande, $utilisateur->getUserIdentifier());
+
+        $ligneSql = $this->connection->fetchAssociative('SELECT QtéEnStock FROM Stock WHERE IDProduit = ?', [$produit['IDProduit']]);
+        self::assertNotFalse($ligneSql, 'Précondition : la ligne Stock doit exister.');
+        self::assertSame($quantiteConnue, (string) $ligneSql['QtéEnStock'], 'Précondition : la quantité connue doit avoir été réellement écrite via le chemin applicatif.');
+
+        $crawler = $this->trouverPageContenantLaReference($produit['Référence']);
+
+        $ligneTableau = $crawler->filter('tbody tr')->reduce(
+            fn (Crawler $tr): bool => str_contains($tr->text(), $produit['Référence']),
+        );
+        self::assertGreaterThan(0, $ligneTableau->count(), 'La ligne du produit doit être présente dans le tableau.');
+
+        $cellules = $ligneTableau->filter('td');
+        // Colonnes après suppression de Magasin/Code-barre (item 4) :
+        // 0=case à cocher, 1=Référence, 2=Libellé, 3=Stock disponible, 4=Action.
+        $stockAffiche = trim($cellules->eq(3)->text());
+
+        self::assertSame($quantiteConnue, $stockAffiche, 'La colonne "Stock disponible" doit correspondre exactement à la vérité SQL.');
+    }
+
     public function testLaListeEstPaginee(): void
     {
         $utilisateur = $this->creerUtilisateurJetable('liste-pagination', ['ROLE_ADMIN']);

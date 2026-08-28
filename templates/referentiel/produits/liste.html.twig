@@ -11,7 +11,9 @@
         {% endfor %}
     {% endfor %}
 
-    <p><a class="btn btn-primary" href="{{ path('produit_nouveau') }}">Nouveau produit</a></p>
+    {% if is_granted('CREER_MODIFIER_PRODUIT') %}
+        <p><a class="btn btn-primary" href="{{ path('produit_nouveau') }}">Nouveau produit</a></p>
+    {% endif %}
 
     {% if is_granted('TRANSFERER_PRODUIT') %}
         <p>
@@ -50,8 +52,6 @@
                     <th><input type="checkbox" data-selection-multiple-target="caseGlobale" data-action="change->selection-multiple#basculerTout"></th>
                     <th>Référence</th>
                     <th>Libellé</th>
-                    <th>Magasin</th>
-                    <th>Code-barre</th>
                     <th>Stock disponible</th>
                     <th>Action</th>
                 </tr>
@@ -66,12 +66,12 @@
                         </td>
                         <td>{{ produit.reference }}</td>
                         <td>{{ produit.libelle }}</td>
-                        <td>{{ produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
-                        <td>{{ produit.codeBarreProduit ?? '—' }}</td>
                         <td>{{ stocks[produit.idProduit] ?? 0 }}</td>
                         <td>
                             <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
-                            <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}">Modifier</a>
+                            {% if is_granted('CREER_MODIFIER_PRODUIT') %}
+                                <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}">Modifier</a>
+                            {% endif %}
                             {% if is_granted('SUPPRIMER_PRODUIT') %}
                                 <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}" style="display:inline" onsubmit="return confirm('Supprimer ce produit ?');">
                                     <input type="hidden" name="_csrf_token" value="{{ csrf_token('supprimer-produit') }}">
@@ -82,7 +82,7 @@
                     </tr>
                 {% else %}
                     <tr>
-                        <td colspan="7">Aucun produit.</td>
+                        <td colspan="5">Aucun produit.</td>
                     </tr>
                 {% endfor %}
             </tbody>

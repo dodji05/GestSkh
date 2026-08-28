@@ -12,11 +12,12 @@ l'impression d'une sélection de produits (référence, nom, stock disponible).
 ## 1. Clarifications actées
 
 - **Stock actuel** = `Stock.QtéEnStock` (valeur réelle stockée pour le produit).
-- **Stock virtuel** = `totalApprovisionné − totalSorti` — recalculé à partir des mêmes agrégats que
+- **Stock virtuel** = `totalApprovisionné − totalSorti`, recalculé à partir des mêmes agrégats que
   ceux affichés juste à côté sur la fiche produit, **aucune requête supplémentaire** ni nouveau champ en
-  base. Distinct de "Stock actuel" : ne reflète que le flux approvisionnement/livraison, sans tenir
-  compte d'éventuels ajustements d'inventaire (`Sens='E'`/`'S'` mais `TypeMouvement` différent) qui,
-  eux, sont déjà inclus dans `Stock.QtéEnStock`.
+  base. Somme brute de TOUS les mouvements `Sens='E'` moins TOUS les mouvements `Sens='S'` — y compris
+  ajustements d'inventaire et annulations, sans filtre sur `TypeMouvement` (décision explicite du porteur
+  de projet, 2026-08-28). Il est donc normal, sur un produit dont l'historique est intact, que Stock
+  virtuel coïncide avec Stock actuel : les deux découlent de la même chaîne de mouvements.
 - **Impression** : PDF via `dompdf`, même patron que le module Éditions déjà en place (`ImpressionController`,
   4 documents métier).
 - **Liste produits** : paginée (1270 lignes en base aujourd'hui, aucune pagination actuellement — même

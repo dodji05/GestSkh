@@ -135,9 +135,15 @@ final class ProduitFicheControllerTest extends WebTestCase
         $texte = $crawler->text();
 
         self::assertStringContainsString($produit->getReference(), $texte);
-        self::assertStringContainsString('20', $texte, 'Total approvisionné doit apparaître.');
-        self::assertStringContainsString('12', $texte, 'Total sorti doit apparaître.');
-        self::assertStringContainsString('8', $texte, 'Stock virtuel (20-12=8) doit apparaître.');
+
+        // Revue finale (Important #2b) : assertions scopées aux cartes de
+        // stat elles-mêmes (id ajoutés au template), pas au texte de toute
+        // la page — trop faible, ces chiffres peuvent apparaître ailleurs
+        // (dates, références, pagination).
+        self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .fs-4')->text()), 'Total approvisionné doit valoir exactement 20.');
+        self::assertSame('12', trim($crawler->filter('#carte-total-sorti .fs-4')->text()), 'Total sorti doit valoir exactement 12.');
+        self::assertSame('8', trim($crawler->filter('#carte-stock-virtuel .fs-4')->text()), 'Stock virtuel (20-12=8) doit valoir exactement 8.');
+        self::assertSame('8', trim($crawler->filter('#carte-stock-actuel .fs-4')->text()), 'Stock actuel doit valoir exactement 8.');
 
         // Les 3 onglets existent dans le DOM (même si seul le premier est
         // visible par défaut côté CSS/JS — non testable en WebTestCase).

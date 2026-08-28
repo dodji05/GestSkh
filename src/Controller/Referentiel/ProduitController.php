@@ -9,7 +9,6 @@ use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\GenererCodesBarresManquantsUseCase;
 use App\Application\UseCase\ListerMagasinsUseCase;
 use App\Application\UseCase\SupprimerProduitUseCase;
-use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\User;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
@@ -60,8 +59,7 @@ final class ProduitController extends AbstractController
      * `$this->getUser()`, CLAUDE.md règle 3). Administrateur : tous les
      * produits, aucun filtrage. Autre rôle : uniquement ceux du/des magasin(s)
      * visibles (`ProduitRepository::listerVisiblesPar()`).
-     */
-    /**
+     *
      * Pagination (demande du porteur de projet, 2026-08-28) — même patron
      * que les autres listes déjà paginées de ce projet : `?page=`, taille
      * fixe, `self::TAILLE_PAGE + 1` lignes demandées pour détecter une page

@@ -9,6 +9,8 @@ use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
+use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -92,6 +94,51 @@ final class ImpressionProduitsControllerTest extends WebTestCase
         self::assertResponseHeaderSame('Content-Type', 'application/pdf');
         $contenu = (string) $this->client->getResponse()->getContent();
         self::assertStringStartsWith('%PDF-', $contenu);
+    }
+
+    /**
+     * Revue finale (Important #2a) : le test ci-dessus ne vérifie que
+     * l'enveloppe PDF (Content-Type + en-tête binaire), pas le contenu réel
+     * de la sélection. Le texte d'un PDF généré par dompdf n'est pas
+     * fiablement `strpos`-able dans les octets bruts (encodage/compression
+     * interne) — grep le corps du PDF serait fragile et pourrait donner de
+     * faux négatifs. On vérifie donc directement le rendu du TEMPLATE
+     * (`edition/impression/produits.html.twig`) utilisé pour produire ce
+     * PDF, avec un `$produits`/`$stocks` construits EXACTEMENT comme le fait
+     * `ImpressionController::imprimerProduits()` (mêmes repositories/méthodes),
+     * ce qui garantit que le PDF final contient bien les 2 références
+     * sélectionnées et PAS une 3e référence non sélectionnée.
+     */
+    public function testLeTemplateDImpressionNAfficheQueLesProduitsSelectionnes(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('impr-select', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin1);
+        $produitNonSelectionne = $this->creerProduitJetable($this->magasin1);
+
+        /** @var ProduitRepository $produitRepository */
+        $produitRepository = self::getContainer()->get(ProduitRepository::class);
+        /** @var StockRepository $stockRepository */
+        $stockRepository = self::getContainer()->get(StockRepository::class);
+
+        $produits = $produitRepository->trouverParIdentifiants([
+            (string) $produit1->getIdProduit(),
+            (string) $produit2->getIdProduit(),
+        ]);
+        $stocks = $stockRepository->trouverQuantitesParProduits($produits);
+
+        $html = self::getContainer()->get('twig')->render('edition/impression/produits.html.twig', [
+            'produits' => $produits,
+            'stocks' => $stocks,
+            'dateImpression' => new \DateTimeImmutable(),
+        ]);
+
+        self::assertStringContainsString($produit1->getReference(), $html, 'Le 1er produit sélectionné doit apparaître dans le rendu.');
+        self::assertStringContainsString($produit2->getReference(), $html, 'Le 2e produit sélectionné doit apparaître dans le rendu.');
+        self::assertStringNotContainsString($produitNonSelectionne->getReference(), $html, 'Un produit NON sélectionné ne doit JAMAIS apparaître dans le rendu.');
     }
 
     public function testImpressionSansSelectionRedirigeAvecMessage(): void

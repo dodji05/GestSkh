@@ -9,25 +9,25 @@
 
     <div class="row mb-4">
         <div class="col-md-3 col-6 mb-2">
-            <div class="card"><div class="card-body">
+            <div class="card" id="carte-stock-actuel"><div class="card-body">
                 <div class="text-muted">Stock actuel</div>
                 <div class="fs-4">{{ stockActuel }}</div>
             </div></div>
         </div>
         <div class="col-md-3 col-6 mb-2">
-            <div class="card"><div class="card-body">
+            <div class="card" id="carte-stock-virtuel"><div class="card-body">
                 <div class="text-muted">Stock virtuel</div>
                 <div class="fs-4">{{ stockVirtuel }}</div>
             </div></div>
         </div>
         <div class="col-md-3 col-6 mb-2">
-            <div class="card"><div class="card-body">
+            <div class="card" id="carte-total-approvisionne"><div class="card-body">
                 <div class="text-muted">Total approvisionné</div>
                 <div class="fs-4">{{ totalApprovisionne }}</div>
             </div></div>
         </div>
         <div class="col-md-3 col-6 mb-2">
-            <div class="card"><div class="card-body">
+            <div class="card" id="carte-total-sorti"><div class="card-body">
                 <div class="text-muted">Total sorti</div>
                 <div class="fs-4">{{ totalSorti }}</div>
             </div></div>
@@ -91,7 +91,7 @@
                             <td>{{ mouvement.numDocumentSource ?? '—' }}</td>
                             <td>{{ mouvement.quantite }}</td>
                             <td>
-                                {% if mouvement.typeDocumentSource == 'ENTREE_STOCK' and mouvement.idDocumentSource %}
+                                {% if mouvement.typeDocumentSource == 'ENTREE_STOCK' and mouvement.idDocumentSource matches '/^\\d+$/' %}
                                     <a href="{{ path('entree_stock_afficher', { id: mouvement.idDocumentSource }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
                                 {% endif %}
                             </td>
@@ -120,7 +120,7 @@
                             <td>{{ mouvement.numDocumentSource ?? '—' }}</td>
                             <td>{{ mouvement.quantite }}</td>
                             <td>
-                                {% if mouvement.typeDocumentSource == 'BON_LIVRAISON' and mouvement.idDocumentSource %}
+                                {% if mouvement.typeDocumentSource == 'BON_LIVRAISON' and mouvement.idDocumentSource matches '/^\\d+$/' %}
                                     <a href="{{ path('bon_livraison_resume', { id: mouvement.idDocumentSource }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
                                 {% endif %}
                             </td>
