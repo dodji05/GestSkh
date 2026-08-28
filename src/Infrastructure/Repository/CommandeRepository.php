@@ -149,11 +149,11 @@ class CommandeRepository extends ServiceEntityRepository
     /**
      * Sous-menus "Bons de commande" par état de livraison (Cas 1 `ALC`
      * uniquement — spec 2026-08-28-sous-menus-commandes-par-etat-livraison-design.md
-     * §1). `$etat` : `null` = tous (« Toutes les commandes »),
-     * `'ENREGISTREE'`/`'PARTIELLEMENT_LIVREE'`/`'TOTALEMENT_LIVREE'` sinon —
-     * ce filtre est appliqué APRÈS le chargement de la page : l'état est un
-     * CALCUL (`EtatCommandeCalculateur::etatLivraison()`), pas une colonne
-     * filtrable en SQL. `$limite`/`$offset` bornent donc le nombre de
+     * §1). Charge les commandes ALC candidates (`type='ALC'`), filtrées par
+     * date et paginées via `$limite`/`$offset` — le filtre par état de
+     * livraison n'est PAS appliqué ici : l'état est un CALCUL
+     * (`EtatCommandeCalculateur::etatLivraison()`), pas une colonne
+     * filtrable en SQL, et `$limite`/`$offset` bornent donc le nombre de
      * commandes ALC candidates chargées AVANT ce filtre — même limite connue
      * que `listerToutesVisiblesPar()`/`rechercherDocumentsVente()` pour un
      * non-administrateur sur un document `commun`.
