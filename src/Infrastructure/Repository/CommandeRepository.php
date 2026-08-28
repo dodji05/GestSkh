@@ -147,6 +147,72 @@ class CommandeRepository extends ServiceEntityRepository
     }
 
     /**
+     * Sous-menus "Bons de commande" par état de livraison (Cas 1 `ALC`
+     * uniquement — spec 2026-08-28-sous-menus-commandes-par-etat-livraison-design.md
+     * §1). `$etat` : `null` = tous (« Toutes les commandes »),
+     * `'ENREGISTREE'`/`'PARTIELLEMENT_LIVREE'`/`'TOTALEMENT_LIVREE'` sinon —
+     * ce filtre est appliqué APRÈS le chargement de la page : l'état est un
+     * CALCUL (`EtatCommandeCalculateur::etatLivraison()`), pas une colonne
+     * filtrable en SQL. `$limite`/`$offset` bornent donc le nombre de
+     * commandes ALC candidates chargées AVANT ce filtre — même limite connue
+     * que `listerToutesVisiblesPar()`/`rechercherDocumentsVente()` pour un
+     * non-administrateur sur un document `commun`.
+     *
+     * `EtatCommandeCalculateur` n'est PAS injecté ici (CLAUDE.md règle 3,
+     * Domain\Service, pas Infrastructure\Repository) — c'est l'APPELANT
+     * (`CommandeController`) qui calcule l'état de chaque commande retournée
+     * et applique le filtre `$etat` s'il est fourni. Cette méthode ne fait
+     * QUE charger/paginer/trier les commandes ALC candidates.
+     *
+     * @return list<Commande>
+     */
+    public function listerCandidatesEtatLivraisonVisiblesPar(
+        PerimetreMagasin $perimetre,
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+        ?int $limite = null,
+        ?int $offset = null,
+    ): array {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('c')
+            ->leftJoin('c.client', 'cl')
+            ->addSelect('cl')
+            ->andWhere('c.type = :type')
+            ->setParameter('type', 'ALC')
+            ->orderBy('c.dateCommande', 'DESC')
+            ->addOrderBy('c.idCommande', 'DESC');
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('c.dateCommande >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('c.dateCommande <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
+        }
+
+        /** @var list<Commande> $commandes */
+        $commandes = $qb->getQuery()->getResult();
+
+        return array_values(array_filter(
+            $commandes,
+            fn (Commande $commande): bool => $this->estVisiblePar($commande, $perimetre),
+        ));
+    }
+
+    /**
      * Visibilité d'UNE commande pour un utilisateur (fix Critical, round 1) —
      * factorisée pour être réutilisée par `listerNonSolderesVisiblesPar()`
      * (listing) ET par `BonLivraisonController::preparer()` (accès direct
