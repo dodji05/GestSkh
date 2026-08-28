@@ -563,6 +563,134 @@ final class CommandeController extends AbstractController
     }
 
     /**
+     * Sous-menus "Bons de commande" par état de livraison (Cas 1 `ALC`
+     * uniquement) — spec 2026-08-28-sous-menus-commandes-par-etat-livraison-design.md.
+     * 4 routes distinctes vers la MÊME action, `$etat` fixé par la route
+     * elle-même (jamais par un paramètre de requête utilisateur — pas de
+     * confusion possible entre les 4 écrans).
+     *
+     * Pagination : même patron que `liste()`/`RechercheVenteController::liste()`
+     * — `?page=`, `self::TAILLE_PAGE + 1` lignes demandées pour détecter une
+     * page suivante sans `COUNT()` séparé. `etatLivraison()` reste borné à la
+     * page chargée (même correctif N+1 que `liste()`).
+     *
+     * Filtre date (`?date_debut=&date_fin=`) : bornes incluses, même patron
+     * que `RechercheVenteController::parseDateDebutDeJournee()`/`parseFinDeJournee()`.
+     */
+    #[Route('/commandes/en-cours', name: 'commande_en_cours', methods: ['GET'])]
+    public function listeEnCours(Request $request, CommandeRepository $commandeRepository, EtatCommandeCalculateur $etatCommandeCalculateur, PerimetreMagasinResolver $perimetreMagasinResolver): Response
+    {
+        return $this->listeParEtat($request, $commandeRepository, $etatCommandeCalculateur, $perimetreMagasinResolver, 'ENREGISTREE', 'commande_en_cours');
+    }
+
+    #[Route('/commandes/partiellement-livrees', name: 'commande_partielles', methods: ['GET'])]
+    public function listePartielles(Request $request, CommandeRepository $commandeRepository, EtatCommandeCalculateur $etatCommandeCalculateur, PerimetreMagasinResolver $perimetreMagasinResolver): Response
+    {
+        return $this->listeParEtat($request, $commandeRepository, $etatCommandeCalculateur, $perimetreMagasinResolver, 'PARTIELLEMENT_LIVREE', 'commande_partielles');
+    }
+
+    #[Route('/commandes/livrees', name: 'commande_livrees', methods: ['GET'])]
+    public function listeLivrees(Request $request, CommandeRepository $commandeRepository, EtatCommandeCalculateur $etatCommandeCalculateur, PerimetreMagasinResolver $perimetreMagasinResolver): Response
+    {
+        return $this->listeParEtat($request, $commandeRepository, $etatCommandeCalculateur, $perimetreMagasinResolver, 'TOTALEMENT_LIVREE', 'commande_livrees');
+    }
+
+    #[Route('/commandes/toutes', name: 'commande_toutes', methods: ['GET'])]
+    public function listeToutes(Request $request, CommandeRepository $commandeRepository, EtatCommandeCalculateur $etatCommandeCalculateur, PerimetreMagasinResolver $perimetreMagasinResolver): Response
+    {
+        return $this->listeParEtat($request, $commandeRepository, $etatCommandeCalculateur, $perimetreMagasinResolver, null, 'commande_toutes');
+    }
+
+    private function listeParEtat(
+        Request $request,
+        CommandeRepository $commandeRepository,
+        EtatCommandeCalculateur $etatCommandeCalculateur,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+        ?string $etat,
+        string $nomRoute,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CONSULTER_DOCUMENTS_VENTE);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $filtreDateDebut = (string) $request->query->get('date_debut', '');
+        $filtreDateFin = (string) $request->query->get('date_fin', '');
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
+        $candidates = $commandeRepository->listerCandidatesEtatLivraisonVisiblesPar(
+            $perimetre,
+            $this->parseDateDebutDeJournee($filtreDateDebut),
+            $this->parseFinDeJournee($filtreDateFin),
+            limite: self::TAILLE_PAGE + 1,
+            offset: $offset,
+        );
+
+        $pageSuivanteExiste = \count($candidates) > self::TAILLE_PAGE;
+        if ($pageSuivanteExiste) {
+            $candidates = \array_slice($candidates, 0, self::TAILLE_PAGE);
+        }
+
+        $lignesResultat = [];
+        foreach ($candidates as $commande) {
+            $etatCourant = $etatCommandeCalculateur->etatLivraison($commande);
+
+            if (null !== $etat && $etatCourant !== $etat) {
+                continue;
+            }
+
+            $lignesResultat[] = [
+                'commande' => $commande,
+                'etatLivraison' => $etatCourant,
+            ];
+        }
+
+        return $this->render('vente/commandes/liste-par-etat.html.twig', [
+            'lignesResultat' => $lignesResultat,
+            'etatFiltre' => $etat,
+            'nomRoute' => $nomRoute,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'filtreDateDebut' => $filtreDateDebut,
+            'filtreDateFin' => $filtreDateFin,
+        ]);
+    }
+
+    /**
+     * Même patron que `RechercheVenteController::parseDateDebutDeJournee()`.
+     */
+    private function parseDateDebutDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 00:00:00');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
+     * Même patron que `RechercheVenteController::parseFinDeJournee()`.
+     */
+    private function parseFinDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 23:59:59');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
      * RG-VTE-12 — suppression d'un BC sans livraison rattachée. Même patron
      * exact que `ProduitController::supprimer()` : le contrôleur charge la
      * commande, vérifie CSRF + cloisonnement, traduit l'exception métier en
