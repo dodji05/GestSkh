@@ -8,7 +8,9 @@ use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Commande;
 use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Inventaire;
+use App\Domain\Entity\Produit;
 use App\Domain\Entity\User;
+use App\Domain\Service\PerimetreMagasin;
 use App\Domain\Service\PerimetreMagasinResolver;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
@@ -22,9 +24,12 @@ use App\Infrastructure\Repository\LigneCdeRepository;
 use App\Infrastructure\Repository\LigneEntreStockRepository;
 use App\Infrastructure\Repository\LigneInventaireRepository;
 use App\Infrastructure\Repository\MagasinRepository;
+use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -347,6 +352,81 @@ final class ImpressionController extends AbstractController
         return new Response($dompdf->output(), 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="inventaire-'.($inventaire->getNumInventaire() ?? $inventaire->getIdInventaire()).'.pdf"',
+        ]);
+    }
+
+    /**
+     * Impression PDF d'une sélection libre de produits (demande du porteur
+     * de projet, 2026-08-28) — DIFFÈRE des 4 impressions ci-dessus sur deux
+     * points, tous deux assumés et documentés dans la spec de ce lot
+     * (docs/superpowers/specs/2026-08-28-produits-stock-mouvements-impression-design.md
+     * §3) :
+     * - POST (pas GET) : la sélection vient du corps de la requête
+     *   (`ids_produits`), pas d'un `{id}` unique dans l'URL.
+     * - AUCUN audit `Action::IMPRESSION` : il n'y a pas de document source
+     *   unique (`IDDocumentSource`) sur lequel l'accrocher, juste une
+     *   sélection ad hoc de produits — écart délibéré par rapport au patron
+     *   des 4 impressions de documents.
+     *
+     * Cloisonnement : jamais confiance aux IDs postés — chaque produit
+     * résolu est revérifié contre le périmètre magasin de l'utilisateur ;
+     * un produit hors périmètre est silencieusement exclu (jamais une
+     * fuite d'information sur son existence).
+     */
+    #[Route('/editions/produits/imprimer', name: 'edition_imprimer_produits', methods: ['POST'])]
+    public function imprimerProduits(
+        Request $request,
+        ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        if (!$this->isCsrfTokenValid('produits-imprimer', (string) $request->request->get('_csrf_token'))) {
+            throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+        }
+
+        $ids = array_map(strval(...), array_keys($request->request->all('ids_produits')));
+
+        if ([] === $ids) {
+            $this->addFlash('warning', 'Sélectionnez au moins un produit avant d\'imprimer.');
+
+            return $this->redirectToRoute('produit_liste');
+        }
+
+        $produitsCandidats = $produitRepository->trouverParIdentifiants($ids);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $produits = array_values(array_filter(
+            $produitsCandidats,
+            static function (Produit $produit) use ($perimetre): bool {
+                $idMagasin = $produit->getMagasin()?->getIdMagasin();
+
+                return null !== $idMagasin && $perimetre->peutVoirMagasin($idMagasin);
+            },
+        ));
+
+        if ([] === $produits) {
+            $this->addFlash('warning', 'Aucun produit valide sélectionné.');
+
+            return $this->redirectToRoute('produit_liste');
+        }
+
+        $stocks = $stockRepository->trouverQuantitesParProduits($produits);
+
+        $dompdf = $this->nouveauDompdf();
+        $dompdf->loadHtml($this->renderView('edition/impression/produits.html.twig', [
+            'produits' => $produits,
+            'stocks' => $stocks,
+            'dateImpression' => new \DateTimeImmutable(),
+        ]));
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+
+        return new Response($dompdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="liste-produits.pdf"',
         ]);
     }
 }
