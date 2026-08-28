@@ -10,6 +10,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
@@ -155,8 +156,12 @@ final class ProduitControllerTest extends WebTestCase
         $admin = $this->creerUtilisateurJetable('suppr-admin', ['ROLE_ADMIN']);
         $this->client->loginUser($admin);
 
-        $crawler = $this->client->request('GET', '/produits');
-        self::assertResponseIsSuccessful();
+        // Pagination réelle (Tâche 4, M2) : le produit fraîchement créé
+        // n'est pas forcément sur la page 1 (tri alphabétique par
+        // référence, ProduitRepository::listerVisiblesPar()) — on parcourt
+        // les pages jusqu'à le trouver plutôt que de supposer une liste non
+        // paginée.
+        $crawler = $this->trouverPageContenantLaReference($produit['Référence']);
 
         $formulaire = $crawler
             ->filter(sprintf('form[action="/produits/%s/supprimer"]', $produit['IDProduit']))
@@ -193,10 +198,11 @@ final class ProduitControllerTest extends WebTestCase
 
         $this->client->loginUser($magasinier);
 
-        $crawler = $this->client->request('GET', '/produits');
-        self::assertResponseIsSuccessful();
-
-        $texte = $crawler->text();
+        // Pagination réelle (Tâche 4, M2) : le magasin 1 seul compte
+        // largement plus de `ProduitController::TAILLE_PAGE` (50) produits
+        // en base de test — la référence créée ci-dessus peut donc être sur
+        // n'importe quelle page. On agrège le texte de toutes les pages.
+        $texte = $this->parcourirToutesLesPagesDeLaListe();
         self::assertStringContainsString($produitMagasin1['Référence'], $texte, 'Le magasinier doit voir le produit de son propre magasin.');
         self::assertStringNotContainsString($produitMagasin2['Référence'], $texte, 'Le magasinier ne doit JAMAIS voir un produit d\'un autre magasin (cloisonnement).');
     }
@@ -216,10 +222,9 @@ final class ProduitControllerTest extends WebTestCase
         $admin = $this->creerUtilisateurJetable('t8-adm', ['ROLE_ADMIN']);
         $this->client->loginUser($admin);
 
-        $crawler = $this->client->request('GET', '/produits');
-        self::assertResponseIsSuccessful();
-
-        $texte = $crawler->text();
+        // Pagination réelle (Tâche 4, M2) — voir le commentaire équivalent
+        // dans testUnMagasinierNeVoitQueLesProduitsDeSonMagasin().
+        $texte = $this->parcourirToutesLesPagesDeLaListe();
         self::assertStringContainsString($produitMagasin1['Référence'], $texte, 'Un administrateur doit voir les produits du magasin 1.');
         self::assertStringContainsString($produitMagasin2['Référence'], $texte, 'Un administrateur doit voir les produits du magasin 2.');
     }
@@ -377,6 +382,56 @@ final class ProduitControllerTest extends WebTestCase
     }
 
     /**
+     * Pagination réelle (Tâche 4, M2, `ProduitController::TAILLE_PAGE`) :
+     * agrège le texte rendu de TOUTES les pages de `/produits` pour
+     * l'utilisateur actuellement connecté — nécessaire car le catalogue de
+     * test contient largement plus de `TAILLE_PAGE` produits par magasin,
+     * donc un produit fraîchement créé peut se trouver sur n'importe quelle
+     * page (tri alphabétique par référence).
+     */
+    private function parcourirToutesLesPagesDeLaListe(): string
+    {
+        $texte = '';
+        $page = 1;
+
+        do {
+            $crawler = $this->client->request('GET', '/produits', ['page' => $page]);
+            self::assertResponseIsSuccessful();
+            $texte .= ' '.$crawler->text();
+
+            $pageSuivanteExiste = $crawler->filter('a:contains("Page suivante")')->count() > 0;
+            ++$page;
+        } while ($pageSuivanteExiste && $page < 100);
+
+        return $texte;
+    }
+
+    /**
+     * Même contexte que `parcourirToutesLesPagesDeLaListe()` ci-dessus, mais
+     * retourne le Crawler de la page où la référence apparaît (pour pouvoir
+     * y soumettre un formulaire, ex. suppression), au lieu d'agréger le
+     * texte.
+     */
+    private function trouverPageContenantLaReference(string $reference): Crawler
+    {
+        $page = 1;
+
+        do {
+            $crawler = $this->client->request('GET', '/produits', ['page' => $page]);
+            self::assertResponseIsSuccessful();
+
+            if (str_contains($crawler->text(), $reference)) {
+                return $crawler;
+            }
+
+            $pageSuivanteExiste = $crawler->filter('a:contains("Page suivante")')->count() > 0;
+            ++$page;
+        } while ($pageSuivanteExiste && $page < 100);
+
+        self::fail(sprintf('Référence %s introuvable sur aucune page de /produits.', $reference));
+    }
+
+    /**
      * @param list<string> $roles
      */
     private function creerUtilisateurJetable(string $prefixe, array $roles): User
@@ -404,5 +459,37 @@ final class ProduitControllerTest extends WebTestCase
         self::assertNotNull($utilisateur->getId(), 'Précondition : l\'utilisateur jetable doit avoir été réellement persisté.');
 
         return $utilisateur;
+    }
+
+    public function testLaListeAfficheLesCasesACocherEtLaColonneStock(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('liste-checkbox', ['ROLE_MAGASINIER']);
+        $magasin1 = $this->entityManager->getRepository(\App\Domain\Entity\Magasin::class)->find('1');
+        self::assertInstanceOf(\App\Domain\Entity\Magasin::class, $magasin1);
+        $utilisateur->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($utilisateur);
+
+        $crawler = $this->client->request('GET', '/produits');
+        self::assertResponseIsSuccessful();
+
+        self::assertGreaterThan(0, $crawler->filter('input[type="checkbox"][name^="ids_produits"]')->count(), 'Chaque ligne doit avoir une case à cocher nommée ids_produits[...].');
+        self::assertGreaterThan(0, $crawler->filter('button:contains("Imprimer")')->count());
+        self::assertSame('disabled', $crawler->filter('button:contains("Imprimer")')->attr('disabled'), 'Le bouton Imprimer doit être désactivé tant qu\'aucune sélection n\'est faite.');
+        self::assertGreaterThan(0, $crawler->filter('a:contains("Détails")')->count(), 'Chaque ligne doit avoir un lien Détails vers la fiche produit.');
+    }
+
+    public function testLaListeEstPaginee(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('liste-pagination', ['ROLE_ADMIN']);
+        $this->client->loginUser($utilisateur);
+
+        $crawler = $this->client->request('GET', '/produits');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Page 1', $crawler->text());
+
+        $crawler2 = $this->client->request('GET', '/produits?page=2');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Page 2', $crawler2->text());
     }
 }

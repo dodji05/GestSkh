@@ -50,6 +50,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class ProduitController extends AbstractController
 {
+    private const TAILLE_PAGE = 50;
+
     /**
      * Tâche 8 (M2) : premier câblage réel de `PerimetreMagasinResolver`
      * (M1) — jusqu'ici construit et testé, mais sans aucun consommateur.
@@ -59,18 +61,43 @@ final class ProduitController extends AbstractController
      * produits, aucun filtrage. Autre rôle : uniquement ceux du/des magasin(s)
      * visibles (`ProduitRepository::listerVisiblesPar()`).
      */
+    /**
+     * Pagination (demande du porteur de projet, 2026-08-28) — même patron
+     * que les autres listes déjà paginées de ce projet : `?page=`, taille
+     * fixe, `self::TAILLE_PAGE + 1` lignes demandées pour détecter une page
+     * suivante sans `COUNT()` séparé. Stock chargé en BATCH
+     * (`StockRepository::trouverQuantitesParProduits()`, déjà existante) sur
+     * les seuls produits de la page — jamais une requête par produit.
+     */
     #[Route('/produits', name: 'produit_liste', methods: ['GET'])]
-    public function liste(ProduitRepository $produitRepository, PerimetreMagasinResolver $perimetreMagasinResolver): Response
-    {
+    public function liste(
+        Request $request,
+        ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
         /** @var User $utilisateur */
         $utilisateur = $this->getUser();
 
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $produits = $produitRepository->listerVisiblesPar($perimetre);
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
+        $produits = $produitRepository->listerVisiblesPar($perimetre, limite: self::TAILLE_PAGE + 1, offset: $offset);
+
+        $pageSuivanteExiste = count($produits) > self::TAILLE_PAGE;
+        if ($pageSuivanteExiste) {
+            $produits = array_slice($produits, 0, self::TAILLE_PAGE);
+        }
+
+        $stocks = $stockRepository->trouverQuantitesParProduits($produits);
 
         return $this->render('referentiel/produits/liste.html.twig', [
             'produits' => $produits,
+            'stocks' => $stocks,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
         ]);
     }
 
