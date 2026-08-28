@@ -163,49 +163,57 @@
         <p>Aucun bon de livraison rattaché.</p>
     {% endfor %}
 
-    <h2>Piste d'audit</h2>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th>Entité</th>
-                <th>Action</th>
-                <th>Utilisateur</th>
-                <th>Motif</th>
-                <th>Anciennes / nouvelles valeurs</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for auditLog in auditLogsFusionnes %}
+    {# Piste d'audit réservée à l'administrateur (demande du porteur de
+       projet, 2026-08-27) — `Permission::CONSULTER_AUDIT` est déjà
+       ROLE_ADMIN seul dans PermissionVoter::ROLES_PAR_PERMISSION, jamais
+       utilisée jusqu'ici pour gater cette section : magasinier/secrétaire
+       la voyaient alors qu'ils n'ont accès à aucun autre écran d'audit de
+       l'application. #}
+    {% if is_granted('CONSULTER_AUDIT') %}
+        <h2>Piste d'audit</h2>
+        <table class="table">
+            <thead>
                 <tr>
-                    <td>{{ auditLog.dateAction|date('d/m/Y H:i:s') }}</td>
-                    <td>{{ auditLog.entite }}</td>
-                    <td>{{ auditLog.action }}</td>
-                    <td>{{ auditLog.utilisateur }}</td>
-                    <td>{{ auditLog.motif ?: '—' }}</td>
-                    <td>
-                        {% if auditLog.anciennesValeurs %}
-                            <details>
-                                <summary>Anciennes valeurs</summary>
-                                <pre>{{ auditLog.anciennesValeurs|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
-                            </details>
-                        {% endif %}
-                        {% if auditLog.nouvellesValeurs %}
-                            <details>
-                                <summary>Nouvelles valeurs</summary>
-                                <pre>{{ auditLog.nouvellesValeurs|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
-                            </details>
-                        {% endif %}
-                        {% if not auditLog.anciennesValeurs and not auditLog.nouvellesValeurs %}
-                            —
-                        {% endif %}
-                    </td>
+                    <th>Date</th>
+                    <th>Entité</th>
+                    <th>Action</th>
+                    <th>Utilisateur</th>
+                    <th>Motif</th>
+                    <th>Anciennes / nouvelles valeurs</th>
                 </tr>
-            {% else %}
-                <tr>
-                    <td colspan="6">Aucune entrée d'audit.</td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                {% for auditLog in auditLogsFusionnes %}
+                    <tr>
+                        <td>{{ auditLog.dateAction|date('d/m/Y H:i:s') }}</td>
+                        <td>{{ auditLog.entite }}</td>
+                        <td>{{ auditLog.action }}</td>
+                        <td>{{ auditLog.utilisateur }}</td>
+                        <td>{{ auditLog.motif ?: '—' }}</td>
+                        <td>
+                            {% if auditLog.anciennesValeurs %}
+                                <details>
+                                    <summary>Anciennes valeurs</summary>
+                                    <pre>{{ auditLog.anciennesValeurs|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
+                                </details>
+                            {% endif %}
+                            {% if auditLog.nouvellesValeurs %}
+                                <details>
+                                    <summary>Nouvelles valeurs</summary>
+                                    <pre>{{ auditLog.nouvellesValeurs|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
+                                </details>
+                            {% endif %}
+                            {% if not auditLog.anciennesValeurs and not auditLog.nouvellesValeurs %}
+                                —
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="6">Aucune entrée d'audit.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
 {% endblock %}

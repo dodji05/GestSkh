@@ -221,6 +221,63 @@ final class RechercheVenteControllerTest extends WebTestCase
     }
 
     /**
+     * Piste d'audit réservée à l'administrateur (demande du porteur de
+     * projet, 2026-08-27) — `Permission::CONSULTER_AUDIT` est ROLE_ADMIN
+     * seul (`PermissionVoter::ROLES_PAR_PERMISSION`), désormais utilisée
+     * pour gater la section « Piste d'audit » du détail d'un document de
+     * vente : un magasinier/une secrétaire (qui ont pourtant accès à
+     * l'écran de détail via `CONSULTER_DOCUMENTS_VENTE`) ne doivent PLUS
+     * voir cette section ni son contenu, contrairement à l'administrateur.
+     */
+    public function testLaPisteDauditEstMasqueePourUnMagasinierEtUneSecretaireMaisVisiblePourLAdmin(): void
+    {
+        // Les 3 utilisateurs jetables sont créés (et flush()és) AVANT toute
+        // activité qui écrit dans AuditLog — un `flush()` ultérieur sur
+        // cette même EntityManager recalcule le changeset de TOUTES les
+        // entités déjà managées, `AuditLog` inclus, ce qui déclenche un
+        // UPDATE refusé (immuable en base, CLAUDE.md règle 6) si des
+        // entités AuditLog sont déjà en identity map à ce moment-là.
+        $secretaire = $this->creerUtilisateurJetable('recherche-audit-setup', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $magasinier = $this->creerUtilisateurJetable('recherche-audit-nonadmin-magasinier', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $autreSecretaire = $this->creerUtilisateurJetable('recherche-audit-nonadmin-secretaire', ['ROLE_SECRETAIRE']);
+        $autreSecretaire->setMagasin($this->magasin1);
+        $admin = $this->creerUtilisateurJetable('recherche-audit-admin', ['ROLE_ADMIN']);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $vente = $this->creerVenteDirecteJetable($client, $produit, 3);
+        $idCommande = $vente->commande->getIdCommande();
+
+        $auditSql = $this->connection->fetchAllAssociative(
+            "SELECT * FROM AuditLog WHERE Entite = 'Commande' AND IDEntite = ?",
+            [(string) $idCommande],
+        );
+        self::assertCount(1, $auditSql, 'Précondition : au moins une entrée d\'audit doit exister sur cette commande.');
+
+        foreach ([[$magasinier, 'magasinier'], [$autreSecretaire, 'secretaire']] as [$nonAdmin, $label]) {
+            $this->client->loginUser($nonAdmin);
+
+            $crawler = $this->client->request('GET', '/ventes/recherche/'.$idCommande);
+            self::assertResponseIsSuccessful();
+            self::assertStringNotContainsString('Piste d\'audit', $crawler->text(), sprintf('Un %s ne doit pas voir le titre de la section audit.', $label));
+            self::assertSame(0, $crawler->filter('h2:contains("Piste d\'audit")')->count(), sprintf('Un %s ne doit pas voir la section audit dans le DOM.', $label));
+        }
+
+        $this->client->loginUser($admin);
+
+        $crawlerAdmin = $this->client->request('GET', '/ventes/recherche/'.$idCommande);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Piste d\'audit', $crawlerAdmin->text(), 'L\'administrateur doit voir la section audit.');
+        self::assertStringContainsString((string) $auditSql[0]['Utilisateur'], $crawlerAdmin->text(), 'Le contenu réel de l\'audit doit être affiché à l\'administrateur.');
+    }
+
+    /**
      * Parcours nominal bout en bout : un document de vente directe (Cas 3,
      * VD) réel est créé via `ValiderVenteDirecteUseCase::execute()` —
      *   1. `GET /ventes/recherche` avec un filtre (n° de BC) qui doit le
@@ -234,10 +291,13 @@ final class RechercheVenteControllerTest extends WebTestCase
      */
     public function testLeParcoursNominalDeRechercheEtDeDetailReproduitLaVeriteTerrainSql(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('recherche-nominal', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
-        $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        // ROLE_ADMIN (pas SECRETAIRE) : la piste d'audit assertée plus bas
+        // est désormais réservée à l'administrateur (demande du porteur de
+        // projet, 2026-08-27, `Permission::CONSULTER_AUDIT`) — voir
+        // testLaPisteDauditEstMasqueePourUnNonAdministrateur() pour la
+        // preuve du masquage côté non-admin.
+        $admin = $this->creerUtilisateurJetable('recherche-nominal', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
 
         $client = $this->creerClientJetable();
         $produit = $this->creerProduitJetable($this->magasin1);
@@ -354,10 +414,11 @@ final class RechercheVenteControllerTest extends WebTestCase
      */
     public function testLeDetailAffichePlusieursBonsDeLivraisonEtLeurPisteDauditFusionnee(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('recherche-multi-bl', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
-        $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        // ROLE_ADMIN (pas SECRETAIRE) : la piste d'audit assertée plus bas
+        // est désormais réservée à l'administrateur (demande du porteur de
+        // projet, 2026-08-27, `Permission::CONSULTER_AUDIT`).
+        $admin = $this->creerUtilisateurJetable('recherche-multi-bl', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
 
         $client = $this->creerClientJetable();
         $produit = $this->creerProduitJetable($this->magasin1);
@@ -442,10 +503,12 @@ final class RechercheVenteControllerTest extends WebTestCase
      */
     public function testLeDetailReconstitueLHistoriqueDunBonDeLivraisonModifie(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('recherche-bl-modifie', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
-        $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        // ROLE_ADMIN (pas SECRETAIRE) : la piste d'audit assertée plus bas
+        // (SUPPRESSION, motif) est désormais réservée à l'administrateur
+        // (demande du porteur de projet, 2026-08-27,
+        // `Permission::CONSULTER_AUDIT`).
+        $admin = $this->creerUtilisateurJetable('recherche-bl-modifie', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
 
         $client = $this->creerClientJetable();
         $produit = $this->creerProduitJetable($this->magasin1);
@@ -522,10 +585,12 @@ final class RechercheVenteControllerTest extends WebTestCase
      */
     public function testLeDetailReconstitueLHistoriqueDunBonDeLivraisonEntierementAnnule(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('recherche-bl-annule', ['ROLE_SECRETAIRE']);
-        $secretaire->setMagasin($this->magasin1);
-        $this->entityManager->flush();
-        $this->client->loginUser($secretaire);
+        // ROLE_ADMIN (pas SECRETAIRE) : la piste d'audit assertée plus bas
+        // (SUPPRESSION, motif) est désormais réservée à l'administrateur
+        // (demande du porteur de projet, 2026-08-27,
+        // `Permission::CONSULTER_AUDIT`).
+        $admin = $this->creerUtilisateurJetable('recherche-bl-annule', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
 
         $client = $this->creerClientJetable();
         $produit = $this->creerProduitJetable($this->magasin1);
