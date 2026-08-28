@@ -14,9 +14,11 @@ use App\Application\Command\ValiderBonLivraisonCommande;
 use App\Application\UseCase\CreerCommandeUseCase;
 use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\ModifierAnnulerBonLivraisonUseCase;
+use App\Application\UseCase\ModifierAnnulerEntreeStockUseCase;
 use App\Application\UseCase\SaisirEntreeStockUseCase;
 use App\Application\UseCase\ValiderBonLivraisonUseCase;
 use App\Domain\Entity\BonLivraison;
+use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Client;
 use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
@@ -50,6 +52,8 @@ final class ProduitFicheControllerTest extends WebTestCase
 
     private ModifierAnnulerBonLivraisonUseCase $modifierAnnulerBonLivraisonUseCase;
 
+    private ModifierAnnulerEntreeStockUseCase $modifierAnnulerEntreeStockUseCase;
+
     private Magasin $magasin1;
 
     private Client $client_;
@@ -71,6 +75,7 @@ final class ProduitFicheControllerTest extends WebTestCase
         $this->creerCommandeUseCase = self::getContainer()->get(CreerCommandeUseCase::class);
         $this->validerBonLivraisonUseCase = self::getContainer()->get(ValiderBonLivraisonUseCase::class);
         $this->modifierAnnulerBonLivraisonUseCase = self::getContainer()->get(ModifierAnnulerBonLivraisonUseCase::class);
+        $this->modifierAnnulerEntreeStockUseCase = self::getContainer()->get(ModifierAnnulerEntreeStockUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -221,6 +226,113 @@ final class ProduitFicheControllerTest extends WebTestCase
         self::assertStringContainsString($numBl, $crawlerAdmin->filter('#onglet-entrees')->html(), 'Admin : la ligne de restockage (référence BL) reste visible dans l\'onglet Entrées.');
     }
 
+    /**
+     * Demande du porteur de projet (2026-08-28) : un BL modifié plusieurs
+     * fois produit une nouvelle ligne LIVRAISON à chaque modification
+     * (CLAUDE.md, mécanisme snapshot/annulation/recréation) sans jamais
+     * supprimer la précédente (`MouvementStock` immuable) — pour
+     * magasinier/secrétaire, une seule ligne (la plus récente) doit
+     * apparaître dans l'onglet Sorties pour un même numéro de BL, et les
+     * totaux ne doivent compter que cette dernière version. L'administrateur
+     * voit toutes les versions.
+     */
+    public function testSeuleLaVersionLaPlusRecenteDunBlModifieEstVisiblePourMagasinierEtToutesPourAdmin(): void
+    {
+        $produit = $this->creerProduitJetable();
+
+        // 20 approvisionnés, BL livré 12 puis modifié à 6 (même numéro) :
+        // MouvementStock garde LIVRAISON(12), ANNULATION_LIVRAISON(12),
+        // LIVRAISON(6) — 3 lignes, un seul BL réellement en vigueur.
+        $this->approvisionnerJetable($produit, 20);
+
+        $commande = $this->creerCommandeAlcJetable($produit, 12);
+        $numBl = $this->numeroJetable('BL');
+        $bonLivraison = $this->validerBLJetable($commande, $produit, $numBl, 12);
+
+        $nouvellesValeurs = new ValiderBonLivraisonCommande(
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: $numBl,
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2020-06-03'),
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '6')],
+        );
+        $this->modifierAnnulerBonLivraisonUseCase->execute($bonLivraison, $nouvellesValeurs, 'testeur.fiche-produit');
+
+        $magasinier = $this->creerUtilisateurJetable('dedup-magasinier', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($magasinier);
+        $crawlerMagasinier = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
+        self::assertResponseIsSuccessful();
+
+        self::assertSame('20', trim($crawlerMagasinier->filter('#carte-total-approvisionne .fs-4')->text()), 'Magasinier : total approvisionné inchangé (20).');
+        self::assertSame('14', trim($crawlerMagasinier->filter('#carte-stock-virtuel .fs-4')->text()), 'Magasinier : stock virtuel = 20 - 6 (dernière version seulement) = 14.');
+        self::assertCount(1, $crawlerMagasinier->filter('#onglet-sorties tbody tr'), 'Magasinier : une seule ligne dans Sorties pour ce BL modifié.');
+        self::assertStringContainsString('6', trim($crawlerMagasinier->filter('#onglet-sorties tbody tr')->text()), 'Magasinier : la ligne visible porte la quantité la plus récente (6).');
+
+        $admin = $this->creerUtilisateurJetable('dedup-admin', ['ROLE_ADMIN']);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($admin);
+        $crawlerAdmin = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
+        self::assertResponseIsSuccessful();
+
+        self::assertSame('32', trim($crawlerAdmin->filter('#carte-total-approvisionne .fs-4')->text()), 'Admin : total approvisionné complet (20+12 restockés=32).');
+        self::assertSame('14', trim($crawlerAdmin->filter('#carte-stock-virtuel .fs-4')->text()), 'Admin : stock virtuel identique (32-18=14) même si le détail des totaux diffère du magasinier.');
+        self::assertCount(2, $crawlerAdmin->filter('#onglet-sorties tbody tr'), 'Admin : les 2 versions LIVRAISON (12 puis 6) restent visibles dans Sorties.');
+    }
+
+    /**
+     * Symétrique à la dédup des BL, côté entrées de stock (demande du
+     * porteur de projet, 2026-08-28) — une entrée modifiée produit une
+     * nouvelle ligne APPROVISIONNEMENT ET une ligne ANNULATION_APPROVISIONNEMENT
+     * (Sens='S', pendant de ANNULATION_LIVRAISON) pour l'ancienne. Les deux
+     * doivent être masquées/dédupliquées pour magasinier/secrétaire : sans
+     * quoi la ligne ANNULATION_APPROVISIONNEMENT apparaîtrait comme une
+     * "sortie" fantôme dans les totaux, alors qu'aucune vente n'a eu lieu.
+     */
+    public function testSeuleLaVersionLaPlusRecenteDuneEntreeModifieeEstVisiblePourMagasinierEtToutesPourAdmin(): void
+    {
+        $produit = $this->creerProduitJetable();
+        $ref = $this->numeroJetable('APP');
+
+        $entree = $this->approvisionnerJetableEtRetournerEntree($produit, 15, $ref);
+
+        $nouvellesValeurs = new SaisirEntreeStockCommande(
+            idMagasin: (string) $produit->getMagasin()?->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $ref,
+            dateAppro: new \DateTimeImmutable('2020-01-02'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: '20')],
+        );
+        $this->modifierAnnulerEntreeStockUseCase->execute($entree, $nouvellesValeurs, 'testeur.fiche-produit');
+
+        $magasinier = $this->creerUtilisateurJetable('dedup-entree-magasinier', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($magasinier);
+        $crawlerMagasinier = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
+        self::assertResponseIsSuccessful();
+
+        self::assertSame('20', trim($crawlerMagasinier->filter('#carte-total-approvisionne .fs-4')->text()), 'Magasinier : total approvisionné = dernière version seulement (20, pas 15+20=35).');
+        self::assertSame('0', trim($crawlerMagasinier->filter('#carte-total-sorti .fs-4')->text()), 'Magasinier : aucune "sortie" fantôme due à ANNULATION_APPROVISIONNEMENT (0, pas 15).');
+        self::assertCount(1, $crawlerMagasinier->filter('#onglet-entrees tbody tr'), 'Magasinier : une seule ligne dans Entrées pour cette entrée modifiée.');
+
+        $admin = $this->creerUtilisateurJetable('dedup-entree-admin', ['ROLE_ADMIN']);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($admin);
+        $crawlerAdmin = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
+        self::assertResponseIsSuccessful();
+
+        self::assertSame('35', trim($crawlerAdmin->filter('#carte-total-approvisionne .fs-4')->text()), 'Admin : total approvisionné complet (15+20=35), les deux versions comptées.');
+        self::assertSame('15', trim($crawlerAdmin->filter('#carte-total-sorti .fs-4')->text()), 'Admin : ANNULATION_APPROVISIONNEMENT (15) reste visible/comptée.');
+        self::assertCount(2, $crawlerAdmin->filter('#onglet-entrees tbody tr'), 'Admin : les 2 versions APPROVISIONNEMENT (15 puis 20) restent visibles dans Entrées.');
+    }
+
     public function testUnProduitHorsPerimetreDonne404(): void
     {
         $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
@@ -271,6 +383,19 @@ final class ProduitFicheControllerTest extends WebTestCase
         $this->saisirEntreeStockUseCase->execute($commande, 'testeur.fiche-produit');
 
         return $ref;
+    }
+
+    private function approvisionnerJetableEtRetournerEntree(Produit $produit, int $quantite, string $ref): EntreeStock
+    {
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: (string) $produit->getMagasin()?->getIdMagasin(),
+            idFournisseur: $this->fournisseur->getIdFournisseur(),
+            refLivraison: $ref,
+            dateAppro: new \DateTimeImmutable('2020-01-01'),
+            lignes: [new LigneEntreeStockCommande(idProduit: $produit->getIdProduit(), quantite: (string) $quantite)],
+        );
+
+        return $this->saisirEntreeStockUseCase->execute($commande, 'testeur.fiche-produit')->entreeStock;
     }
 
     private function creerCommandeAlcJetable(Produit $produit, int $quantite): \App\Domain\Entity\Commande

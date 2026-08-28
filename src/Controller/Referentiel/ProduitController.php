@@ -241,13 +241,29 @@ final class ProduitController extends AbstractController
      * ci-dessus (404 générique, jamais 403, si le produit est hors
      * périmètre).
      *
-     * Restockage par ANNULATION_LIVRAISON masqué pour magasinier/secrétaire
+     * Restockage/déstockage de compensation masqué pour magasinier/secrétaire
      * (demande du porteur de projet, 2026-08-28) — même patron que le
      * masquage de la Piste d'audit (`estAdministrateur`, pas de nouvelle
-     * permission). Filtré AVANT le calcul des totaux (pas seulement dans
-     * l'affichage des lignes) : totaux ET onglets Mouvements/Entrées
-     * cohérents entre eux pour un même rôle. L'onglet Sorties n'est jamais
-     * concerné (ANNULATION_LIVRAISON est toujours Sens='E').
+     * permission). `ANNULATION_LIVRAISON` (restockage, Sens='E') ET son
+     * pendant côté entrées `ANNULATION_APPROVISIONNEMENT` (déstockage,
+     * Sens='S') sont retirés symétriquement — sans les deux, une entrée
+     * modifiée laisserait une ligne "sortie" fantôme visible côté
+     * magasinier/secrétaire alors qu'aucune vente n'a eu lieu. Filtré AVANT
+     * le calcul des totaux (pas seulement dans l'affichage des lignes) :
+     * totaux ET onglets cohérents entre eux pour un même rôle.
+     *
+     * Dédoublonnage par document pour magasinier/secrétaire (demande du
+     * porteur de projet, 2026-08-28) : un BL (ou une entrée de stock)
+     * modifié plusieurs fois produit une nouvelle ligne LIVRAISON
+     * (ou APPROVISIONNEMENT) à CHAQUE modification (CLAUDE.md, mécanisme de
+     * modification d'un document validé — snapshot, annulation-restockage,
+     * suppression, recréation avec le même numéro), sans jamais supprimer
+     * les lignes précédentes (`MouvementStock` immuable). Pour ces deux
+     * rôles, on ne garde que la DERNIÈRE version par (TypeDocumentSource,
+     * NumDocumentSource) — admin voit tout l'historique, y compris les
+     * versions révolues. `COMPENSATION` (correction manuelle d'un mouvement
+     * erroné, `GestionnaireStock::corrigerMouvementErrone()`) n'est PAS une
+     * nouvelle version d'un document et reste toujours visible, à tous.
      */
     #[Route('/produits/{id}/fiche', name: 'produit_fiche', methods: ['GET'])]
     public function fiche(
@@ -279,10 +295,7 @@ final class ProduitController extends AbstractController
 
         $mouvementsVisibles = $perimetre->estAdministrateur
             ? $mouvements
-            : array_values(array_filter(
-                $mouvements,
-                static fn (MouvementStock $mouvement): bool => 'ANNULATION_LIVRAISON' !== $mouvement->getTypeMouvement(),
-            ));
+            : $this->filtrerMouvementsPourRoleRestreint($mouvements);
 
         $totalApprovisionne = 0;
         $totalSorti = 0;
@@ -313,6 +326,58 @@ final class ProduitController extends AbstractController
             'entrees' => array_reverse($entrees),
             'sorties' => array_reverse($sorties),
         ]);
+    }
+
+    /**
+     * Voir le docblock de `fiche()` ci-dessus. `$mouvements` est ASC par
+     * `IDMouvement` (garanti par `historiqueParProduit()`, jamais modifié
+     * ici) : la DERNIÈRE occurrence rencontrée pour une clé donnée est donc
+     * la plus récente — un simple index-par-clé suffit, pas besoin de trier
+     * par date. Seuls `LIVRAISON`/`APPROVISIONNEMENT` sont concernés
+     * (les seuls types produits par le mécanisme de modification d'un
+     * document validé) ; tout autre type (AJUSTEMENT_INVENTAIRE,
+     * COMPENSATION…) passe toujours, `ANNULATION_LIVRAISON`/
+     * `ANNULATION_APPROVISIONNEMENT` sont retirées entièrement (jamais une
+     * "version" à conserver).
+     *
+     * @param list<MouvementStock> $mouvements
+     *
+     * @return list<MouvementStock>
+     */
+    private function filtrerMouvementsPourRoleRestreint(array $mouvements): array
+    {
+        $typesEntierementMasques = ['ANNULATION_LIVRAISON', 'ANNULATION_APPROVISIONNEMENT'];
+
+        $mouvements = array_values(array_filter(
+            $mouvements,
+            static fn (MouvementStock $mouvement): bool => !in_array($mouvement->getTypeMouvement(), $typesEntierementMasques, true),
+        ));
+
+        $typesDedupliquesParDocument = ['LIVRAISON', 'APPROVISIONNEMENT'];
+        $dernierIndexParDocument = [];
+
+        foreach ($mouvements as $index => $mouvement) {
+            if (!in_array($mouvement->getTypeMouvement(), $typesDedupliquesParDocument, true)) {
+                continue;
+            }
+
+            $cle = $mouvement->getTypeDocumentSource().'|'.$mouvement->getNumDocumentSource();
+            $dernierIndexParDocument[$cle] = $index;
+        }
+
+        return array_values(array_filter(
+            $mouvements,
+            static function (MouvementStock $mouvement, int $index) use ($typesDedupliquesParDocument, $dernierIndexParDocument): bool {
+                if (!in_array($mouvement->getTypeMouvement(), $typesDedupliquesParDocument, true)) {
+                    return true;
+                }
+
+                $cle = $mouvement->getTypeDocumentSource().'|'.$mouvement->getNumDocumentSource();
+
+                return $dernierIndexParDocument[$cle] === $index;
+            },
+            ARRAY_FILTER_USE_BOTH,
+        ));
     }
 
     /**
