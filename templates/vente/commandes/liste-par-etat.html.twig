@@ -1,3 +1,125 @@
 {% extends 'base.html.twig' %}
-{% block title %}Bons de commande{% endblock %}
-{% block body %}<p>Placeholder — complété en Task 3.</p>{% endblock %}
+
+{% set titresParRoute = {
+    commande_en_cours: 'Commandes en cours',
+    commande_partielles: 'Commandes partiellement livrées',
+    commande_livrees: 'Commandes entièrement livrées',
+    commande_toutes: 'Toutes les commandes',
+} %}
+
+{% block title %}{{ titresParRoute[nomRoute] }}{% endblock %}
+
+{#
+    Sous-menus "Bons de commande" par état de livraison (Cas 1 ALC
+    uniquement) — spec 2026-08-28-sous-menus-commandes-par-etat-livraison-design.md.
+    Un seul template pour les 4 routes : `etatFiltre` (null pour "Toutes les
+    commandes") pilote le badge de statut (affiché seulement si `etatFiltre`
+    est null, puisque les 3 autres écrans sont déjà filtrés sur un seul
+    état, l'afficher serait redondant) ; les actions par ligne sont pilotées
+    par `ligne.etatLivraison` dans TOUS les cas (y compris sur "Toutes les
+    commandes", où chaque ligne peut avoir un état différent).
+#}
+
+{% block body %}
+    <h1>{{ titresParRoute[nomRoute] }}</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-auto">
+            <label class="form-label" for="filtreDateDebut">Du</label>
+            <input type="date" name="date_debut" id="filtreDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+        </div>
+        <div class="col-auto">
+            <label class="form-label" for="filtreDateFin">Au</label>
+            <input type="date" name="date_fin" id="filtreDateFin" class="form-control" value="{{ filtreDateFin }}">
+        </div>
+        <div class="col-auto align-self-end">
+            <button type="submit" class="btn btn-outline-primary">Filtrer</button>
+            <a href="{{ path(nomRoute) }}" class="btn btn-outline-secondary">Réinitialiser</a>
+        </div>
+    </form>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>N° de BC</th>
+                <th>Date</th>
+                <th>Client</th>
+                {% if etatFiltre is null %}
+                    <th>Statut</th>
+                {% endif %}
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligneResultat in lignesResultat %}
+                {% set commande = ligneResultat.commande %}
+                {% set etat = ligneResultat.etatLivraison %}
+                <tr>
+                    <td>{{ commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
+                    <td>{{ commande.client ? commande.client.nom : '—' }}</td>
+                    {% if etatFiltre is null %}
+                        <td>
+                            {% if etat == 'ENREGISTREE' %}
+                                <span class="badge bg-warning">Non livrée</span>
+                            {% elseif etat == 'PARTIELLEMENT_LIVREE' %}
+                                <span class="badge bg-info">Partiellement livrée</span>
+                            {% else %}
+                                <span class="badge bg-success">Entièrement livrée</span>
+                            {% endif %}
+                        </td>
+                    {% endif %}
+                    <td>
+                        {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
+                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Détails">
+                                <i class="bi bi-eye"></i>
+                            </a>
+                        {% endif %}
+
+                        {% if etat == 'ENREGISTREE' and is_granted('VALIDER_BL') %}
+                            <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Créer un BL">
+                                <i class="bi bi-truck"></i> Créer un BL
+                            </a>
+                        {% endif %}
+
+                        {% if etat == 'PARTIELLEMENT_LIVREE' and is_granted('VALIDER_BL') %}
+                            <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Compléter la livraison">
+                                <i class="bi bi-truck"></i> Compléter la livraison
+                            </a>
+                        {% endif %}
+
+                        {% if etat == 'ENREGISTREE' and is_granted('CREER_COMMANDE') %}
+                            <a href="{{ path('commande_modifier', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Modifier">
+                                <i class="bi bi-pencil"></i> Modifier
+                            </a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="{{ etatFiltre is null ? 5 : 4 }}">Aucun bon de commande.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {# Pagination — même patron que templates/vente/recherche/liste.html.twig,
+       en reportant le filtre date sur chaque lien. #}
+    <nav>
+        {% if page > 1 %}
+            <a class="btn btn-link" href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
+        {% endif %}
+
+        <span>Page {{ page }}</span>
+
+        {% if pageSuivanteExiste %}
+            <a class="btn btn-link" href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
+        {% endif %}
+    </nav>
+{% endblock %}

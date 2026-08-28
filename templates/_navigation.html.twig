@@ -67,12 +67,47 @@
             </li>
         {% endif %}
 
+        {# Sous-menus par état de livraison (Cas 1 ALC uniquement, spec
+           2026-08-28-sous-menus-commandes-par-etat-livraison-design.md) —
+           remplace l'ancien lien unique vers commande_liste (ALC+SBC
+           mélangés, toujours accessible par URL directe, simplement plus
+           lié depuis le menu — la suppression d'un SBC, RG-VTE-12, reste
+           hors périmètre de ce lot, signalée au porteur de projet). #}
         {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-            <li class="nav-item">
-                <a href="{{ path('commande_liste') }}" class="nav-link">
+            <li class="nav-item has-treeview">
+                <a href="#" class="nav-link">
                     <i class="nav-icon bi bi-list-check"></i>
-                    <p>Bons de commande</p>
+                    <p>
+                        Bons de commande
+                        <i class="nav-arrow bi bi-chevron-right"></i>
+                    </p>
                 </a>
+                <ul class="nav nav-treeview">
+                    <li class="nav-item">
+                        <a href="{{ path('commande_en_cours') }}" class="nav-link">
+                            <i class="nav-icon bi bi-circle"></i>
+                            <p>Commandes en cours</p>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ path('commande_partielles') }}" class="nav-link">
+                            <i class="nav-icon bi bi-circle"></i>
+                            <p>Commandes partiellement livrées</p>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ path('commande_livrees') }}" class="nav-link">
+                            <i class="nav-icon bi bi-circle"></i>
+                            <p>Commandes entièrement livrées</p>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a href="{{ path('commande_toutes') }}" class="nav-link">
+                            <i class="nav-icon bi bi-circle"></i>
+                            <p>Toutes les commandes</p>
+                        </a>
+                    </li>
+                </ul>
             </li>
         {% endif %}
 

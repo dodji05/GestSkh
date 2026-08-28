@@ -143,6 +143,14 @@ final class AccueilControllerTest extends WebTestCase
      * « Nouveau » vers le formulaire (`vente_directe_nouveau`,
      * `livraison_sans_bc_nouveau`, `commande_nouveau`), qui n'a donc plus
      * d'entrée de menu dédiée.
+     *
+     * Sous-menus par état de livraison (2026-08-28) : le lien unique vers
+     * `commande_liste` est remplacé par un sous-menu dépliable à 4 entrées
+     * (`commande_en_cours`, `commande_partielles`, `commande_livrees`,
+     * `commande_toutes` — Task 3, spec sous-menus-commandes-etat-livraison).
+     * `commande_liste` reste accessible par URL directe mais n'a plus de
+     * lien de menu dédié ; on vérifie ici la présence de
+     * `commande_en_cours`, entrée représentative du nouveau sous-menu.
      */
     public function testUnAdminVoitLesDixLiensDeNavigation(): void
     {
@@ -164,7 +172,7 @@ final class AccueilControllerTest extends WebTestCase
             'edition_etat_stock',
             'vente_directe_liste',
             'livraison_sans_bc_liste',
-            'commande_liste',
+            'commande_en_cours',
         ];
 
         foreach ($routesAttendues as $route) {
@@ -181,6 +189,10 @@ final class AccueilControllerTest extends WebTestCase
      * magasinier doit donc voir ses 3 liens de menu — désormais les 3 écrans
      * de LISTE (réorganisation menu 2026-08-23), chacun portant son propre
      * bouton « Nouveau » vers le formulaire.
+     *
+     * Depuis le 2026-08-28, « Bons de commande » est un sous-menu à 4
+     * entrées par état de livraison (Task 3) ; on vérifie ici la présence
+     * de `commande_en_cours`, entrée représentative du sous-menu.
      */
     public function testUnMagasinierVoitSesTroisLiensDeCreation(): void
     {
@@ -199,7 +211,7 @@ final class AccueilControllerTest extends WebTestCase
         $urlLivraisonSansBc = $router->generate('livraison_sans_bc_liste');
         self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlLivraisonSansBc)), 'LIVRAISON_SANS_BC (magasinier/secrétaire/admin) : un magasinier doit voir le lien Livraison sans BC.');
 
-        $urlCommande = $router->generate('commande_liste');
+        $urlCommande = $router->generate('commande_en_cours');
         self::assertCount(1, $crawler->filter(sprintf('a[href="%s"]', $urlCommande)), 'CREER_COMMANDE (magasinier/admin, révision v2.2) : un magasinier doit voir le lien Bons de commande.');
     }
 
