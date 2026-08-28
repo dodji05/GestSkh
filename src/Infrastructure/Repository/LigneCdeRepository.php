@@ -55,6 +55,40 @@ class LigneCdeRepository extends ServiceEntityRepository
     }
 
     /**
+     * Fix N+1 (`EtatCommandeCalculateur::etatLivraison()` appelée en boucle
+     * par `CommandeController::liste()`/`listeParEtat()`) : quantités
+     * commandées agrégées par (commande, produit) pour TOUTES les commandes
+     * de `$commandes` en UNE requête (`GROUP BY`), au lieu d'un
+     * `quantiteCommandeeParProduit()` par couple (commande, produit
+     * distinct) rencontré. Même agrégation RG-VTE-20 que cette dernière.
+     *
+     * @param list<Commande> $commandes
+     *
+     * @return array<string, array<string, int>> [idCommande => [idProduit => quantiteCommandee]]
+     */
+    public function quantitesCommandeesParCommandes(array $commandes): array
+    {
+        if ([] === $commandes) {
+            return [];
+        }
+
+        $lignes = $this->createQueryBuilder('l')
+            ->select('IDENTITY(l.commande) AS idCommande', 'IDENTITY(l.produit) AS idProduit', 'SUM(l.quantite) AS quantite')
+            ->andWhere('l.commande IN (:commandes)')
+            ->setParameter('commandes', $commandes)
+            ->groupBy('l.commande', 'l.produit')
+            ->getQuery()
+            ->getArrayResult();
+
+        $quantites = [];
+        foreach ($lignes as $ligne) {
+            $quantites[(string) $ligne['idCommande']][(string) $ligne['idProduit']] = (int) $ligne['quantite'];
+        }
+
+        return $quantites;
+    }
+
+    /**
      * Toutes les lignes d'une commande donnée — nécessaire à la
      * resynchronisation des `LigneCde` d'un BC auto-généré (Cas 2 non
      * régularisé/Cas 3, `ModifierAnnulerBonLivraisonUseCase`/

@@ -32,6 +32,33 @@ class BonLivraisonRepository extends ServiceEntityRepository
     }
 
     /**
+     * Fix N+1 (`EtatCommandeCalculateur::etatLivraison()` appelée en boucle
+     * par `CommandeController::liste()`/`listeParEtat()`) : identifiants des
+     * commandes de `$commandes` ayant AU MOINS un `BonLivraison`, en UNE
+     * requête (`DISTINCT IDENTITY(b.commande) IN (:commandes)`) plutôt qu'un
+     * `findBy(['commande' => $commande])` par commande affichée.
+     *
+     * @param list<Commande> $commandes
+     *
+     * @return list<string>
+     */
+    public function idsCommandesAvecLivraison(array $commandes): array
+    {
+        if ([] === $commandes) {
+            return [];
+        }
+
+        $lignes = $this->createQueryBuilder('b')
+            ->select('DISTINCT IDENTITY(b.commande) AS idCommande')
+            ->andWhere('b.commande IN (:commandes)')
+            ->setParameter('commandes', $commandes)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $ligne): string => (string) $ligne['idCommande'], $lignes);
+    }
+
+    /**
      * Fix I-2 (revue finale whole-branch, sous-lot ④) — RG-VTE-27 dit que
      * `Commande.RefBonLivraison` porte le numéro du DERNIER BL ÉMIS. Après
      * une annulation pure (T14, `ModifierAnnulerBonLivraisonUseCase`), il

@@ -57,6 +57,42 @@ class LigneBLRepository extends ServiceEntityRepository
     }
 
     /**
+     * Fix N+1 (`EtatCommandeCalculateur::etatLivraison()` appelée en boucle
+     * par `CommandeController::liste()`/`listeParEtat()`) : quantités
+     * livrées agrégées par (commande, produit) pour TOUTES les commandes de
+     * `$commandes` en UNE requête (`GROUP BY`), au lieu d'un
+     * `quantiteLivreeParProduit()` par couple (commande, produit distinct)
+     * rencontré. Même jointure obligatoire `bonLivraison.commande` et même
+     * agrégation RG-VTE-20 que cette dernière.
+     *
+     * @param list<Commande> $commandes
+     *
+     * @return array<string, array<string, int>> [idCommande => [idProduit => quantiteLivree]]
+     */
+    public function quantitesLivreesParCommandes(array $commandes): array
+    {
+        if ([] === $commandes) {
+            return [];
+        }
+
+        $lignes = $this->createQueryBuilder('l')
+            ->select('IDENTITY(b.commande) AS idCommande', 'IDENTITY(l.produit) AS idProduit', 'SUM(l.quantite) AS quantite')
+            ->join('l.bonLivraison', 'b')
+            ->andWhere('b.commande IN (:commandes)')
+            ->setParameter('commandes', $commandes)
+            ->groupBy('b.commande', 'l.produit')
+            ->getQuery()
+            ->getArrayResult();
+
+        $quantites = [];
+        foreach ($lignes as $ligne) {
+            $quantites[(string) $ligne['idCommande']][(string) $ligne['idProduit']] = (int) $ligne['quantite'];
+        }
+
+        return $quantites;
+    }
+
+    /**
      * Lignes d'un bon de livraison donné — nécessaire aux Tâches 2/3 de ce
      * sous-lot pour le mécanisme de modification/suppression d'un BL validé.
      *

@@ -108,4 +108,67 @@ final class EtatCommandeCalculateur
 
         return $touteslesLignesSoldees ? 'TOTALEMENT_LIVREE' : 'PARTIELLEMENT_LIVREE';
     }
+
+    /**
+     * Fix N+1 : équivalent de `etatLivraison()` appliqué à une LISTE de
+     * commandes, pour les écrans qui en affichent plusieurs
+     * (`CommandeController::liste()`/`listeParEtat()`, ce dernier via
+     * `listeEnCours()`/`listePartielles()`/`listeLivrees()`/`listeToutes()`).
+     * `etatLivraison()` appelée une fois par commande y déclenchait 2
+     * requêtes fixes (BL, lignes de commande) PLUS 2 requêtes par produit
+     * commandé distinct — un O(n) de requêtes sur la page affichée. Ici : 3
+     * requêtes au total quel que soit le nombre de commandes (`IN (:commandes)`
+     * + `GROUP BY`), déléguées aux méthodes batch des 3 repositories
+     * concernés. Résultat identique commande par commande à `etatLivraison()`
+     * — même logique (ENREGISTREE si aucun BL, sinon TOTALEMENT_LIVREE si
+     * tous les produits commandés sont entièrement livrés, sinon
+     * PARTIELLEMENT_LIVREE), juste calculée en lot.
+     *
+     * @param list<Commande> $commandes
+     *
+     * @return array<string, string> [idCommande => etat]
+     */
+    public function etatsLivraisonPour(array $commandes): array
+    {
+        if ([] === $commandes) {
+            return [];
+        }
+
+        $idsAvecLivraison = array_flip($this->bonLivraisonRepository->idsCommandesAvecLivraison($commandes));
+
+        $commandesAvecLivraison = array_values(array_filter(
+            $commandes,
+            static fn (Commande $commande): bool => isset($idsAvecLivraison[(string) $commande->getIdCommande()]),
+        ));
+
+        $quantitesCommandees = $this->ligneCdeRepository->quantitesCommandeesParCommandes($commandesAvecLivraison);
+        $quantitesLivrees = $this->ligneBLRepository->quantitesLivreesParCommandes($commandesAvecLivraison);
+
+        $etats = [];
+        foreach ($commandes as $commande) {
+            $idCommande = (string) $commande->getIdCommande();
+
+            if (!isset($idsAvecLivraison[$idCommande])) {
+                $etats[$idCommande] = 'ENREGISTREE';
+                continue;
+            }
+
+            $produitsCommandes = $quantitesCommandees[$idCommande] ?? [];
+            $produitsLivres = $quantitesLivrees[$idCommande] ?? [];
+
+            $touteslesLignesSoldees = true;
+            foreach ($produitsCommandes as $idProduit => $commandee) {
+                $livree = $produitsLivres[$idProduit] ?? 0;
+
+                if ($livree < $commandee) {
+                    $touteslesLignesSoldees = false;
+                    break;
+                }
+            }
+
+            $etats[$idCommande] = $touteslesLignesSoldees ? 'TOTALEMENT_LIVREE' : 'PARTIELLEMENT_LIVREE';
+        }
+
+        return $etats;
+    }
 }

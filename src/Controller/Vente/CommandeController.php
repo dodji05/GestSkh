@@ -545,14 +545,16 @@ final class CommandeController extends AbstractController
         // Le calculer pour tous les SBC en plus des ALC produisait un N+1
         // massif sans jamais être lu — désormais borné en plus à la SEULE
         // page affichée (pagination ci-dessus).
-        $etatsLivraison = [];
-        foreach ($commandes as $commande) {
-            if ('ALC' !== $commande->getType()) {
-                continue;
-            }
-
-            $etatsLivraison[(string) $commande->getIdCommande()] = $etatCommandeCalculateur->etatLivraison($commande);
-        }
+        //
+        // Fix N+1 (résiduel) : `etatLivraison()` appelée une fois PAR
+        // commande ALC déclenchait elle-même 2 à 2+2k requêtes (k = produits
+        // distincts commandés) — remplacée par `etatsLivraisonPour()`, batch
+        // en 3 requêtes fixes pour toute la page affichée.
+        $commandesAlc = array_values(array_filter(
+            $commandes,
+            static fn (Commande $commande): bool => 'ALC' === $commande->getType(),
+        ));
+        $etatsLivraison = $etatCommandeCalculateur->etatsLivraisonPour($commandesAlc);
 
         return $this->render('vente/commandes/liste-gestion.html.twig', [
             'commandes' => $commandes,
@@ -633,9 +635,15 @@ final class CommandeController extends AbstractController
             $candidates = \array_slice($candidates, 0, self::TAILLE_PAGE);
         }
 
+        // Fix N+1 : `etatLivraison()` appelée une fois par commande candidate
+        // (2 à 2+2k requêtes chacune, k = produits distincts commandés) —
+        // remplacée par `etatsLivraisonPour()`, batch en 3 requêtes fixes
+        // pour toute la page affichée (même correctif que `liste()`).
+        $etatsLivraison = $etatCommandeCalculateur->etatsLivraisonPour($candidates);
+
         $lignesResultat = [];
         foreach ($candidates as $commande) {
-            $etatCourant = $etatCommandeCalculateur->etatLivraison($commande);
+            $etatCourant = $etatsLivraison[(string) $commande->getIdCommande()];
 
             if (null !== $etat && $etatCourant !== $etat) {
                 continue;
