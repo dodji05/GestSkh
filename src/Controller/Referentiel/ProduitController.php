@@ -9,13 +9,13 @@ use App\Application\UseCase\CreerModifierProduitUseCase;
 use App\Application\UseCase\GenererCodesBarresManquantsUseCase;
 use App\Application\UseCase\ListerMagasinsUseCase;
 use App\Application\UseCase\SupprimerProduitUseCase;
-use App\Domain\Entity\MouvementStock;
 use App\Domain\Entity\User;
 use App\Domain\Exception\MagasinObligatoireException;
 use App\Domain\Exception\ReferenceInvalideException;
 use App\Domain\Exception\SuppressionProduitImpossibleException;
 use App\Domain\Service\PerimetreMagasinResolver;
-use App\Infrastructure\Repository\MouvementStockRepository;
+use App\Infrastructure\Repository\LigneBLRepository;
+use App\Infrastructure\Repository\LigneEntreStockRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
@@ -230,46 +230,40 @@ final class ProduitController extends AbstractController
     }
 
     /**
-     * Fiche détaillée d'un produit (demande du porteur de projet, 2026-08-28) :
-     * stock actuel/virtuel + totaux approvisionné/sorti + 3 onglets
-     * (Mouvements/Entrées/Sorties). UNE SEULE requête
-     * (`MouvementStockRepository::historiqueParProduit()`, déjà existante,
-     * INCHANGÉE — voir son docblock, consommée aussi par
-     * `ControleurCoherenceStock` qui dépend de son tri ASC) alimente tout :
-     * totaux et les 3 onglets en sont dérivés en PHP, sans requête
-     * supplémentaire. Cloisonnement : même patron EXACT que `formulaire()`
-     * ci-dessus (404 générique, jamais 403, si le produit est hors
-     * périmètre).
+     * Fiche détaillée d'un produit : stock actuel/virtuel + totaux
+     * approvisionné/sorti + 3 onglets (Mouvements/Entrées/Sorties).
+     * Cloisonnement : même patron EXACT que `formulaire()` ci-dessus (404
+     * générique, jamais 403, si le produit est hors périmètre).
      *
-     * Restockage/déstockage de compensation masqué pour magasinier/secrétaire
-     * (demande du porteur de projet, 2026-08-28) — même patron que le
-     * masquage de la Piste d'audit (`estAdministrateur`, pas de nouvelle
-     * permission). `ANNULATION_LIVRAISON` (restockage, Sens='E') ET son
-     * pendant côté entrées `ANNULATION_APPROVISIONNEMENT` (déstockage,
-     * Sens='S') sont retirés symétriquement — sans les deux, une entrée
-     * modifiée laisserait une ligne "sortie" fantôme visible côté
-     * magasinier/secrétaire alors qu'aucune vente n'a eu lieu. Filtré AVANT
-     * le calcul des totaux (pas seulement dans l'affichage des lignes) :
-     * totaux ET onglets cohérents entre eux pour un même rôle.
+     * Source Entrées/Sorties (révision du porteur de projet, 2026-08-28) :
+     * `LigneEntreStock`/`LigneBL` (jointes à `EntréeStock`/`BonLivraison`),
+     * PAS `MouvementStock`. Contrairement à `MouvementStock` — qui a un trou
+     * d'historique avant le début de son traçage (dette D3) ET garde toutes
+     * les versions révolues d'un document modifié (snapshot/annulation-
+     * restockage/recréation, `MouvementStock` immuable) — ces deux tables
+     * ne contiennent QUE l'état actuellement en vigueur : un document
+     * modifié est physiquement supprimé puis recréé (CLAUDE.md, mécanisme
+     * de modification d'un document validé), donc aucune version fantôme
+     * n'y apparaît jamais. Identique pour tous les rôles : plus besoin de
+     * masquer ANNULATION_LIVRAISON/ANNULATION_APPROVISIONNEMENT ni de
+     * dédupliquer par version, le problème n'existe pas à la source.
+     * `Stock virtuel` (Σ entrées − Σ sorties) diverge donc de `Stock actuel`
+     * uniquement en présence d'un ajustement d'inventaire manuel
+     * (`AJUSTEMENT_INVENTAIRE`, `MouvementStock` uniquement) — distinction
+     * volontaire, pas un défaut.
      *
-     * Dédoublonnage par document pour magasinier/secrétaire (demande du
-     * porteur de projet, 2026-08-28) : un BL (ou une entrée de stock)
-     * modifié plusieurs fois produit une nouvelle ligne LIVRAISON
-     * (ou APPROVISIONNEMENT) à CHAQUE modification (CLAUDE.md, mécanisme de
-     * modification d'un document validé — snapshot, annulation-restockage,
-     * suppression, recréation avec le même numéro), sans jamais supprimer
-     * les lignes précédentes (`MouvementStock` immuable). Pour ces deux
-     * rôles, on ne garde que la DERNIÈRE version par (TypeDocumentSource,
-     * NumDocumentSource) — admin voit tout l'historique, y compris les
-     * versions révolues. `COMPENSATION` (correction manuelle d'un mouvement
-     * erroné, `GestionnaireStock::corrigerMouvementErrone()`) n'est PAS une
-     * nouvelle version d'un document et reste toujours visible, à tous.
+     * Hors périmètre de ce changement : les mouvements `COMPENSATION`
+     * (correction manuelle d'un mouvement erroné,
+     * `GestionnaireStock::corrigerMouvementErrone()`) et les ajustements
+     * d'inventaire n'existent que dans `MouvementStock` et ne sont donc plus
+     * représentés sur cette fiche.
      */
     #[Route('/produits/{id}/fiche', name: 'produit_fiche', methods: ['GET'])]
     public function fiche(
         string $id,
         ProduitRepository $produitRepository,
-        MouvementStockRepository $mouvementStockRepository,
+        LigneEntreStockRepository $ligneEntreStockRepository,
+        LigneBLRepository $ligneBLRepository,
         StockRepository $stockRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
@@ -291,28 +285,47 @@ final class ProduitController extends AbstractController
         $stock = $stockRepository->trouverParProduit($produit);
         $stockActuel = $stock?->getQuantiteEnStock() ?? '0';
 
-        $mouvements = $mouvementStockRepository->historiqueParProduit($produit);
-
-        $mouvementsVisibles = $perimetre->estAdministrateur
-            ? $mouvements
-            : $this->filtrerMouvementsPourRoleRestreint($mouvements);
-
         $totalApprovisionne = 0;
-        $totalSorti = 0;
         $entrees = [];
+
+        foreach ($ligneEntreStockRepository->trouverParProduit($produit) as $ligne) {
+            $quantite = (int) $ligne->getQuantite();
+            $totalApprovisionne += $quantite;
+
+            $entrees[] = [
+                'date' => $ligne->getEntreeStock()?->getDateAppro(),
+                'document' => $ligne->getEntreeStock()?->getRefLivraison(),
+                'quantite' => $quantite,
+                'idEntreeStock' => $ligne->getEntreeStock()?->getIdEntreeStock(),
+            ];
+        }
+
+        $totalSorti = 0;
         $sorties = [];
 
-        foreach ($mouvementsVisibles as $mouvement) {
-            $quantite = (int) $mouvement->getQuantite();
+        foreach ($ligneBLRepository->trouverParProduit($produit) as $ligne) {
+            $quantite = (int) $ligne->getQuantite();
+            $totalSorti += $quantite;
 
-            if ('E' === $mouvement->getSens()) {
-                $totalApprovisionne += $quantite;
-                $entrees[] = $mouvement;
-            } else {
-                $totalSorti += $quantite;
-                $sorties[] = $mouvement;
-            }
+            $sorties[] = [
+                'date' => $ligne->getBonLivraison()?->getDateLivraison(),
+                'document' => $ligne->getBonLivraison()?->getNumBonLivraison(),
+                'quantite' => $quantite,
+                'idBonLivraison' => $ligne->getBonLivraison()?->getIdBonLivraison(),
+            ];
         }
+
+        // Onglet "Mouvements" (demande du porteur de projet) : fusion
+        // Entrées+Sorties triée par date — pas une requête supplémentaire,
+        // dérivée des deux tableaux ci-dessus.
+        $mouvements = array_merge(
+            array_map(static fn (array $entree): array => $entree + ['sens' => 'E'], $entrees),
+            array_map(static fn (array $sortie): array => $sortie + ['sens' => 'S'], $sorties),
+        );
+        usort(
+            $mouvements,
+            static fn (array $a, array $b): int => ($a['date'] ?? new \DateTimeImmutable('@0')) <=> ($b['date'] ?? new \DateTimeImmutable('@0')),
+        );
 
         return $this->render('referentiel/produits/fiche.html.twig', [
             'produit' => $produit,
@@ -320,64 +333,11 @@ final class ProduitController extends AbstractController
             'stockVirtuel' => $totalApprovisionne - $totalSorti,
             'totalApprovisionne' => $totalApprovisionne,
             'totalSorti' => $totalSorti,
-            // Plus récent en premier (demande du porteur de projet) — inversé
-            // ICI, jamais dans le repository partagé (voir docblock ci-dessus).
-            'mouvements' => array_reverse($mouvementsVisibles),
+            // Plus récent en premier (demande du porteur de projet).
+            'mouvements' => array_reverse($mouvements),
             'entrees' => array_reverse($entrees),
             'sorties' => array_reverse($sorties),
         ]);
-    }
-
-    /**
-     * Voir le docblock de `fiche()` ci-dessus. `$mouvements` est ASC par
-     * `IDMouvement` (garanti par `historiqueParProduit()`, jamais modifié
-     * ici) : la DERNIÈRE occurrence rencontrée pour une clé donnée est donc
-     * la plus récente — un simple index-par-clé suffit, pas besoin de trier
-     * par date. Seuls `LIVRAISON`/`APPROVISIONNEMENT` sont concernés
-     * (les seuls types produits par le mécanisme de modification d'un
-     * document validé) ; tout autre type (AJUSTEMENT_INVENTAIRE,
-     * COMPENSATION…) passe toujours, `ANNULATION_LIVRAISON`/
-     * `ANNULATION_APPROVISIONNEMENT` sont retirées entièrement (jamais une
-     * "version" à conserver).
-     *
-     * @param list<MouvementStock> $mouvements
-     *
-     * @return list<MouvementStock>
-     */
-    private function filtrerMouvementsPourRoleRestreint(array $mouvements): array
-    {
-        $typesEntierementMasques = ['ANNULATION_LIVRAISON', 'ANNULATION_APPROVISIONNEMENT'];
-
-        $mouvements = array_values(array_filter(
-            $mouvements,
-            static fn (MouvementStock $mouvement): bool => !in_array($mouvement->getTypeMouvement(), $typesEntierementMasques, true),
-        ));
-
-        $typesDedupliquesParDocument = ['LIVRAISON', 'APPROVISIONNEMENT'];
-        $dernierIndexParDocument = [];
-
-        foreach ($mouvements as $index => $mouvement) {
-            if (!in_array($mouvement->getTypeMouvement(), $typesDedupliquesParDocument, true)) {
-                continue;
-            }
-
-            $cle = $mouvement->getTypeDocumentSource().'|'.$mouvement->getNumDocumentSource();
-            $dernierIndexParDocument[$cle] = $index;
-        }
-
-        return array_values(array_filter(
-            $mouvements,
-            static function (MouvementStock $mouvement, int $index) use ($typesDedupliquesParDocument, $dernierIndexParDocument): bool {
-                if (!in_array($mouvement->getTypeMouvement(), $typesDedupliquesParDocument, true)) {
-                    return true;
-                }
-
-                $cle = $mouvement->getTypeDocumentSource().'|'.$mouvement->getNumDocumentSource();
-
-                return $dernierIndexParDocument[$cle] === $index;
-            },
-            ARRAY_FILTER_USE_BOTH,
-        ));
     }
 
     /**

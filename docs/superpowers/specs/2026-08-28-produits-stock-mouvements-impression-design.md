@@ -3,6 +3,22 @@
 Date : 2026-08-28
 Statut : validé par le porteur de projet, prêt pour plan d'implémentation
 
+> **Révision du 2026-08-28 (post-implémentation) : §1/§2 ci-dessous décrivent la version INITIALE**
+> **(source `MouvementStock`), depuis remplacée.** Après constat en production que `MouvementStock`
+> a un trou d'historique (dette D3 : pas d'INITIALISATION exécutée, les entrées antérieures au début
+> du traçage n'y figurent pas) ET garde les versions révolues d'un document modifié (mécanisme
+> snapshot/annulation/recréation, immuable), le porteur de projet a demandé de rebasculer les onglets
+> Entrées/Sorties/Mouvements et les totaux sur `LigneEntreStock`/`EntréeStock` et `LigneBL`/`BonLivraison` —
+> ces tables ne contiennent QUE l'état actuellement en vigueur d'un document (suppression physique +
+> recréation à la modification), donc ni trou d'historique ni version fantôme, pour AUCUN rôle. Le
+> masquage `ANNULATION_LIVRAISON`/`ANNULATION_APPROVISIONNEMENT` et le dédoublonnage par version
+> (ajoutés entre-temps pour magasinier/secrétaire) sont devenus inutiles et ont été retirés : la
+> distinction de rôle sur ces onglets n'existe plus, admin inclus. `Stock virtuel` (Σ LigneEntreStock −
+> Σ LigneBL) diverge désormais de `Stock actuel` uniquement en présence d'un ajustement d'inventaire
+> manuel (`AJUSTEMENT_INVENTAIRE`, visible seulement dans `MouvementStock`, plus représenté sur cette
+> fiche) — distinction restaurée, pas un défaut. Voir le docblock de `ProduitController::fiche()` pour
+> le détail à jour.
+
 ## Contexte
 
 Demande du porteur de projet : faire évoluer la page Produits pour améliorer la consultation du stock,

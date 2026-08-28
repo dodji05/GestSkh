@@ -52,7 +52,6 @@
                 <thead>
                     <tr>
                         <th>Date</th>
-                        <th>Type</th>
                         <th>Sens</th>
                         <th>Quantité</th>
                         <th>Document</th>
@@ -61,14 +60,13 @@
                 <tbody>
                     {% for mouvement in mouvements %}
                         <tr>
-                            <td>{{ mouvement.saisiLe|date('d/m/Y H:i') }}</td>
-                            <td>{{ mouvement.typeMouvement }}</td>
+                            <td>{{ mouvement.date ? mouvement.date|date('d/m/Y') : '—' }}</td>
                             <td>{{ mouvement.sens == 'E' ? 'Entrée' : 'Sortie' }}</td>
                             <td>{{ mouvement.quantite }}</td>
-                            <td>{{ mouvement.numDocumentSource ?? '—' }}</td>
+                            <td>{{ mouvement.document ?? '—' }}</td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="5">Aucun mouvement.</td></tr>
+                        <tr><td colspan="4">Aucun mouvement.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -85,14 +83,14 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% for mouvement in entrees %}
+                    {% for entree in entrees %}
                         <tr>
-                            <td>{{ mouvement.saisiLe|date('d/m/Y H:i') }}</td>
-                            <td>{{ mouvement.numDocumentSource ?? '—' }}</td>
-                            <td>{{ mouvement.quantite }}</td>
+                            <td>{{ entree.date ? entree.date|date('d/m/Y') : '—' }}</td>
+                            <td>{{ entree.document ?? '—' }}</td>
+                            <td>{{ entree.quantite }}</td>
                             <td>
-                                {% if mouvement.typeDocumentSource == 'ENTREE_STOCK' and mouvement.idDocumentSource matches '/^\\d+$/' %}
-                                    <a href="{{ path('entree_stock_afficher', { id: mouvement.idDocumentSource }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
+                                {% if entree.idEntreeStock %}
+                                    <a href="{{ path('entree_stock_afficher', { id: entree.idEntreeStock }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
                                 {% endif %}
                             </td>
                         </tr>
@@ -114,14 +112,14 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% for mouvement in sorties %}
+                    {% for sortie in sorties %}
                         <tr>
-                            <td>{{ mouvement.saisiLe|date('d/m/Y H:i') }}</td>
-                            <td>{{ mouvement.numDocumentSource ?? '—' }}</td>
-                            <td>{{ mouvement.quantite }}</td>
+                            <td>{{ sortie.date ? sortie.date|date('d/m/Y') : '—' }}</td>
+                            <td>{{ sortie.document ?? '—' }}</td>
+                            <td>{{ sortie.quantite }}</td>
                             <td>
-                                {% if mouvement.typeDocumentSource == 'BON_LIVRAISON' and mouvement.idDocumentSource matches '/^\\d+$/' %}
-                                    <a href="{{ path('bon_livraison_resume', { id: mouvement.idDocumentSource }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
+                                {% if sortie.idBonLivraison %}
+                                    <a href="{{ path('bon_livraison_resume', { id: sortie.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
                                 {% endif %}
                             </td>
                         </tr>

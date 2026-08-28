@@ -47,4 +47,34 @@ class LigneEntreStockRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * Onglet "Entrées" de la fiche produit (demande du porteur de projet,
+     * 2026-08-28) — remplace `MouvementStock` comme source : contrairement à
+     * `MouvementStock` (trou d'historique avant le début du traçage, cf.
+     * dette D3 ; garde aussi les versions révolues d'une entrée modifiée),
+     * `LigneEntreStock` ne contient QUE l'état actuellement en vigueur —
+     * une entrée modifiée est physiquement supprimée puis recréée
+     * (CLAUDE.md, mécanisme de modification d'un document validé), donc
+     * aucune version fantôme n'y apparaît jamais, pour aucun rôle.
+     *
+     * `leftJoin`+`addSelect` (N+1, `EntreeStock` accédée pour Date/Référence
+     * sur chaque ligne côté contrôleur) — `leftJoin` et non `join` : la FK
+     * `IDEntréeStock` est nullable en base (dette legacy), ne jamais
+     * exclure une ligne orpheline par erreur.
+     *
+     * @return list<LigneEntreStock>
+     */
+    public function trouverParProduit(Produit $produit): array
+    {
+        return $this->createQueryBuilder('l')
+            ->leftJoin('l.entreeStock', 'e')
+            ->addSelect('e')
+            ->andWhere('l.produit = :produit')
+            ->setParameter('produit', $produit)
+            ->orderBy('e.dateAppro', 'ASC')
+            ->addOrderBy('l.idLigneEntreStock', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
 }

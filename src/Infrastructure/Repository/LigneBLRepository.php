@@ -87,4 +87,32 @@ class LigneBLRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * Onglet "Sorties" de la fiche produit (demande du porteur de projet,
+     * 2026-08-28) — remplace `MouvementStock` comme source, même
+     * raisonnement que `LigneEntreStockRepository::trouverParProduit()` :
+     * un BL modifié est supprimé puis recréé, `LigneBL` ne garde donc que
+     * la version actuellement en vigueur, pour tous les rôles.
+     *
+     * `leftJoin`+`addSelect` (N+1, `BonLivraison` accédée pour
+     * Date/NumBonLivraison sur chaque ligne côté contrôleur) — `join` (pas
+     * `leftJoin`) suffirait ici (`LigneBL.IDBonLivraison` non nullable en
+     * base, contrairement à `LigneEntreStock.IDEntréeStock`), mais
+     * `leftJoin` reste le choix sûr par défaut et sans coût.
+     *
+     * @return list<LigneBL>
+     */
+    public function trouverParProduit(Produit $produit): array
+    {
+        return $this->createQueryBuilder('l')
+            ->leftJoin('l.bonLivraison', 'b')
+            ->addSelect('b')
+            ->andWhere('l.produit = :produit')
+            ->setParameter('produit', $produit)
+            ->orderBy('b.dateLivraison', 'ASC')
+            ->addOrderBy('l.idLigneBonLivraison', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
 }
