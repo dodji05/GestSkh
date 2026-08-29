@@ -92,6 +92,11 @@ final class BonLivraisonMajFactureControllerTest extends WebTestCase
 
         $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()));
         self::assertResponseIsSuccessful();
+        self::assertStringContainsString(
+            $produit->getReference(),
+            (string) $this->client->getResponse()->getContent(),
+            'Le BL doit être affiché en lecture seule (demande du porteur de projet, 2026-08-29) : sa ligne (référence produit) doit apparaître sur cet écran.',
+        );
 
         $token = $crawler->filter('input[name="_csrf_token"]')->attr('value');
         self::assertNotNull($token);

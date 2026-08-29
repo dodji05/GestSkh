@@ -3,9 +3,9 @@
 {% block title %}Mettre à jour la facture — {{ bonLivraison.numBonLivraison }}{% endblock %}
 
 {#
-    Écran dédié, UN SEUL champ (spec 2026-08-29-ecran-gestion-bons-livraison-design.md §5.5) — aucune autre
-    information du bon de livraison n'est modifiable depuis cet écran (demande explicite du porteur de
-    projet).
+    Écran dédié, UN SEUL champ (spec 2026-08-29-ecran-gestion-bons-livraison-design.md §5.5) — le BL est
+    affiché en lecture seule au-dessus du formulaire (demande du porteur de projet, 2026-08-29), mais
+    aucune autre information n'est MODIFIABLE depuis cet écran (demande explicite initiale).
 #}
 
 {% block body %}
@@ -30,8 +30,29 @@
     <p>
         N° de bon de livraison : <strong>{{ bonLivraison.numBonLivraison }}</strong><br>
         Commande n° {{ bonLivraison.commande.numeroBonCommande ?? '—' }}
-        {% if bonLivraison.commande.client %} — Client : {{ bonLivraison.commande.client.nom }}{% endif %}
+        {% if bonLivraison.commande.client %} — Client : {{ bonLivraison.commande.client.nom }}{% endif %}<br>
+        Date de livraison : {{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}
+        {% if bonLivraison.numProforma %} — N° proforma : {{ bonLivraison.numProforma }}{% endif %}
     </p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Référence</th>
+                <th>Libellé</th>
+                <th>Quantité livrée</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ligne in lignes %}
+                <tr>
+                    <td>{{ ligne.reference }}</td>
+                    <td>{{ ligne.libProd }}</td>
+                    <td>{{ ligne.quantite }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
 
     <form method="post">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('bon-livraison-maj-facture-' ~ bonLivraison.idBonLivraison) }}">

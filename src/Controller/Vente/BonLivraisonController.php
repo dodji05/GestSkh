@@ -179,6 +179,7 @@ final class BonLivraisonController extends AbstractController
         Request $request,
         BonLivraisonRepository $bonLivraisonRepository,
         CommandeRepository $commandeRepository,
+        LigneBLRepository $ligneBLRepository,
         MettreAJourFactureBonLivraisonUseCase $useCase,
         ValidatorInterface $validator,
         PerimetreMagasinResolver $perimetreMagasinResolver,
@@ -245,8 +246,16 @@ final class BonLivraisonController extends AbstractController
             return $this->redirectToRoute('bon_livraison_liste');
         }
 
+        // Affichage en lecture seule du BL (demande du porteur de projet,
+        // 2026-08-29) : mêmes lignes que celles listées par `annuler()`
+        // (`LigneBLRepository::trouverParBonLivraison()`) — aucun champ
+        // éditable ajouté, ce contrôleur reste à un seul champ de saisie
+        // (le numéro de facture).
+        $lignes = $ligneBLRepository->trouverParBonLivraison($bonLivraison);
+
         return $this->render('vente/bons-livraison/maj-facture.html.twig', [
             'bonLivraison' => $bonLivraison,
+            'lignes' => $lignes,
             'erreurs' => $erreurs,
         ]);
     }
