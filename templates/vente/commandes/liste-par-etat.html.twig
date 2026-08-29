@@ -29,26 +29,31 @@
         {% endfor %}
     {% endfor %}
 
-    {% if etatFiltre is null and is_granted('CREER_COMMANDE') %}
-        <p><a class="skh-btn skh-btn-primary" href="{{ path('commande_nouveau') }}">Ajouter une commande</a></p>
-    {% endif %}
+    <div class="skh-toolbar">
+        {% if etatFiltre is null and is_granted('CREER_COMMANDE') %}
+            <a class="skh-btn skh-btn-primary" href="{{ path('commande_nouveau') }}">Ajouter une commande</a>
+        {% endif %}
+    </div>
 
-    <form method="get" class="row g-2 mb-3">
-        <div class="col-auto">
-            <label class="form-label" for="filtreDateDebut">Du</label>
-            <input type="date" name="date_debut" id="filtreDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+    <form method="get" class="skh-form skh-form--large">
+        <div class="skh-row">
+            <div class="skh-field">
+                <label class="skh-label" for="filtreDateDebut">Du</label>
+                <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+            </div>
+            <div class="skh-field">
+                <label class="skh-label" for="filtreDateFin">Au</label>
+                <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+            </div>
         </div>
-        <div class="col-auto">
-            <label class="form-label" for="filtreDateFin">Au</label>
-            <input type="date" name="date_fin" id="filtreDateFin" class="form-control" value="{{ filtreDateFin }}">
-        </div>
-        <div class="col-auto align-self-end">
-            <button type="submit" class="btn btn-outline-primary">Filtrer</button>
-            <a href="{{ path(nomRoute) }}" class="btn btn-outline-secondary">Réinitialiser</a>
+
+        <div class="skh-actions">
+            <button type="submit" class="skh-btn skh-btn-primary">Filtrer</button>
+            <a href="{{ path(nomRoute) }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
         </div>
     </form>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>N° de BC</th>
@@ -80,29 +85,31 @@
                         </td>
                     {% endif %}
                     <td>
-                        {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Détails">
-                                <i class="bi bi-eye"></i>
-                            </a>
-                        {% endif %}
+                        <div class="skh-table-actions">
+                            {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
+                                <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
+                                    <i class="bi bi-eye" aria-hidden="true"></i>
+                                </a>
+                            {% endif %}
 
-                        {% if etat == 'ENREGISTREE' and is_granted('VALIDER_BL') %}
-                            <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Créer un BL">
-                                <i class="bi bi-truck"></i> Créer un BL
-                            </a>
-                        {% endif %}
+                            {% if etat == 'ENREGISTREE' and is_granted('VALIDER_BL') %}
+                                <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-btn skh-btn-secondary" title="Créer un BL">
+                                    <i class="bi bi-truck" aria-hidden="true"></i> Créer un BL
+                                </a>
+                            {% endif %}
 
-                        {% if etat == 'PARTIELLEMENT_LIVREE' and is_granted('VALIDER_BL') %}
-                            <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Compléter la livraison">
-                                <i class="bi bi-truck"></i> Compléter la livraison
-                            </a>
-                        {% endif %}
+                            {% if etat == 'PARTIELLEMENT_LIVREE' and is_granted('VALIDER_BL') %}
+                                <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-btn skh-btn-secondary" title="Compléter la livraison">
+                                    <i class="bi bi-truck" aria-hidden="true"></i> Compléter la livraison
+                                </a>
+                            {% endif %}
 
-                        {% if etat == 'ENREGISTREE' and is_granted('CREER_COMMANDE') %}
-                            <a href="{{ path('commande_modifier', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Modifier">
-                                <i class="bi bi-pencil"></i> Modifier
-                            </a>
-                        {% endif %}
+                            {% if etat == 'ENREGISTREE' and is_granted('CREER_COMMANDE') %}
+                                <a href="{{ path('commande_modifier', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                                </a>
+                            {% endif %}
+                        </div>
                     </td>
                 </tr>
             {% else %}
@@ -121,15 +128,15 @@
 
     {# Pagination — même patron que templates/vente/recherche/liste.html.twig,
        en reportant le filtre date sur chaque lien. #}
-    <nav>
+    <nav class="skh-pagination">
         {% if page > 1 %}
-            <a class="btn btn-link" href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
+            <a href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
         {% endif %}
 
-        <span>Page {{ page }}</span>
+        <span class="skh-pagination__courante">Page {{ page }}</span>
 
         {% if pageSuivanteExiste %}
-            <a class="btn btn-link" href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
+            <a href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
         {% endif %}
     </nav>
 {% endblock %}
