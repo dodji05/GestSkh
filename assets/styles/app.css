@@ -30,3 +30,19 @@
     --skh-signal: #ffc629;
     --skh-danger: #b3261e;
 }
+
+/*
+ * Titres de page (refonte 2026-08-29) — AdminLTE/Bootstrap ne définit
+ * aucune taille propre pour h1/h2 dans `.app-content` : chaque `<h1>` de
+ * template héritait donc de la taille par défaut du navigateur
+ * (~2.5rem, disproportionnée par rapport au reste de l'interface). Une
+ * seule règle ici plutôt qu'une classe à ajouter sur chacun des ~30
+ * templates existants.
+ */
+.app-content h1 {
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--skh-ink);
+    margin-bottom: 1.25rem;
+}

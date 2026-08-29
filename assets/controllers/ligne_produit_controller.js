@@ -45,7 +45,16 @@ export default class extends Controller {
 
         ligne.dataset.idProduit = produit.idProduit;
         ligne.querySelector('[data-role="reference"]').textContent = produit.reference;
-        ligne.querySelector('[data-role="libelle"]').textContent = produit.libelle;
+
+        // Bouton tronqué (CSS `.skh-chip`) + infobulle native via `title` —
+        // le libellé produit peut être long (ex. "TOLE BAC 0.28 VERTE 2.440
+        // X 1.10M GKS"), un tableau dense n'a pas la place de l'afficher en
+        // entier sans casser la mise en page (demande du porteur de projet,
+        // 2026-08-29).
+        const champLibelle = ligne.querySelector('[data-role="libelle"]');
+        champLibelle.textContent = produit.libelle;
+        champLibelle.title = produit.libelle;
+
         ligne.querySelector('[data-role="stock"]').textContent = produit.quantiteStock;
 
         const champIdProduit = ligne.querySelector('[data-role="id-produit"]');
@@ -62,7 +71,14 @@ export default class extends Controller {
     }
 
     supprimerLigne(evenement) {
-        evenement.target.closest('tr').remove();
+        const ligne = evenement.target.closest('tr');
+
+        // Laisse l'animation de sortie (`.skh-ligne-sortante`, CSS) jouer
+        // avant la suppression réelle du DOM — `animationend` couvre aussi
+        // le cas `prefers-reduced-motion` (l'animation instantanée déclenche
+        // quand même l'événement).
+        ligne.classList.add('skh-ligne-sortante');
+        ligne.addEventListener('animationend', () => ligne.remove(), { once: true });
     }
 
     verifierQuantite(evenement) {
