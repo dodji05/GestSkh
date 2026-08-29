@@ -40,7 +40,7 @@
         <div class="skh-toolbar">
             <button type="button" class="skh-btn skh-btn-secondary" data-action="selection-multiple#toutCocher">Tout sélectionner</button>
             <button type="button" class="skh-btn skh-btn-secondary" data-action="selection-multiple#toutDecocher">Tout désélectionner</button>
-            <button type="submit" form="formulaireImpressionProduits" class="skh-btn skh-btn-primary" data-selection-multiple-target="boutonImprimer" disabled="disabled">Imprimer</button>
+            <button type="submit" form="formulaireImpressionProduits" class="skh-btn skh-btn-secondary" data-selection-multiple-target="boutonImprimer" disabled="disabled">Imprimer</button>
         </div>
 
         <table class="skh-table">
@@ -66,9 +66,13 @@
                         <td>{{ stocks[produit.idProduit] ?? 0 }}</td>
                         <td>
                             <div class="skh-table-actions">
-                                <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="skh-btn skh-btn-secondary">Détails</a>
+                                <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
+                                    <i class="bi bi-eye" aria-hidden="true"></i>
+                                </a>
                                 {% if is_granted('CREER_MODIFIER_PRODUIT') %}
-                                    <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}" class="skh-btn skh-btn-secondary">Modifier</a>
+                                    <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    </a>
                                 {% endif %}
                                 {% if is_granted('SUPPRIMER_PRODUIT') %}
                                     <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}"

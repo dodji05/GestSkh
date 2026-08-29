@@ -66,10 +66,15 @@
 }
 
 .skh-section__title {
+    /* Revue 2026-08-29 : 0.6875rem/0.14em (≈11px) jugé fatigant sur un
+       écran consulté toute la journée à cette taille + majuscules — monté
+       à 0.75rem/0.08em. Pas de mesure en conditions réelles (éclairage
+       d'entrepôt, écran bas de gamme) possible depuis cet environnement ;
+       signalé comme non vérifié plutôt que silencieusement supposé bon. */
     font-family: 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--skh-steel);
     margin: 0 0 1rem;
@@ -85,9 +90,9 @@
 
 .skh-form-section__header {
     font-family: 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--skh-steel);
     background: var(--skh-surface);

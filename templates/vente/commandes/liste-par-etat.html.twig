@@ -48,7 +48,7 @@
         </div>
 
         <div class="skh-actions">
-            <button type="submit" class="skh-btn skh-btn-primary">Filtrer</button>
+            <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
             <a href="{{ path(nomRoute) }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
         </div>
     </form>
@@ -76,11 +76,11 @@
                     {% if etatFiltre is null %}
                         <td>
                             {% if etat == 'ENREGISTREE' %}
-                                <span class="badge bg-warning">Non livrée</span>
+                                <span class="skh-badge skh-badge--attente">Non livrée</span>
                             {% elseif etat == 'PARTIELLEMENT_LIVREE' %}
-                                <span class="badge bg-info">Partiellement livrée</span>
+                                <span class="skh-badge skh-badge--partielle">Partiellement livrée</span>
                             {% else %}
-                                <span class="badge bg-success">Entièrement livrée</span>
+                                <span class="skh-badge skh-badge--complete">Entièrement livrée</span>
                             {% endif %}
                         </td>
                     {% endif %}

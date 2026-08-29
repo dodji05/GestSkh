@@ -20,10 +20,14 @@
 }
 
 .skh-table th {
+    /* Revue 2026-08-29 : 0.6875rem/0.1em (≈11px) jugé fatigant sur un
+       écran de tableau consulté toute la journée — monté à 0.75rem/0.08em.
+       Non vérifié en conditions réelles (éclairage d'entrepôt, écran bas
+       de gamme) depuis cet environnement — signalé, pas supposé. */
     font-family: 'IBM Plex Mono', ui-monospace, monospace;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--skh-steel);
     text-align: left;
@@ -44,6 +48,47 @@
 
 .skh-table tbody tr:last-child td {
     border-bottom: none;
+}
+
+/* --- Badge de statut --- */
+/* Remplace les badges Bootstrap bruts (bg-warning/bg-info/bg-success) par
+   un pastille sobre dans le vocabulaire --skh-* : contour fin + pastille
+   colorée, pas un aplat de couleur plein comme Bootstrap. */
+.skh-badge {
+    /* Couleur du texte TOUJOURS ink (jamais colorée) — seule la pastille
+       (`--skh-badge-couleur`) porte la couleur sémantique, pour rester
+       sobre et lisible plutôt qu'un aplat Bootstrap plein. */
+    --skh-badge-couleur: var(--skh-steel);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--skh-ink);
+    border: 1.5px solid var(--skh-line);
+    border-radius: 999px;
+    padding: 0.2rem 0.65rem 0.2rem 0.5rem;
+}
+
+.skh-badge::before {
+    content: '';
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--skh-badge-couleur);
+}
+
+.skh-badge--attente {
+    --skh-badge-couleur: var(--skh-warning);
+}
+
+.skh-badge--partielle {
+    --skh-badge-couleur: var(--skh-steel);
+}
+
+.skh-badge--complete {
+    --skh-badge-couleur: var(--skh-success);
 }
 
 /* Ligne de checkbox d'en-tête ou de ligne — même accent que les cases du

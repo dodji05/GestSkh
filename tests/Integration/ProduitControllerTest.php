@@ -476,7 +476,7 @@ final class ProduitControllerTest extends WebTestCase
         self::assertGreaterThan(0, $crawler->filter('input[type="checkbox"][name^="ids_produits"]')->count(), 'Chaque ligne doit avoir une case à cocher nommée ids_produits[...].');
         self::assertGreaterThan(0, $crawler->filter('button:contains("Imprimer")')->count());
         self::assertSame('disabled', $crawler->filter('button:contains("Imprimer")')->attr('disabled'), 'Le bouton Imprimer doit être désactivé tant qu\'aucune sélection n\'est faite.');
-        self::assertGreaterThan(0, $crawler->filter('a:contains("Détails")')->count(), 'Chaque ligne doit avoir un lien Détails vers la fiche produit.');
+        self::assertGreaterThan(0, $crawler->filter('a.skh-icon-btn[title="Détails"]')->count(), 'Chaque ligne doit avoir un lien Détails (icône) vers la fiche produit.');
     }
 
     /**
