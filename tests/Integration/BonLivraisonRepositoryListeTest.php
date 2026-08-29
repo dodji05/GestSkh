@@ -176,6 +176,67 @@ final class BonLivraisonRepositoryListeTest extends KernelTestCase
         self::assertSame($this->client->getNom(), $page1[0]->getCommande()->getClient()->getNom());
     }
 
+    public function testUnBlCommunVisibleViaLignesAuMagasinierDuMagasinDeLaLigneMemeSiPasDelEntete(): void
+    {
+        // Cas commun ligne-à-ligne : un BL d'en-tête magasin 1, mais avec une
+        // ligne pour un produit du magasin 2. Le magasinier du magasin 2 doit
+        // voir le BL car au moins une LigneBL pointe vers son magasin.
+
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit1, 10);
+
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit2, 10);
+
+        // Créer une commande commun avec lignes des deux magasins
+        $commandeCommune = new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: true,
+            dateCommande: new \DateTimeImmutable('2020-06-15'),
+            numeroBonCommande: sprintf('BC-LBL-COMMUN-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '5'),
+                new LigneCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '5'),
+            ],
+        );
+        $commande = $this->creerCommandeUseCase->execute($commandeCommune, 'testeur.liste-bl')->commande;
+
+        // La commande doit être commun et rattachée au magasin 1 (premier produit)
+        self::assertTrue($commande->isCommun());
+        self::assertSame($this->magasin1->getIdMagasin(), $commande->getIdMagasin());
+
+        // Créer un BL à partir de cette commande
+        $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2020-06-15'),
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: sprintf('BL-COMMUN-LBL-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '5'),
+                new LigneBonLivraisonCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '5'),
+            ],
+        );
+        $bl = $this->validerBonLivraisonUseCase->execute($commande, $donnees, 'testeur.liste-bl')->bonLivraison;
+
+        // Le BL doit être commun et rattaché au magasin 1
+        self::assertTrue($bl->isCommun());
+        self::assertSame($this->magasin1->getIdMagasin(), $bl->getIdMagasin());
+
+        // Magasinier du magasin 2 : doit voir le BL car il a une ligne magasin 2
+        $perimetreMagasin2 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin2->getIdMagasin()]);
+        $resultatMagasin2 = $this->bonLivraisonRepository->listerTousVisiblesPar($perimetreMagasin2, null, null);
+        $idsMagasin2 = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultatMagasin2);
+        self::assertContains($bl->getIdBonLivraison(), $idsMagasin2, 'BL commun visible au magasinier 2 car au moins une ligne est du magasin 2.');
+
+        // Magasinier du magasin 1 : doit aussi voir le BL (c'est son magasin d'en-tête)
+        $perimetreMagasin1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+        $resultatMagasin1 = $this->bonLivraisonRepository->listerTousVisiblesPar($perimetreMagasin1, null, null);
+        $idsMagasin1 = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultatMagasin1);
+        self::assertContains($bl->getIdBonLivraison(), $idsMagasin1, 'BL commun visible au magasinier 1 (magasin d\'en-tête).');
+    }
+
     private function creerProduitJetable(Magasin $magasin): Produit
     {
         $commande = new CreerModifierProduitCommande(
