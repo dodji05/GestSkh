@@ -5,28 +5,36 @@
 {% block body %}
     <h1>Changement de mot de passe</h1>
 
-    {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
-                {% for erreur in erreurs %}
-                    <li>{{ erreur }}</li>
-                {% endfor %}
-            </ul>
+    <form method="post" class="skh-form">
+        {% if erreurs is not empty %}
+            <div class="skh-errors">
+                <ul class="skh-errors__list">
+                    {% for erreur in erreurs %}
+                        <li>{{ erreur }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
+        <div class="skh-field">
+            <label class="skh-label" for="inputAncienMotDePasse">Ancien mot de passe</label>
+            <input type="password" name="ancien_mot_de_passe" id="inputAncienMotDePasse" class="skh-input" autocomplete="current-password" required>
         </div>
-    {% endif %}
 
-    <form method="post">
-        <label for="inputAncienMotDePasse">Ancien mot de passe</label>
-        <input type="password" name="ancien_mot_de_passe" id="inputAncienMotDePasse" class="form-control" autocomplete="current-password" required>
+        <div class="skh-field">
+            <label class="skh-label" for="inputNouveauMotDePasse">Nouveau mot de passe</label>
+            <input type="password" name="nouveau_mot_de_passe" id="inputNouveauMotDePasse" class="skh-input" autocomplete="new-password" required minlength="10">
+        </div>
 
-        <label for="inputNouveauMotDePasse">Nouveau mot de passe</label>
-        <input type="password" name="nouveau_mot_de_passe" id="inputNouveauMotDePasse" class="form-control" autocomplete="new-password" required minlength="10">
-
-        <label for="inputConfirmationNouveauMotDePasse">Confirmation du nouveau mot de passe</label>
-        <input type="password" name="confirmation_nouveau_mot_de_passe" id="inputConfirmationNouveauMotDePasse" class="form-control" autocomplete="new-password" required minlength="10">
+        <div class="skh-field">
+            <label class="skh-label" for="inputConfirmationNouveauMotDePasse">Confirmation du nouveau mot de passe</label>
+            <input type="password" name="confirmation_nouveau_mot_de_passe" id="inputConfirmationNouveauMotDePasse" class="skh-input" autocomplete="new-password" required minlength="10">
+        </div>
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('submit') }}">
 
-        <button class="btn btn-primary" type="submit">Changer le mot de passe</button>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-primary" type="submit">Changer le mot de passe</button>
+        </div>
     </form>
 {% endblock %}

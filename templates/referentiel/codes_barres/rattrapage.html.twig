@@ -90,6 +90,8 @@
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('produit-codes-barres-generer') }}">
 
-        <button class="btn btn-primary" type="submit">Générer les codes-barres sélectionnés</button>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-primary" type="submit">Générer les codes-barres sélectionnés</button>
+        </div>
     </form>
 {% endblock %}

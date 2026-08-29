@@ -8,8 +8,8 @@
     <p>Magasin : <strong>{{ magasin ? magasin.nomMagasin : entreeStock.idMagasin }}</strong> (non modifiable — CLAUDE.md, le magasin d'un mouvement vient toujours du produit).</p>
 
     {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
+        <div class="skh-errors">
+            <ul class="skh-errors__list">
                 {% for erreur in erreurs %}
                     <li>{{ erreur }}</li>
                 {% endfor %}
@@ -23,51 +23,66 @@
         <a href="{{ path('entree_stock_afficher', { id: entreeStock.idEntreeStock }) }}">retour au récapitulatif</a>.
     </p>
 
-    <form method="post">
-        <label for="selectFournisseur">Fournisseur</label>
-        <select name="id_fournisseur" id="selectFournisseur" class="form-control" required>
-            <option value="">— Sélectionner —</option>
-            {% for fournisseur in fournisseurs %}
-                {% set idFournisseurSelectionne = commande ? commande.idFournisseur : (entreeStock.fournisseur ? entreeStock.fournisseur.idFournisseur : null) %}
-                <option value="{{ fournisseur.idFournisseur }}" {{ idFournisseurSelectionne == fournisseur.idFournisseur ? 'selected' : '' }}>{{ fournisseur.nomFournisseur }}</option>
-            {% endfor %}
-        </select>
+    <form method="post" class="skh-form skh-form--large">
+        <div class="skh-row">
+            <div class="skh-field">
+                <label class="skh-label" for="selectFournisseur">Fournisseur</label>
+                <select name="id_fournisseur" id="selectFournisseur" class="skh-select" required>
+                    <option value="">— Sélectionner —</option>
+                    {% for fournisseur in fournisseurs %}
+                        {% set idFournisseurSelectionne = commande ? commande.idFournisseur : (entreeStock.fournisseur ? entreeStock.fournisseur.idFournisseur : null) %}
+                        <option value="{{ fournisseur.idFournisseur }}" {{ idFournisseurSelectionne == fournisseur.idFournisseur ? 'selected' : '' }}>{{ fournisseur.nomFournisseur }}</option>
+                    {% endfor %}
+                </select>
+            </div>
 
-        <label for="inputRefLivraison">Référence de livraison</label>
-        <input type="text" name="ref_livraison" id="inputRefLivraison" class="form-control" maxlength="50" value="{{ commande ? commande.refLivraison : entreeStock.refLivraison }}" required>
+            <div class="skh-field">
+                <label class="skh-label" for="inputRefLivraison">Référence de livraison</label>
+                <input type="text" name="ref_livraison" id="inputRefLivraison" class="skh-input" maxlength="50" value="{{ commande ? commande.refLivraison : entreeStock.refLivraison }}" required>
+            </div>
 
-        <label for="inputDateAppro">Date d'approvisionnement</label>
-        <input type="date" name="date_appro" id="inputDateAppro" class="form-control" value="{{ commande and commande.dateAppro ? commande.dateAppro|date('Y-m-d') : (entreeStock.dateAppro ? entreeStock.dateAppro|date('Y-m-d') : '') }}" required>
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateAppro">Date d'approvisionnement</label>
+                <input type="date" name="date_appro" id="inputDateAppro" class="skh-input" value="{{ commande and commande.dateAppro ? commande.dateAppro|date('Y-m-d') : (entreeStock.dateAppro ? entreeStock.dateAppro|date('Y-m-d') : '') }}" required>
+            </div>
+        </div>
 
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Produit</th>
-                    <th>Quantité</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for i in 0..(nombreLignes - 1) %}
-                    {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
-                    <tr>
-                        <td>
-                            <select name="lignes[{{ i }}][id_produit]" class="form-control">
-                                <option value="">—</option>
-                                {% for produit in produits %}
-                                    <option value="{{ produit.idProduit }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td>
-                            <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="form-control" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
-                        </td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="skh-form-section">
+            <div class="skh-form-section__header">Produits</div>
+            <div class="skh-form-section__body">
+                <table class="table table-striped skh-table-lignes">
+                    <thead>
+                        <tr>
+                            <th>Produit</th>
+                            <th>Quantité</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for i in 0..(nombreLignes - 1) %}
+                            {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
+                            <tr>
+                                <td>
+                                    <select name="lignes[{{ i }}][id_produit]" class="skh-select">
+                                        <option value="">—</option>
+                                        {% for produit in produits %}
+                                            <option value="{{ produit.idProduit }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="skh-input" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-modifier-' ~ entreeStock.idEntreeStock) }}">
 
-        <button class="btn btn-primary" type="submit">Enregistrer les modifications</button>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-primary" type="submit">Enregistrer les modifications</button>
+        </div>
     </form>
 {% endblock %}

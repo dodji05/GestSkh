@@ -21,8 +21,8 @@
         </div>
     {% else %}
         {% if erreurs is not empty %}
-            <div class="alert alert-danger">
-                <ul>
+            <div class="skh-errors">
+                <ul class="skh-errors__list">
                     {% for erreur in erreurs %}
                         <li>{{ erreur }}</li>
                     {% endfor %}
@@ -89,10 +89,12 @@
             </table>
         {% endif %}
 
-        <form method="post">
-            <label for="inputNumeroBonCommande">Numéro réel de bon de commande</label>
-            <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control"
-                value="{{ donnees ? donnees.numeroBonCommande : '' }}" required>
+        <form method="post" class="skh-form">
+            <div class="skh-field">
+                <label class="skh-label" for="inputNumeroBonCommande">Numéro réel de bon de commande</label>
+                <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="skh-input"
+                    value="{{ donnees ? donnees.numeroBonCommande : '' }}" required>
+            </div>
 
             {# Pas de `Assert\NotBlank` sur ce champ (voir docblock de
                `RegulariserCommandeCommande`) : un défaut à aujourd'hui est
@@ -100,20 +102,24 @@
                applique lui aussi ce même défaut si la valeur soumise est
                vide — la soumission n'est jamais rejetée pour une date
                manquante. #}
-            <label for="inputDateRegularisation">Date de régularisation</label>
-            <input type="date" name="date_regularisation" id="inputDateRegularisation" class="form-control"
-                value="{{ donnees and donnees.dateRegularisation ? donnees.dateRegularisation|date('Y-m-d') : 'now'|date('Y-m-d') }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateRegularisation">Date de régularisation</label>
+                <input type="date" name="date_regularisation" id="inputDateRegularisation" class="skh-input"
+                    value="{{ donnees and donnees.dateRegularisation ? donnees.dateRegularisation|date('Y-m-d') : 'now'|date('Y-m-d') }}">
+            </div>
 
             {% if alerteDoublon %}
-                <div class="form-check">
-                    <input type="checkbox" name="confirmer_malgre_doublon" id="inputConfirmerMalgreDoublon" value="1" class="form-check-input">
-                    <label for="inputConfirmerMalgreDoublon" class="form-check-label">Régulariser quand même malgré le doublon</label>
+                <div class="skh-field skh-checkbox">
+                    <input type="checkbox" name="confirmer_malgre_doublon" id="inputConfirmerMalgreDoublon" value="1">
+                    <label for="inputConfirmerMalgreDoublon">Régulariser quand même malgré le doublon</label>
                 </div>
             {% endif %}
 
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('regulariser') }}">
 
-            <button class="btn btn-primary" type="submit">Régulariser</button>
+            <div class="skh-actions">
+                <button class="skh-btn skh-btn-primary" type="submit">Régulariser</button>
+            </div>
         </form>
     {% endif %}
 {% endblock %}

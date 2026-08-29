@@ -133,8 +133,8 @@ final class PremiereConnexionTest extends WebTestCase
         $crawler = $this->client->submit($formulaire);
 
         self::assertResponseIsSuccessful('Un mot de passe trop faible ne doit pas rediriger : le formulaire est ré-affiché avec l\'erreur.');
-        self::assertSelectorExists('.alert-danger', 'Un message d\'erreur doit être affiché.');
-        self::assertNotSame('', trim($crawler->filter('.alert-danger')->text()), 'Le message d\'erreur ne doit pas être vide.');
+        self::assertSelectorExists('.skh-errors', 'Un message d\'erreur doit être affiché.');
+        self::assertNotSame('', trim($crawler->filter('.skh-errors')->text()), 'Le message d\'erreur ne doit pas être vide.');
 
         $ligneUtilisateur = $this->connection->fetchAssociative(
             'SELECT password, first_connexion FROM user WHERE email = ?',
@@ -168,7 +168,7 @@ final class PremiereConnexionTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame(
             'Le nouveau mot de passe doit être différent de l\'ancien.',
-            trim($crawler->filter('.alert-danger')->text()),
+            trim($crawler->filter('.skh-errors')->text()),
             'MotDePasseInvalideException::identiqueAAncien() — message métier exact.',
         );
 
@@ -199,7 +199,7 @@ final class PremiereConnexionTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame(
             'L\'ancien mot de passe est incorrect.',
-            trim($crawler->filter('.alert-danger')->text()),
+            trim($crawler->filter('.skh-errors')->text()),
             'MotDePasseInvalideException::ancienIncorrect() — message métier exact.',
         );
 

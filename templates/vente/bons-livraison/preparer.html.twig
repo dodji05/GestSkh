@@ -12,8 +12,8 @@
     {% endfor %}
 
     {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
+        <div class="skh-errors">
+            <ul class="skh-errors__list">
                 {% for erreur in erreurs %}
                     <li>{{ erreur }}</li>
                 {% endfor %}
@@ -42,54 +42,71 @@
             proposée au champ, saisie manuelle requise pour une livraison
             partielle comme pour une livraison complète.
         #}
-        <form method="post">
-            <label for="inputNumBonLivraison">N° de bon de livraison</label>
-            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+        <form method="post" class="skh-form skh-form--large">
+            <div class="skh-row">
+                <div class="skh-field">
+                    <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison</label>
+                    <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+                </div>
 
-            <label for="inputNumFacture">N° de facture</label>
-            <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
+                <div class="skh-field">
+                    <label class="skh-label" for="inputNumFacture">N° de facture <span class="skh-label__optional">(optionnel)</span></label>
+                    <input type="text" name="num_facture" id="inputNumFacture" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
+                </div>
 
-            <label for="inputNumProforma">N° proforma</label>
-            <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
+                <div class="skh-field">
+                    <label class="skh-label" for="inputNumProforma">N° proforma <span class="skh-label__optional">(optionnel)</span></label>
+                    <input type="text" name="num_proforma" id="inputNumProforma" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
+                </div>
 
-            <label for="inputDateLivraison">Date de livraison</label>
-            <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
+                <div class="skh-field">
+                    <label class="skh-label" for="inputDateLivraison">Date de livraison</label>
+                    <input type="date" name="date_livraison" id="inputDateLivraison" class="skh-input" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
+                </div>
+            </div>
 
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Référence</th>
-                        <th>Libellé</th>
-                        <th>Quantité en stock</th>
-                        <th>Quantité commandée</th>
-                        <th>Déjà livrée</th>
-                        <th>Restant à livrer</th>
-                        <th>Quantité à livrer maintenant</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for i, ligne in resultat.lignes %}
-                        <tr>
-                            <td>{{ ligne.reference }}</td>
-                            <td>{{ ligne.libelle }}</td>
-                            <td>{{ stocksInitiaux[ligne.produit.idProduit] ?? 0 }}</td>
-                            <td>{{ ligne.quantiteCommandee }}</td>
-                            <td>{{ ligne.quantiteDejaLivree }}</td>
-                            <td>{{ ligne.restantALivrer }}</td>
-                            <td>
-                                <input type="hidden" name="lignes[{{ i }}][id_produit]" value="{{ ligne.produit.idProduit }}">
-                                <input type="number" min="0" max="{{ ligne.restantALivrer }}" step="1" name="lignes[{{ i }}][quantite]" class="form-control" placeholder="À saisir">
-                            </td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <div class="skh-form-section">
+                <div class="skh-form-section__header">Produits</div>
+                <div class="skh-form-section__body">
+                    <table class="table table-striped skh-table-lignes">
+                        <thead>
+                            <tr>
+                                <th>Référence</th>
+                                <th>Libellé</th>
+                                <th>Quantité en stock</th>
+                                <th>Quantité commandée</th>
+                                <th>Déjà livrée</th>
+                                <th>Restant à livrer</th>
+                                <th>Quantité à livrer maintenant</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for i, ligne in resultat.lignes %}
+                                <tr>
+                                    <td>{{ ligne.reference }}</td>
+                                    <td>{{ ligne.libelle }}</td>
+                                    <td>{{ stocksInitiaux[ligne.produit.idProduit] ?? 0 }}</td>
+                                    <td>{{ ligne.quantiteCommandee }}</td>
+                                    <td>{{ ligne.quantiteDejaLivree }}</td>
+                                    <td>{{ ligne.restantALivrer }}</td>
+                                    <td>
+                                        <input type="hidden" name="lignes[{{ i }}][id_produit]" value="{{ ligne.produit.idProduit }}">
+                                        <input type="number" min="0" max="{{ ligne.restantALivrer }}" step="1" name="lignes[{{ i }}][quantite]" class="skh-input" placeholder="À saisir">
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
 
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('valider-bl') }}">
 
-            <button class="btn btn-primary" type="submit">Valider le bon de livraison</button>
+            <div class="skh-actions">
+                <button class="skh-btn skh-btn-primary" type="submit">Valider le bon de livraison</button>
+            </div>
         </form>
     {% endif %}
 
-    <p><a href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
+    <p><a class="skh-btn skh-btn-secondary" href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
 {% endblock %}

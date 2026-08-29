@@ -12,8 +12,8 @@
     {% endfor %}
 
     {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
+        <div class="skh-errors">
+            <ul class="skh-errors__list">
                 {% for erreur in erreurs %}
                     <li>{{ erreur }}</li>
                 {% endfor %}
@@ -35,52 +35,57 @@
             quantité comptée est simplement ignorée par le contrôleur
             (`extraireLignesComptage()`), pas une erreur.
         #}
-        <form method="post">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Référence</th>
-                        <th>Libellé</th>
-                        <th>Qté théorique</th>
-                        <th>Qté comptée</th>
-                        <th>Commentaire</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for ligne in lignes %}
-                        <tr>
-                            <td>
-                                {{ ligne.reference }}
-                                <input type="hidden" name="lignes[{{ loop.index0 }}][id_ligne_inventaire]" value="{{ ligne.idLigneInventaire }}">
-                            </td>
-                            <td>{{ ligne.libelle }}</td>
-                            <td>{{ ligne.qteTheorique }}</td>
-                            <td>
-                                <input type="number" min="0" step="1" name="lignes[{{ loop.index0 }}][quantite_comptee]" class="form-control" value="{{ ligne.qteComptee }}">
-                            </td>
-                            <td>
-                                <input type="text" name="lignes[{{ loop.index0 }}][commentaire]" class="form-control" value="{{ ligne.commentaire }}">
-                            </td>
-                        </tr>
-                    {% else %}
-                        <tr>
-                            <td colspan="5">Aucune ligne dans cet inventaire.</td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+        <form method="post" class="skh-form skh-form--large">
+            <div class="skh-form-section">
+                <div class="skh-form-section__body">
+                    <table class="table table-striped skh-table-lignes">
+                        <thead>
+                            <tr>
+                                <th>Référence</th>
+                                <th>Libellé</th>
+                                <th>Qté théorique</th>
+                                <th>Qté comptée</th>
+                                <th>Commentaire</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ligne in lignes %}
+                                <tr>
+                                    <td>
+                                        {{ ligne.reference }}
+                                        <input type="hidden" name="lignes[{{ loop.index0 }}][id_ligne_inventaire]" value="{{ ligne.idLigneInventaire }}">
+                                    </td>
+                                    <td>{{ ligne.libelle }}</td>
+                                    <td>{{ ligne.qteTheorique }}</td>
+                                    <td>
+                                        <input type="number" min="0" step="1" name="lignes[{{ loop.index0 }}][quantite_comptee]" class="skh-input" value="{{ ligne.qteComptee }}">
+                                    </td>
+                                    <td>
+                                        <input type="text" name="lignes[{{ loop.index0 }}][commentaire]" class="skh-input" value="{{ ligne.commentaire }}">
+                                    </td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="5">Aucune ligne dans cet inventaire.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
 
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('inventaire-comptage-' ~ inventaire.idInventaire) }}">
 
-            <button class="btn btn-primary" type="submit">Enregistrer le comptage</button>
+            <div class="skh-actions">
+                <button class="skh-btn skh-btn-primary" type="submit">Enregistrer le comptage</button>
+                {% if is_granted('VALIDER_INVENTAIRE') %}
+                    <a href="{{ path('inventaire_valider', { id: inventaire.idInventaire }) }}" class="skh-btn skh-btn-secondary">Valider l'inventaire</a>
+                {% endif %}
+                {% if is_granted('ANNULER_INVENTAIRE') %}
+                    <a href="{{ path('inventaire_annuler', { id: inventaire.idInventaire }) }}" class="skh-btn skh-btn-secondary">Annuler l'inventaire</a>
+                {% endif %}
+            </div>
         </form>
-
-        {% if is_granted('VALIDER_INVENTAIRE') %}
-            <p><a href="{{ path('inventaire_valider', { id: inventaire.idInventaire }) }}" class="btn btn-success">Valider l'inventaire</a></p>
-        {% endif %}
-        {% if is_granted('ANNULER_INVENTAIRE') %}
-            <p><a href="{{ path('inventaire_annuler', { id: inventaire.idInventaire }) }}" class="btn btn-danger">Annuler l'inventaire</a></p>
-        {% endif %}
     {% else %}
         {#
             Inventaire VALIDE ou ANNULE : RG-INV-10/11, plus aucune
