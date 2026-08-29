@@ -29,8 +29,8 @@
     {% endfor %}
 
     {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
+        <div class="skh-errors">
+            <ul class="skh-errors__list">
                 {% for erreur in erreurs %}
                     <li>{{ erreur }}</li>
                 {% endfor %}
@@ -53,23 +53,8 @@
     {# `data-turbo="false"` : même contournement que les formulaires d'ajout
        (Turbo Drive avale silencieusement une réponse 200 de réaffichage
        après erreur métier — dette connue, docs/superpowers/dette-tests-formulaire-vente-dynamique.md). #}
-    <form method="post" id="formulaireModifierBl" data-turbo="false">
+    <form method="post" id="formulaireModifierBl" data-turbo="false" class="skh-form skh-form--large">
         {% if not ligneALigne %}
-            {#
-                Fix I-3 (revue finale whole-branch, sous-lot ④) — RG-VTE-30 :
-                le n° de BL est RÉUTILISÉ lors de la recréation, jamais
-                ressaisi. Champ en LECTURE SEULE, sans attribut `name` (donc
-                jamais soumis) : le contrôleur construit de toute façon
-                `ValiderBonLivraisonCommande` avec la valeur RÉELLE de
-                `bonLivraison.numBonLivraison`, jamais avec une valeur
-                postée — défense en profondeur, même si ce champ n'était pas
-                en lecture seule côté HTML. Ce cas devient inatteignable pour
-                un BL `SBC` après le fix C-1 (SBC bloqué en amont), mais reste
-                utile pour tout BL `ALC` : RG-VTE-30 s'applique aussi à lui.
-            #}
-            <label for="inputNumBonLivraison">N° de bon de livraison</label>
-            <input type="text" id="inputNumBonLivraison" class="form-control" value="{{ bonLivraison.numBonLivraison }}" readonly>
-
             {#
                 Client/facture/proforma/date MODIFIABLES (demande du porteur
                 de projet, 2026-08-27) — mécanisme document entier
@@ -86,16 +71,41 @@
                 nomClientInitial: nomClientInitial,
             } %}
 
-            <label for="inputNumFacture">N° de facture</label>
-            <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50" value="{{ donnees ? donnees.numFacture : bonLivraison.numFacture }}">
+            <div class="skh-row">
+                <div class="skh-field">
+                    {#
+                        Fix I-3 (revue finale whole-branch, sous-lot ④) — RG-VTE-30 :
+                        le n° de BL est RÉUTILISÉ lors de la recréation, jamais
+                        ressaisi. Champ en LECTURE SEULE, sans attribut `name` (donc
+                        jamais soumis) : le contrôleur construit de toute façon
+                        `ValiderBonLivraisonCommande` avec la valeur RÉELLE de
+                        `bonLivraison.numBonLivraison`, jamais avec une valeur
+                        postée — défense en profondeur, même si ce champ n'était pas
+                        en lecture seule côté HTML. Ce cas devient inatteignable pour
+                        un BL `SBC` après le fix C-1 (SBC bloqué en amont), mais reste
+                        utile pour tout BL `ALC` : RG-VTE-30 s'applique aussi à lui.
+                    #}
+                    <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison</label>
+                    <input type="text" id="inputNumBonLivraison" class="skh-input" value="{{ bonLivraison.numBonLivraison }}" readonly>
+                </div>
 
-            {% if bonLivraison.commande.type != 'VD' %}
-                <label for="inputNumProforma">N° proforma</label>
-                <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50" value="{{ donnees ? donnees.numProforma : bonLivraison.numProforma }}">
-            {% endif %}
+                <div class="skh-field">
+                    <label class="skh-label" for="inputNumFacture">N° de facture <span class="skh-label__optional">(optionnel)</span></label>
+                    <input type="text" name="num_facture" id="inputNumFacture" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numFacture : bonLivraison.numFacture }}">
+                </div>
 
-            <label for="inputDateLivraison">Date de livraison</label>
-            <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : (bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('Y-m-d') : '') }}" required>
+                {% if bonLivraison.commande.type != 'VD' %}
+                    <div class="skh-field">
+                        <label class="skh-label" for="inputNumProforma">N° proforma <span class="skh-label__optional">(optionnel)</span></label>
+                        <input type="text" name="num_proforma" id="inputNumProforma" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numProforma : bonLivraison.numProforma }}">
+                    </div>
+                {% endif %}
+
+                <div class="skh-field">
+                    <label class="skh-label" for="inputDateLivraison">Date de livraison</label>
+                    <input type="date" name="date_livraison" id="inputDateLivraison" class="skh-input" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : (bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('Y-m-d') : '') }}" required>
+                </div>
+            </div>
         {% endif %}
 
         {% include 'vente/_tableau_lignes_produits.html.twig' with {
@@ -107,12 +117,14 @@
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('bon-livraison-modifier-' ~ bonLivraison.idBonLivraison) }}">
 
-        <button class="btn btn-primary" type="submit">Enregistrer les modifications</button>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-primary" type="submit">Enregistrer les modifications</button>
+        </div>
     </form>
 
     {% if not ligneALigne %}
         {% include 'vente/_modal_ajout_client.html.twig' with { idModal: 'modalAjoutClient' } %}
     {% endif %}
 
-    <p><a href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
+    <p><a class="skh-btn skh-btn-secondary" href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
 {% endblock %}

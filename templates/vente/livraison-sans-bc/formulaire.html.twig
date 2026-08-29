@@ -26,8 +26,8 @@
     {% endfor %}
 
     {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
+        <div class="skh-errors">
+            <ul class="skh-errors__list">
                 {% for erreur in erreurs %}
                     <li>{{ erreur }}</li>
                 {% endfor %}
@@ -46,7 +46,7 @@
        `$request->request->get('commun', '')` sans changement, et le
        contrôle de cloisonnement RG-VTE-04 reste pleinement fonctionnel pour
        ce cas par défaut (comportement inchangé). #}
-    <form method="post" id="formulaireLivraisonSansBC" data-turbo="false">
+    <form method="post" id="formulaireLivraisonSansBC" data-turbo="false" class="skh-form skh-form--large" data-controller="client-selectionne">
         {% include 'vente/_champ_recherche_client.html.twig' with {
             nomChampCache: 'id_client',
             idClientInitial: donnees ? donnees.idClient : null,
@@ -60,13 +60,11 @@
             réécrit `inputTarget.value` avec le libellé de la suggestion) —
             cet encart est donc redondant avec ce texte, mais demandé
             explicitement par le brief pour une mise en évidence plus visible
-            qu'un simple champ de saisie. Script inline (pas de nouveau
-            contrôleur Stimulus) : le patron établi
-            (`data-action="autocomplete:selection->…"`) suppose un contrôleur
-            JS dédié, mais aucun fichier hors de ceux listés dans le brief ne
-            peut être créé pour cette tâche.
-        #}
-        <div id="clientSelectionneInfo" class="alert alert-info mt-2 d-none"></div>
+            qu'un simple champ de saisie. Affichage géré par
+            `assets/controllers/client_selectionne_controller.js` (contrôleur
+            Stimulus dédié, remplace l'ancien `<script>` inline dupliqué avec
+            le formulaire Vente directe). #}
+        <div data-client-selectionne-target="affichage" class="alert alert-info mt-2 d-none"></div>
 
         {# E2 (décision reconduite) : lien simple vers la création de client
            à la volée, sans mécanisme de préservation de saisie
@@ -75,17 +73,27 @@
            créé le client. #}
         <p><a href="{{ path('tiers_client_nouveau') }}">+ Créer un nouveau client</a></p>
 
-        <label for="inputNumBonLivraison">N° de bon de livraison</label>
-        <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="form-control" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+        <div class="skh-row">
+            <div class="skh-field">
+                <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison</label>
+                <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+            </div>
 
-        <label for="inputNumFacture">N° de facture</label>
-        <input type="text" name="num_facture" id="inputNumFacture" class="form-control" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputNumFacture">N° de facture <span class="skh-label__optional">(optionnel)</span></label>
+                <input type="text" name="num_facture" id="inputNumFacture" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
+            </div>
 
-        <label for="inputNumProforma">N° proforma</label>
-        <input type="text" name="num_proforma" id="inputNumProforma" class="form-control" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputNumProforma">N° proforma <span class="skh-label__optional">(optionnel)</span></label>
+                <input type="text" name="num_proforma" id="inputNumProforma" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
+            </div>
 
-        <label for="inputDateLivraison">Date de livraison</label>
-        <input type="date" name="date_livraison" id="inputDateLivraison" class="form-control" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateLivraison">Date de livraison</label>
+                <input type="date" name="date_livraison" id="inputDateLivraison" class="skh-input" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
+            </div>
+        </div>
 
         {% include 'vente/_tableau_lignes_produits.html.twig' with {
             nomChampLignes: 'lignes',
@@ -96,52 +104,10 @@
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('livraison-sans-bc') }}">
 
-        <button class="btn btn-primary" type="submit">Enregistrer la livraison</button>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-primary" type="submit">Enregistrer la livraison</button>
+        </div>
     </form>
 
     {% include 'vente/_modal_ajout_client.html.twig' with { idModal: 'modalAjoutClient' } %}
-
-    {#
-        Tâche 4 : affiche le nom du client sélectionné dans l'encart
-        `#clientSelectionneInfo` à la réception de l'événement
-        `autocomplete:selection` émis par `autocomplete_controller.js#choisir()`
-        sur le widget `[data-recherche-client]` (celui du champ client
-        uniquement — le widget `[data-recherche-produit]` du tableau de
-        lignes émet le même événement mais sur un élément différent, donc pas
-        capté ici puisque l'écoute est posée directement sur l'élément client
-        et non déléguée au document).
-
-        PAS de `document.addEventListener('DOMContentLoaded', …)` ici — bug
-        constaté en vérification manuelle réelle (Step 4, rapport) : ce
-        projet utilise Turbo Drive (`symfony/ux-turbo`), qui réévalue le
-        `<script>` de chaque page visitée SANS déclencher un nouveau
-        `DOMContentLoaded` (cet événement ne se produit qu'une fois par
-        document réellement chargé par le navigateur, pas par navigation
-        Turbo) — le script ne s'exécutait donc jamais après une navigation
-        interne (clic sur un lien du menu), seulement après un chargement
-        complet de page (URL tapée directement, F5). Le script s'exécute ici
-        immédiatement : les éléments qu'il cible sont déjà dans le DOM
-        puisqu'il est placé après eux dans ce même bloc.
-    #}
-    <script>
-        (function () {
-            var widgetClient = document.querySelector('#formulaireLivraisonSansBC [data-recherche-client]');
-            var encart = document.getElementById('clientSelectionneInfo');
-
-            if (!widgetClient || !encart) {
-                return;
-            }
-
-            widgetClient.addEventListener('autocomplete:selection', function (evenement) {
-                var nom = evenement.detail ? evenement.detail.nom : null;
-
-                if (nom) {
-                    encart.textContent = 'Client sélectionné : ' + nom;
-                    encart.classList.remove('d-none');
-                } else {
-                    encart.classList.add('d-none');
-                }
-            });
-        })();
-    </script>
 {% endblock %}
