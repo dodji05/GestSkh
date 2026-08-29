@@ -178,6 +178,36 @@
     cursor: default;
 }
 
+/* --- Bouton icône (ex. supprimer une ligne d'un tableau dense) --- */
+/* Icône seule + `title`/`aria-label` plutôt qu'un texte "Supprimer" répété
+   sur chaque ligne — une colonne Action pleine de texte alourdit un
+   tableau déjà dense (même logique que `.skh-chip` pour le libellé). */
+.skh-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    font-size: 0.95rem;
+    color: var(--skh-steel);
+    background: transparent;
+    border: 1.5px solid var(--skh-line);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.skh-icon-btn--danger:hover {
+    color: var(--skh-danger);
+    border-color: var(--skh-danger);
+    background: #fdf3f2;
+}
+
+.skh-icon-btn:focus-visible {
+    outline: 2px solid var(--skh-ink);
+    outline-offset: 2px;
+}
+
 /* --- Menu de suggestions (autocomplete client/produit) --- */
 /* Bootstrap bascule `.show` en tout-ou-rien (`display: none` ↔ `block`,
    pas de transition possible sur `display`) : on garde `display: block`
