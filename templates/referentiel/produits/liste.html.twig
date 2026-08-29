@@ -11,23 +11,20 @@
         {% endfor %}
     {% endfor %}
 
-    {% if is_granted('CREER_MODIFIER_PRODUIT') %}
-        <p><a class="btn btn-primary" href="{{ path('produit_nouveau') }}">Nouveau produit</a></p>
-    {% endif %}
+    <div class="skh-toolbar">
+        {% if is_granted('CREER_MODIFIER_PRODUIT') %}
+            <a class="skh-btn skh-btn-primary" href="{{ path('produit_nouveau') }}">Nouveau produit</a>
+        {% endif %}
 
-    {% if is_granted('TRANSFERER_PRODUIT') %}
-        <p>
-            <a href="{{ path('produit_transfert_selection') }}">Transférer des produits</a>
-            &middot;
-            <a href="{{ path('produit_transfert_historique') }}">Historique des transferts</a>
-        </p>
-    {% endif %}
+        {% if is_granted('TRANSFERER_PRODUIT') %}
+            <a class="skh-btn skh-btn-secondary" href="{{ path('produit_transfert_selection') }}">Transférer des produits</a>
+            <a class="skh-btn skh-btn-secondary" href="{{ path('produit_transfert_historique') }}">Historique des transferts</a>
+        {% endif %}
 
-    {% if is_granted('GENERER_CODES_BARRES') %}
-        <p>
-            <a href="{{ path('produit_codes_barres') }}">Rattrapage des codes-barres manquants ou en doublon</a>
-        </p>
-    {% endif %}
+        {% if is_granted('GENERER_CODES_BARRES') %}
+            <a class="skh-btn skh-btn-secondary" href="{{ path('produit_codes_barres') }}">Rattrapage des codes-barres</a>
+        {% endif %}
+    </div>
 
     {# Sélection multiple + impression (demande du porteur de projet,
        2026-08-28) : les cases à cocher utilisent l'attribut HTML5 `form="..."`
@@ -40,13 +37,13 @@
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('produits-imprimer') }}">
         </form>
 
-        <div class="mb-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-action="selection-multiple#toutCocher">Tout sélectionner</button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-action="selection-multiple#toutDecocher">Tout désélectionner</button>
-            <button type="submit" form="formulaireImpressionProduits" class="btn btn-primary" data-selection-multiple-target="boutonImprimer" disabled="disabled">Imprimer</button>
+        <div class="skh-toolbar">
+            <button type="button" class="skh-btn skh-btn-secondary" data-action="selection-multiple#toutCocher">Tout sélectionner</button>
+            <button type="button" class="skh-btn skh-btn-secondary" data-action="selection-multiple#toutDecocher">Tout désélectionner</button>
+            <button type="submit" form="formulaireImpressionProduits" class="skh-btn skh-btn-primary" data-selection-multiple-target="boutonImprimer" disabled="disabled">Imprimer</button>
         </div>
 
-        <table class="table">
+        <table class="skh-table">
             <thead>
                 <tr>
                     <th><input type="checkbox" data-selection-multiple-target="caseGlobale" data-action="change->selection-multiple#basculerTout"></th>
@@ -68,16 +65,22 @@
                         <td>{{ produit.libelle }}</td>
                         <td>{{ stocks[produit.idProduit] ?? 0 }}</td>
                         <td>
-                            <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="btn btn-sm btn-outline-secondary">Détails</a>
-                            {% if is_granted('CREER_MODIFIER_PRODUIT') %}
-                                <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}">Modifier</a>
-                            {% endif %}
-                            {% if is_granted('SUPPRIMER_PRODUIT') %}
-                                <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}" style="display:inline" onsubmit="return confirm('Supprimer ce produit ?');">
-                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token('supprimer-produit') }}">
-                                    <button type="submit" class="btn btn-link">Supprimer</button>
-                                </form>
-                            {% endif %}
+                            <div class="skh-table-actions">
+                                <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="skh-btn skh-btn-secondary">Détails</a>
+                                {% if is_granted('CREER_MODIFIER_PRODUIT') %}
+                                    <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}" class="skh-btn skh-btn-secondary">Modifier</a>
+                                {% endif %}
+                                {% if is_granted('SUPPRIMER_PRODUIT') %}
+                                    <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}"
+                                          data-controller="confirmation" data-confirmation-message-value="Supprimer ce produit ?"
+                                          data-action="submit->confirmation#confirmer">
+                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token('supprimer-produit') }}">
+                                        <button type="submit" class="skh-icon-btn skh-icon-btn--danger" title="Supprimer ce produit" aria-label="Supprimer ce produit">
+                                            <i class="bi bi-trash" aria-hidden="true"></i>
+                                        </button>
+                                    </form>
+                                {% endif %}
+                            </div>
                         </td>
                     </tr>
                 {% else %}
@@ -89,15 +92,15 @@
         </table>
     </div>
 
-    <nav>
+    <nav class="skh-pagination">
         {% if page > 1 %}
-            <a class="btn btn-link" href="{{ path('produit_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
+            <a href="{{ path('produit_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
         {% endif %}
 
-        <span>Page {{ page }}</span>
+        <span class="skh-pagination__courante">Page {{ page }}</span>
 
         {% if pageSuivanteExiste %}
-            <a class="btn btn-link" href="{{ path('produit_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
+            <a href="{{ path('produit_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
         {% endif %}
     </nav>
 {% endblock %}
