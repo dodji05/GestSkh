@@ -125,6 +125,20 @@ final class MettreAJourFactureBonLivraisonUseCaseTest extends KernelTestCase
         $this->useCase->execute($bl, 'FACT-NOUVELLE', 'testeur.maj-facture');
     }
 
+    public function testAccepteLaMiseAJourSiLeNumeroDeFactureExistantEstUneChaineBlanche(): void
+    {
+        // `ValiderBonLivraisonCommande::$numFacture` est nullable sans
+        // `Assert\NotBlank` (contrairement à `MettreAJourFactureBonLivraisonCommande`) :
+        // une chaîne blanche traverse donc la création telle quelle jusqu'à
+        // `BonLivraison::$numFacture`, sans passer par `setNumFacture(null)`.
+        $bl = $this->creerBl('   ');
+        self::assertSame('   ', $bl->getNumFacture(), 'Précondition : le BL doit porter un NumFacture blanc, pas null, pour exercer la branche `trim()` du garde-fou.');
+
+        $resultat = $this->useCase->execute($bl, 'FACT-NOUVELLE', 'testeur.maj-facture');
+
+        self::assertSame('FACT-NOUVELLE', $resultat->getNumFacture());
+    }
+
     private function creerBlSansFacture(): BonLivraison
     {
         return $this->creerBl(null);
