@@ -132,6 +132,52 @@ final class ProduitCodesBarresControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    /**
+     * Révision v2.6 (docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md) :
+     * le bouton « Tout régénérer » traite en un clic TOUS les candidats
+     * affichés — ici un produit sans code ET les deux membres d'un groupe
+     * en doublon — sans dépendre des cases à cocher soumises.
+     */
+    public function testUnAdministrateurUtiliseToutRegenererPourTraiterTousLesCandidats(): void
+    {
+        $admin = $this->creerUtilisateurJetable('cb-tout', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $sansCode = $this->creerProduitJetable();
+        $sansCode->setCodeBarreProduit(null);
+
+        $codePartage = '2000000000017';
+        $doublon1 = $this->creerProduitJetable();
+        $doublon1->setCodeBarreProduit($codePartage);
+        $doublon1->setSaisiLe(new \DateTimeImmutable('-2 days'));
+        $doublon2 = $this->creerProduitJetable();
+        $doublon2->setCodeBarreProduit($codePartage);
+        $doublon2->setSaisiLe(new \DateTimeImmutable('-1 days'));
+
+        $this->entityManager->flush();
+
+        $crawler = $this->client->request('GET', '/produits/codes-barres');
+        self::assertResponseIsSuccessful();
+
+        $formulaire = $crawler->selectButton('Tout régénérer')->form();
+        $this->client->submit($formulaire);
+
+        self::assertResponseRedirects('/produits/codes-barres');
+
+        $ligneSansCode = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$sansCode->getIdProduit()]);
+        $ligneDoublon1 = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$doublon1->getIdProduit()]);
+        $ligneDoublon2 = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$doublon2->getIdProduit()]);
+
+        self::assertMatchesRegularExpression('/^2\d{12}$/', (string) $ligneSansCode['code_barre_produit']);
+        self::assertNotSame($codePartage, $ligneDoublon1['code_barre_produit'], 'Le premier membre du doublon doit avoir été régénéré.');
+        self::assertNotSame($codePartage, $ligneDoublon2['code_barre_produit'], 'Le second membre du doublon doit avoir été régénéré.');
+        self::assertNotSame(
+            $ligneDoublon1['code_barre_produit'],
+            $ligneDoublon2['code_barre_produit'],
+            'Les deux membres du doublon doivent avoir reçu des codes distincts.',
+        );
+    }
+
     private function creerProduitJetable(): Produit
     {
         $commande = new CreerModifierProduitCommande(

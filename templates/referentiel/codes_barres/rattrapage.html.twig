@@ -62,25 +62,16 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% set eligible = groupe.produitEligible %}
                         {% for produit in groupe.produits %}
                             <tr>
                                 <td>
-                                    {% if produit is same as(eligible) %}
-                                        <input type="checkbox" name="ids_produits[{{ produit.idProduit }}]" value="1" checked>
-                                    {% endif %}
+                                    <input type="checkbox" name="ids_produits[{{ produit.idProduit }}]" value="1" checked>
                                 </td>
                                 <td>{{ produit.reference }}</td>
                                 <td>{{ produit.libelle }}</td>
                                 <td>{{ produit.magasin ? produit.magasin.nomMagasin : '—' }}</td>
                                 <td>{{ produit.saisiLe ? produit.saisiLe|date('Y-m-d H:i') : '—' }}</td>
-                                <td>
-                                    {% if produit is same as(eligible) %}
-                                        <span class="text-warning">Le plus récent — recevra un nouveau code</span>
-                                    {% else %}
-                                        <span>Conservé tel quel</span>
-                                    {% endif %}
-                                </td>
+                                <td><span class="text-warning">Recevra un nouveau code</span></td>
                             </tr>
                         {% endfor %}
                     </tbody>
@@ -92,6 +83,7 @@
 
         <div class="skh-actions">
             <button class="skh-btn skh-btn-primary" type="submit">Générer les codes-barres sélectionnés</button>
+            <button class="skh-btn skh-btn-secondary" type="submit" name="tout" value="1">Tout régénérer</button>
         </div>
     </form>
 {% endblock %}

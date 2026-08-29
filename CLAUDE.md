@@ -103,9 +103,11 @@ Tout utilisateur non-administrateur est rattaché à un magasin et ne voit que s
 
 ## Questions encore ouvertes
 
-1. Codes-barres en doublon (114) : tout régénérer, ou seulement le plus récent de chaque paire ?
-2. Produits obsolètes : aucune colonne « actif » possible — liste d'exclusion applicative ?
-3. Modèles d'édition WinDev : à fournir avant le module M8.
+1. Produits obsolètes : aucune colonne « actif » possible — liste d'exclusion applicative ?
+2. Modèles d'édition WinDev : à fournir avant le module M8.
 
-**Tranchées depuis** : qui a le droit de transférer un produit d'un magasin à un autre → admin + secrétaire
-(docs/00_REVISION_v2.5_Permission_Transfert_Produit.md).
+**Tranchées depuis** :
+- Qui a le droit de transférer un produit d'un magasin à un autre → admin + secrétaire
+  (docs/00_REVISION_v2.5_Permission_Transfert_Produit.md).
+- Codes-barres en doublon (114) : tout régénérer, ou seulement le plus récent de chaque paire ? → tous les
+  membres du groupe (docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md).

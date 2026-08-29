@@ -17,9 +17,15 @@ use Doctrine\ORM\EntityManagerInterface;
 /**
  * UC-M2-06 — rattrapage des codes-barres manquants ou en doublon
  * (docs/Lot2/05_SFD_Specifications_Fonctionnelles.md,
- * docs/00_REVISION_v2.1_Transfert_CodesBarres.md §1 — décision qui referme
- * la question ouverte n°2 de CLAUDE.md : « tout régénérer, ou seulement le
- * plus récent de chaque paire ? » → seulement le plus récent).
+ * docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md §1 — décision
+ * qui referme la question ouverte « codes-barres en doublon » du CLAUDE.md :
+ * TOUS les membres d'un groupe en doublon sont régénérés, pas seulement le
+ * plus récent — renverse docs/00_REVISION_v2.1_Transfert_CodesBarres.md §1).
+ *
+ * Bouton « Tout régénérer » (`ProduitController::codesBarres()`) : appelle
+ * `execute()` avec la liste COMPLÈTE des IDs de `listerCandidats()`,
+ * recalculée côté serveur au moment du clic — même méthode `execute()`,
+ * aucune logique dupliquée pour ce cas.
  *
  * Contrôle de permission (`Permission::GENERER_CODES_BARRES`, admin seul —
  * le SFD dit explicitement « Acteur : administrateur ») fait par le
@@ -49,8 +55,8 @@ final class GenererCodesBarresManquantsUseCase
     /**
      * Liste d'affichage (écran GET) : les deux ensembles de RG-REF-14 —
      * produits sans code-barre, et groupes de doublon (chaque groupe trié du
-     * plus ancien au plus récent ; `GroupeDoublonCodeBarre::produitEligible()`
-     * expose le plus récent, seul régénérable). Lecture seule, mais
+     * plus ancien au plus récent ; TOUS les membres sont régénérables,
+     * révision v2.6). Lecture seule, mais
      * `wrapInTransaction()` conservé (AR-06, même patron que
      * `ListerMagasinsUseCase` : une règle sans exception se fait respecter
      * plus sûrement qu'une règle à exceptions).
@@ -152,8 +158,9 @@ final class GenererCodesBarresManquantsUseCase
     /**
      * @return array<string, Produit> IDProduit => Produit, tous les
      *                                 candidats actuellement éligibles à une
-     *                                 régénération (sans code, ou le plus
-     *                                 récent d'un groupe de doublon).
+     *                                 régénération (sans code, ou membre
+     *                                 d'un groupe de doublon — TOUS les
+     *                                 membres, révision v2.6).
      */
     private function indexerEligibles(CandidatsRattrapageCodeBarres $candidats): array
     {
@@ -164,8 +171,9 @@ final class GenererCodesBarresManquantsUseCase
         }
 
         foreach ($candidats->groupesEnDoublon as $groupe) {
-            $eligible = $groupe->produitEligible();
-            $index[(string) $eligible->getIdProduit()] = $eligible;
+            foreach ($groupe->produits as $produit) {
+                $index[(string) $produit->getIdProduit()] = $produit;
+            }
         }
 
         return $index;

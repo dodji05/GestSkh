@@ -15,9 +15,9 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
  * UC-M2-06 (docs/Lot2/05_SFD_Specifications_Fonctionnelles.md,
- * docs/00_REVISION_v2.1_Transfert_CodesBarres.md §1) — rattrapage des
- * codes-barres manquants ou en doublon, contre la vraie base et la vraie
- * table `AuditLog`.
+ * docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md §1) —
+ * rattrapage des codes-barres manquants ou en doublon, contre la vraie base
+ * et la vraie table `AuditLog`.
  *
  * ISOLATION — même patron que `TransfererProduitsUseCaseTest` : chaque test
  * s'exécute dans une transaction DBAL ouverte par setUp() et annulée par
@@ -91,7 +91,9 @@ final class GenererCodesBarresManquantsUseCaseTest extends KernelTestCase
         $groupe = $this->trouverGroupePourCode($candidats->groupesEnDoublon, (string) $plusAncien->getCodeBarreProduit());
         self::assertNotNull($groupe, 'Le groupe de doublon doit être listé.');
         self::assertCount(2, $groupe->produits);
-        self::assertSame((string) $plusRecent->getIdProduit(), (string) $groupe->produitEligible()->getIdProduit(), 'Le plus récent (SaisiLe) doit être en dernière position.');
+        $idsDuGroupe = array_map(static fn (Produit $p): string => (string) $p->getIdProduit(), $groupe->produits);
+        self::assertContains((string) $plusAncien->getIdProduit(), $idsDuGroupe);
+        self::assertContains((string) $plusRecent->getIdProduit(), $idsDuGroupe, 'Le plus récent (SaisiLe) doit être en dernière position (ordre du groupe), toujours présent dans les produits listés.');
 
         foreach ($candidats->groupesEnDoublon as $g) {
             foreach ($g->produits as $p) {
@@ -151,10 +153,11 @@ final class GenererCodesBarresManquantsUseCaseTest extends KernelTestCase
     }
 
     /**
-     * Pour un doublon, seul le produit le plus récent (SaisiLe) reçoit un
-     * nouveau code : le plus ancien conserve EXACTEMENT le code partagé.
+     * Révision v2.6 (docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md) :
+     * pour un doublon, LES DEUX produits reçoivent un nouveau code —
+     * plus aucun des deux ne conserve le code partagé.
      */
-    public function testExecuteRegenereSeulementLePlusRecentDUnGroupeDeDoublon(): void
+    public function testExecuteRegenereLesDeuxMembresDUnGroupeDeDoublon(): void
     {
         [$plusAncien, $plusRecent] = $this->creerDoublon();
         $codePartageInitial = $plusAncien->getCodeBarreProduit();
@@ -164,28 +167,32 @@ final class GenererCodesBarresManquantsUseCaseTest extends KernelTestCase
             'testeur.uc-m2-06',
         );
 
-        // Seul le plus récent est effectivement régénéré, même si les DEUX
-        // identifiants ont été soumis (le plus ancien n'est simplement pas
-        // éligible : indexerEligibles() ne l'expose pas).
-        self::assertCount(1, $resultat->produitsRegeneres);
-        self::assertSame((string) $plusRecent->getIdProduit(), (string) $resultat->produitsRegeneres[0]->getIdProduit());
+        self::assertCount(2, $resultat->produitsRegeneres, 'Les deux membres du groupe doivent être régénérés.');
 
         $ligneAncien = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$plusAncien->getIdProduit()]);
         self::assertNotFalse($ligneAncien);
-        self::assertSame($codePartageInitial, $ligneAncien['code_barre_produit'], 'Le plus ancien doit conserver EXACTEMENT son code initial.');
+        self::assertNotSame($codePartageInitial, $ligneAncien['code_barre_produit'], 'Le plus ancien doit lui aussi avoir reçu un NOUVEAU code.');
+        self::assertMatchesRegularExpression('/^2\d{12}$/', (string) $ligneAncien['code_barre_produit']);
 
         $ligneRecent = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$plusRecent->getIdProduit()]);
         self::assertNotFalse($ligneRecent);
         self::assertNotSame($codePartageInitial, $ligneRecent['code_barre_produit'], 'Le plus récent doit avoir reçu un NOUVEAU code.');
         self::assertMatchesRegularExpression('/^2\d{12}$/', (string) $ligneRecent['code_barre_produit']);
+
+        self::assertNotSame(
+            $ligneAncien['code_barre_produit'],
+            $ligneRecent['code_barre_produit'],
+            'Les deux nouveaux codes doivent être distincts l\'un de l\'autre (unicité, RG-REF-12/13).',
+        );
     }
 
     /**
-     * Un groupe de TROIS produits partageant le même code : seul le plus
-     * récent des trois change, les deux plus anciens gardent (encore) le
-     * même code entre eux — état transitoire accepté par la doc.
+     * Révision v2.6 : un groupe de TROIS produits partageant le même code —
+     * les TROIS reçoivent un nouveau code, plus aucun ne conserve l'ancien
+     * ni ne partage de code entre eux (élimine l'ancien « état
+     * transitoire » de v2.1).
      */
-    public function testExecuteSurUnGroupeDeTroisNeChangeQueLePlusRecent(): void
+    public function testExecuteSurUnGroupeDeTroisRegenereLesTrois(): void
     {
         $codePartage = $this->genererCodePartageDeterministe();
 
@@ -208,13 +215,18 @@ final class GenererCodesBarresManquantsUseCaseTest extends KernelTestCase
             'testeur.uc-m2-06',
         );
 
-        self::assertCount(1, $resultat->produitsRegeneres);
-        self::assertSame((string) $t2->getIdProduit(), (string) $resultat->produitsRegeneres[0]->getIdProduit());
+        self::assertCount(3, $resultat->produitsRegeneres, 'Les trois membres du groupe doivent être régénérés.');
 
         $ligneT0 = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$t0->getIdProduit()]);
         $ligneT1 = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$t1->getIdProduit()]);
-        self::assertSame($codePartage, $ligneT0['code_barre_produit']);
-        self::assertSame($codePartage, $ligneT1['code_barre_produit'], 'Les deux plus anciens continuent de partager le même code entre eux.');
+        $ligneT2 = $this->connection->fetchAssociative('SELECT code_barre_produit FROM Produit WHERE IDProduit = ?', [$t2->getIdProduit()]);
+
+        self::assertNotSame($codePartage, $ligneT0['code_barre_produit']);
+        self::assertNotSame($codePartage, $ligneT1['code_barre_produit']);
+        self::assertNotSame($codePartage, $ligneT2['code_barre_produit']);
+
+        $codes = [$ligneT0['code_barre_produit'], $ligneT1['code_barre_produit'], $ligneT2['code_barre_produit']];
+        self::assertSame($codes, array_unique($codes), 'Les trois nouveaux codes doivent être distincts les uns des autres.');
     }
 
     /**

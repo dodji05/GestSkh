@@ -26,4 +26,25 @@ final class CandidatsRattrapageCodeBarres
         public readonly array $groupesEnDoublon,
     ) {
     }
+
+    /**
+     * Bouton « Tout régénérer » (docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md §1) :
+     * tous les IDProduit actuellement candidats, tous ensembles confondus —
+     * calculé côté serveur au moment du clic, jamais depuis les cases à
+     * cocher soumises par le client.
+     *
+     * @return list<string>
+     */
+    public function tousLesIds(): array
+    {
+        $ids = array_map(static fn (Produit $produit): string => (string) $produit->getIdProduit(), $this->sansCodeBarre);
+
+        foreach ($this->groupesEnDoublon as $groupe) {
+            foreach ($groupe->produits as $produit) {
+                $ids[] = (string) $produit->getIdProduit();
+            }
+        }
+
+        return $ids;
+    }
 }

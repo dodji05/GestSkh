@@ -368,7 +368,16 @@ final class ProduitController extends AbstractController
             /** @var User $utilisateur */
             $utilisateur = $this->getUser();
 
-            $ids = $this->extraireIdsProduits($request);
+            // Bouton « Tout régénérer » (docs/00_REVISION_v2.6_Regeneration_Codes_Barres_Doublons.md §1) :
+            // les IDs sont recalculés ICI, côté serveur, au moment du clic —
+            // jamais depuis les cases à cocher soumises par le client (qui
+            // pourraient être absentes du POST si le formulaire a été
+            // manipulé, ou simplement obsolètes si la liste a changé entre
+            // l'affichage et la soumission).
+            $ids = $request->request->has('tout')
+                ? $useCase->listerCandidats()->tousLesIds()
+                : $this->extraireIdsProduits($request);
+
             $resultat = $useCase->execute($ids, $utilisateur->getUserIdentifier());
 
             $this->addFlash('success', sprintf(
