@@ -28,7 +28,7 @@
     background: var(--skh-card);
     border: 1.5px solid var(--skh-line);
     border-radius: 12px;
-    padding: 1.75rem 2rem;
+    padding: 2.5rem 2.25rem;
     box-shadow: 0 1px 2px rgba(20, 24, 28, 0.04), 0 12px 28px -18px rgba(20, 24, 28, 0.28);
 }
 
@@ -96,7 +96,8 @@
 }
 
 .skh-form-section__body {
-    padding: 1rem 0.9rem;
+    padding: 1.25rem 1rem;
+    min-height: 9rem;
 }
 
 /* --- Tableau de lignes dynamique (produits d'une commande/BL) --- */
@@ -314,7 +315,7 @@
 
 /* --- Champs --- */
 .skh-field {
-    margin-bottom: 1.1rem;
+    margin-bottom: 1.4rem;
 }
 
 .skh-field:last-child {
