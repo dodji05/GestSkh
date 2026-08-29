@@ -149,8 +149,8 @@ final class SecurityFirewallTest extends WebTestCase
         $crawler = $this->client->followRedirect();
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('.alert-danger', 'Un message d\'erreur doit être affiché.');
-        self::assertCount(1, $crawler->filter('.alert-danger'), 'Un seul message d\'erreur ne doit être affiché — jamais un indice supplémentaire sur le champ fautif.');
+        self::assertSelectorExists('.skh-auth__error', 'Un message d\'erreur doit être affiché.');
+        self::assertCount(1, $crawler->filter('.skh-auth__error'), 'Un seul message d\'erreur ne doit être affiché — jamais un indice supplémentaire sur le champ fautif.');
 
         $lignes = $this->connection->fetchAllAssociative(
             'SELECT * FROM AuditLog WHERE Utilisateur = ? AND Action = ? ORDER BY IDAudit ASC',
@@ -349,7 +349,7 @@ final class SecurityFirewallTest extends WebTestCase
 
     /**
      * Soumet le formulaire de connexion réel et renvoie le texte du message
-     * d'erreur affiché (élément `.alert-danger`), pour comparaison entre
+     * d'erreur affiché (élément `.skh-auth__error`), pour comparaison entre
      * scénarios d'échec (RG-SEC).
      */
     private function tenterConnexionEtLireMessage(string $email, string $motDePasse): string
@@ -366,7 +366,7 @@ final class SecurityFirewallTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
 
-        return trim($crawler->filter('.alert-danger')->text());
+        return trim($crawler->filter('.skh-auth__error')->text());
     }
 
     /**

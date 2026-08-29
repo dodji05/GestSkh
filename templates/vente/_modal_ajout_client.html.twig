@@ -21,13 +21,13 @@
             <div class="modal-body">
                 <div data-modal-client-target="erreurs" class="alert alert-danger d-none"></div>
 
-                <div class="mb-3">
-                    <label class="form-label" for="{{ idModal }}NomClient">Nom du client</label>
-                    <input type="text" class="form-control" id="{{ idModal }}NomClient" data-modal-client-target="input">
+                <div class="skh-field">
+                    <label class="skh-label" for="{{ idModal }}NomClient">Nom du client</label>
+                    <input type="text" class="skh-input" id="{{ idModal }}NomClient" data-modal-client-target="input">
                 </div>
-                <div class="mb-3">
-                    <label class="form-label" for="{{ idModal }}TelephoneClient">Téléphone</label>
-                    <input type="text" class="form-control" id="{{ idModal }}TelephoneClient" data-modal-client-target="telephone">
+                <div class="skh-field">
+                    <label class="skh-label" for="{{ idModal }}TelephoneClient">Téléphone</label>
+                    <input type="text" class="skh-input" id="{{ idModal }}TelephoneClient" data-modal-client-target="telephone">
                 </div>
 
                 <button type="button" class="btn btn-warning d-none" data-modal-client-target="boutonConfirmerSimilarite"
@@ -36,8 +36,8 @@
                 </button>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
-                <button type="button" class="btn btn-primary" data-action="modal-client#soumettre">Enregistrer</button>
+                <button type="button" class="skh-btn skh-btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="skh-btn skh-btn-primary" data-action="modal-client#soumettre">Enregistrer</button>
             </div>
         </div>
     </div>

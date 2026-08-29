@@ -12,3 +12,21 @@
  * vrai manque constaté en pratique dans AdminLTE — mais ne doit pas
  * réintroduire de mécanique de disposition par précaution non justifiée.
  */
+
+/*
+ * Jetons de design partagés (refonte visuelle, 2026-08-29) — définis UNE
+ * SEULE FOIS ici car ce fichier est chargé sur CHAQUE page (importé par
+ * assets/app.js, lui-même l'entrypoint unique de base.html.twig ET
+ * base_auth.html.twig). `login.css` et `forms.css` consomment ces
+ * variables via `var(--skh-*)` sans jamais les redéfinir — une seule
+ * source de vérité pour la palette et les rayons/ombres communs.
+ */
+:root {
+    --skh-ink: #14181c;
+    --skh-steel: #5b6470;
+    --skh-surface: #eceeef;
+    --skh-card: #ffffff;
+    --skh-line: #d7dadc;
+    --skh-signal: #ffc629;
+    --skh-danger: #b3261e;
+}

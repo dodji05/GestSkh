@@ -20,7 +20,7 @@
              data-autocomplete-min-length-value="3"
              data-autocomplete-champs-affiches="reference,libelle,quantiteStock"
              data-action="input->autocomplete#saisie keydown->autocomplete#clavier focusout->autocomplete#perteFocus">
-            <input type="text" class="form-control" autocomplete="off"
+            <input type="text" class="skh-input" autocomplete="off"
                    placeholder="Rechercher un produit par référence ou libellé (3 caractères min.)"
                    data-autocomplete-target="input">
             <input type="hidden" data-autocomplete-target="hidden">
@@ -46,7 +46,7 @@
                         <td data-role="libelle">{{ produit ? produit.libelle : '' }}</td>
                         <td data-role="stock">{{ produit ? stock : '' }}</td>
                         <td>
-                            <input type="number" min="1" step="1" class="form-control" data-role="quantite"
+                            <input type="number" min="1" step="1" class="skh-input" data-role="quantite"
                                    name="{{ nomChampLignes }}[{{ loop.index0 }}][quantite]"
                                    value="{{ ligne.quantite }}"
                                    data-stock="{{ produit ? stock : 0 }}"
@@ -68,7 +68,7 @@
                 <td data-role="libelle"></td>
                 <td data-role="stock"></td>
                 <td>
-                    <input type="number" min="1" step="1" class="form-control" data-role="quantite"
+                    <input type="number" min="1" step="1" class="skh-input" data-role="quantite"
                            data-action="input->ligne-produit#verifierQuantite">
                     <input type="hidden" data-role="id-produit">
                     <div class="form-text text-warning d-none" data-role="avertissement-stock">Quantité supérieure au stock disponible.</div>

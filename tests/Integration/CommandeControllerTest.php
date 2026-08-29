@@ -112,6 +112,67 @@ final class CommandeControllerTest extends WebTestCase
     }
 
     /**
+     * Demande du porteur de projet (2026-08-29) : bouton "Ajouter une
+     * commande" sur l'écran "Toutes les commandes" (`commande_toutes`,
+     * seule des 4 vues `listeParEtat()` à avoir `etatFiltre === null`),
+     * pointant vers le formulaire de saisie réel (`commande_nouveau`).
+     * Gaté sur `CREER_COMMANDE` (magasinier/admin, pas secrétaire — révision
+     * v2.2, voir le docblock de classe) — même patron que "Nouveau produit"
+     * sur `produit_liste`.
+     */
+    public function testLeBoutonAjouterUneCommandeEstVisibleSurToutesLesCommandesPourUnMagasinier(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-bouton-ajout', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $crawler = $this->client->request('GET', '/commandes/toutes');
+        self::assertResponseIsSuccessful();
+
+        $bouton = $crawler->filter('a:contains("Ajouter une commande")');
+        self::assertGreaterThan(0, $bouton->count(), 'Le bouton "Ajouter une commande" doit être présent sur "Toutes les commandes".');
+        self::assertSame('/commandes/nouveau', $bouton->attr('href'), 'Le bouton doit pointer vers le formulaire réel de saisie de commande.');
+    }
+
+    /**
+     * Le bouton est absent sur les 3 autres vues filtrées par état
+     * (`etatFiltre` non null) — pas nécessaire d'y dupliquer l'action de
+     * création, chacune est déjà un sous-ensemble de "Toutes les commandes".
+     */
+    public function testLeBoutonAjouterUneCommandeEstAbsentSurUneVueFiltreeParEtat(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('magasinier-bouton-absent', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $crawler = $this->client->request('GET', '/commandes/en-cours');
+        self::assertResponseIsSuccessful();
+
+        self::assertSame(0, $crawler->filter('a:contains("Ajouter une commande")')->count(), 'Le bouton ne doit apparaître que sur "Toutes les commandes".');
+    }
+
+    /**
+     * Cloisonnement par permission (révision v2.2) : une secrétaire voit
+     * "Toutes les commandes" (`CONSULTER_DOCUMENTS_VENTE`) mais n'a pas
+     * `CREER_COMMANDE` — le bouton ne doit pas apparaître pour elle, même si
+     * la route `commande_nouveau` existe et est visitable par d'autres rôles.
+     */
+    public function testLeBoutonAjouterUneCommandeEstAbsentPourUneSecretaire(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('secretaire-bouton-absent', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $crawler = $this->client->request('GET', '/commandes/toutes');
+        self::assertResponseIsSuccessful();
+
+        self::assertSame(0, $crawler->filter('a:contains("Ajouter une commande")')->count(), 'Une secrétaire n\'a pas CREER_COMMANDE : le bouton ne doit pas apparaître.');
+    }
+
+    /**
      * Cloisonnement (décision #4, défense en profondeur posée dans le
      * CONTRÔLEUR) : un magasinier rattaché au magasin 1 qui soumet, via
      * une requête forgée, un produit du magasin 2 (que `commun` soit coché
@@ -253,7 +314,7 @@ final class CommandeControllerTest extends WebTestCase
         ]);
 
         self::assertResponseIsSuccessful('Le formulaire doit être réaffiché (200), pas de redirection.');
-        self::assertStringContainsString('Veuillez indiquer la date de la commande.', $crawler->filter('.alert-danger')->text());
+        self::assertStringContainsString('Veuillez indiquer la date de la commande.', $crawler->filter('.skh-errors')->text());
 
         $commandes = $this->connection->fetchAllAssociative(
             'SELECT IDCommande FROM Commande WHERE IDClient = ?',
@@ -951,7 +1012,7 @@ final class CommandeControllerTest extends WebTestCase
         self::assertResponseIsSuccessful('RG-VTE-10 : la page doit VRAIMENT se réafficher (200), pas une redirection Turbo cassée.');
         self::assertStringContainsString(
             'Ce numéro existe déjà pour ce client. Continuer ?',
-            (string) $crawlerRefus->filter('.alert-danger')->text(),
+            (string) $crawlerRefus->filter('.skh-errors')->text(),
             'Le message RG-VTE-10 doit être affiché dans le bloc d\'erreurs normal.',
         );
         self::assertCount(

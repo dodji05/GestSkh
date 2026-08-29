@@ -12,6 +12,7 @@ import './vendor/adminlte/adminlte.min.css';
 import './vendor/adminlte/adminlte.min.js';
 import 'bootstrap-icons/font/bootstrap-icons.min.css';
 import './styles/app.css';
+import './styles/forms.css';
 
 // AdminLTE 4 fournit le CSS Bootstrap 5 (variables --bs-*) mais PAS le JS des
 // composants (Modal, etc.) : adminlte.min.js n'est qu'un habillage AdminLTE,

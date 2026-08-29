@@ -19,8 +19,8 @@
     {% endfor %}
 
     {% if erreurs is not empty %}
-        <div class="alert alert-danger">
-            <ul>
+        <div class="skh-errors">
+            <ul class="skh-errors__list">
                 {% for erreur in erreurs %}
                     <li>{{ erreur }}</li>
                 {% endfor %}
@@ -41,7 +41,7 @@
        ce cas par défaut (comportement inchangé). Aucun mécanisme de
        transmission dynamique de cet état à la recherche produit n'est donc
        nécessaire. #}
-    <form method="post" id="formulaireCommande" data-turbo="false">
+    <form method="post" id="formulaireCommande" data-turbo="false" class="skh-form skh-form--large">
         {# N2 (revue finale) : `nomClientInitial` (passé par le contrôleur,
            retrouvé depuis `commande.idClient` via `ClientRepository::find()`
            sur un réaffichage de `nouveau()` après une erreur métier — voir
@@ -53,11 +53,15 @@
             nomClientInitial: nomClientInitial is defined and nomClientInitial ? nomClientInitial : (commandeExistante and commandeExistante.client ? commandeExistante.client.nom : ''),
         } %}
 
-        <label for="inputDateCommande">Date de la commande</label>
-        <input type="date" name="date_commande" id="inputDateCommande" class="form-control" value="{{ commande and commande.dateCommande ? commande.dateCommande|date('Y-m-d') : (commandeExistante and commandeExistante.dateCommande ? commandeExistante.dateCommande|date('Y-m-d') : '') }}" required>
+        <div class="skh-field">
+            <label class="skh-label" for="inputDateCommande">Date de la commande</label>
+            <input type="date" name="date_commande" id="inputDateCommande" class="skh-input" value="{{ commande and commande.dateCommande ? commande.dateCommande|date('Y-m-d') : (commandeExistante and commandeExistante.dateCommande ? commandeExistante.dateCommande|date('Y-m-d') : '') }}" required>
+        </div>
 
-        <label for="inputNumeroBonCommande">N° de bon de commande (celui du client — laisser vide pour générer automatiquement)</label>
-        <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control" maxlength="50" value="{{ commande ? commande.numeroBonCommande : (commandeExistante ? commandeExistante.numeroBonCommande : '') }}">
+        <div class="skh-field">
+            <label class="skh-label" for="inputNumeroBonCommande">N° de bon de commande <span class="skh-label__optional">(celui du client — laisser vide pour générer automatiquement)</span></label>
+            <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="skh-input" maxlength="50" value="{{ commande ? commande.numeroBonCommande : (commandeExistante ? commandeExistante.numeroBonCommande : '') }}">
+        </div>
 
         {# RG-VTE-10 (L2/N2, revue finale) : condition sur un booléen dédié
            transmis par le contrôleur, capturé séparément dès
@@ -67,9 +71,9 @@
            message de l'exception reste affiché normalement dans le bloc
            `erreurs` ci-dessus. #}
         {% if alerteDoublon is defined and alerteDoublon %}
-            <div class="form-check mb-3">
-                <input type="checkbox" class="form-check-input" name="confirmer_malgre_doublon" id="confirmerMalgreDoublon" value="1">
-                <label class="form-check-label" for="confirmerMalgreDoublon">Continuer malgré le doublon de numéro</label>
+            <div class="skh-field skh-checkbox">
+                <input type="checkbox" name="confirmer_malgre_doublon" id="confirmerMalgreDoublon" value="1">
+                <label for="confirmerMalgreDoublon">Continuer malgré le doublon de numéro</label>
             </div>
         {% endif %}
 
@@ -82,7 +86,10 @@
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token(commandeExistante ? ('commande-modifier-' ~ commandeExistante.idCommande) : 'submit') }}">
 
-        <button class="btn btn-primary" type="submit">{{ commandeExistante ? 'Enregistrer les modifications' : 'Enregistrer' }}</button>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-primary" type="submit">{{ commandeExistante ? 'Enregistrer les modifications' : 'Enregistrer' }}</button>
+            <a class="skh-btn skh-btn-secondary" href="{{ path('commande_toutes') }}">Retour à la liste</a>
+        </div>
     </form>
 
     {% include 'vente/_modal_ajout_client.html.twig' with { idModal: 'modalAjoutClient' } %}

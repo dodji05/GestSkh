@@ -29,6 +29,10 @@
         {% endfor %}
     {% endfor %}
 
+    {% if etatFiltre is null and is_granted('CREER_COMMANDE') %}
+        <p><a class="skh-btn skh-btn-primary" href="{{ path('commande_nouveau') }}">Ajouter une commande</a></p>
+    {% endif %}
+
     <form method="get" class="row g-2 mb-3">
         <div class="col-auto">
             <label class="form-label" for="filtreDateDebut">Du</label>

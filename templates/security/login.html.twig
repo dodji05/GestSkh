@@ -2,44 +2,54 @@
 
 {% block title %}Connexion{% endblock %}
 
+{% block stylesheets %}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Allerta+Stencil&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('styles/login.css') }}">
+{% endblock %}
+
 {% block body %}
-    <main class="login-box">
-        <h1 class="login-logo">
-            <a href="{{ path('app_accueil') }}"><b>SKH</b></a>
-        </h1>
+    <main class="skh-auth">
+        <div class="skh-auth__tag">
+            <span class="skh-auth__notch" aria-hidden="true"></span>
 
-        <div class="card">
-            <div class="card-body login-card-body">
-                <p class="login-box-msg">Connectez-vous pour accéder à l'application</p>
+            <p class="skh-auth__eyebrow">Gestion de stock</p>
+            <a href="{{ path('app_accueil') }}" class="skh-auth__mark-link">
+                <h1 class="skh-auth__mark">SKH</h1>
+            </a>
+            <span class="skh-auth__mark-rule" aria-hidden="true"></span>
 
-                {% if error %}
-                    <div class="alert alert-danger">{{ error.messageKey|trans(error.messageData, 'security') }}</div>
-                {% endif %}
+            <hr class="skh-auth__perforation">
 
-                <form method="post">
-                    <label class="visually-hidden" for="inputEmail">Email</label>
-                    <div class="input-group mb-3">
-                        <input type="email" value="{{ last_username }}" name="_username" id="inputEmail" class="form-control" placeholder="Email" autocomplete="email" required autofocus>
-                        <div class="input-group-text">
-                            <span class="bi bi-envelope"></span>
-                        </div>
-                    </div>
+            <p class="skh-auth__intro">Connectez-vous avec votre adresse professionnelle.</p>
 
-                    <label class="visually-hidden" for="inputPassword">Mot de passe</label>
-                    <div class="input-group mb-3">
-                        <input type="password" name="_password" id="inputPassword" class="form-control" placeholder="Mot de passe" autocomplete="current-password" required>
-                        <div class="input-group-text">
-                            <span class="bi bi-lock-fill"></span>
-                        </div>
-                    </div>
+            {% if error %}
+                <div class="skh-auth__error" role="alert">
+                    <span>{{ error.messageKey|trans(error.messageData, 'security') }}</span>
+                </div>
+            {% endif %}
 
-                    <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+            <form method="post">
+                <div class="skh-auth__field-group">
+                    <label class="skh-auth__label" for="inputEmail">Adresse e-mail</label>
+                    <input type="email" value="{{ last_username }}" name="_username" id="inputEmail" class="skh-auth__input" autocomplete="email" required autofocus>
+                </div>
 
-                    <div class="d-grid">
-                        <button class="btn btn-primary" type="submit">Se connecter</button>
-                    </div>
-                </form>
+                <div class="skh-auth__field-group">
+                    <label class="skh-auth__label" for="inputPassword">Mot de passe</label>
+                    <input type="password" name="_password" id="inputPassword" class="skh-auth__input" autocomplete="current-password" required>
+                </div>
+
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+
+                <button class="skh-auth__submit" type="submit">Se connecter</button>
+            </form>
+
+            <div class="skh-auth__barcode" aria-hidden="true">
+                {% for i in 1..22 %}<span class="skh-auth__bar"></span>{% endfor %}
             </div>
+            <p class="skh-auth__stamp">Usage interne</p>
         </div>
     </main>
 {% endblock %}
