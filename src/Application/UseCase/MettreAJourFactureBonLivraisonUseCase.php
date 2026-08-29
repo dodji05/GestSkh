@@ -8,6 +8,7 @@ use App\Domain\Entity\BonLivraison;
 use App\Domain\Exception\NumeroFactureDejaRenseigneException;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
+use App\Infrastructure\Legacy\IdentifiantLegacyTronque;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -42,6 +43,13 @@ final class MettreAJourFactureBonLivraisonUseCase
     /** CLAUDE.md règle 7 : toute écriture Symfony est signée SYMFONY. */
     private const APPLICATION = 'SYMFONY';
 
+    /**
+     * `BonLivraison.ModifiePar` : VARCHAR(50), SEULE exception de longueur
+     * parmi les colonnes legacy `ModifiéPar`/`ModifiePar` — voir le docblock
+     * de `IdentifiantLegacyTronque` (toutes ses sœurs sont VARCHAR(40)).
+     */
+    private const MODIFIE_PAR_LONGUEUR_MAX = 50;
+
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly AuditTrail $auditTrail,
@@ -53,11 +61,13 @@ final class MettreAJourFactureBonLivraisonUseCase
         return $this->entityManager->wrapInTransaction(function () use ($bonLivraison, $numFacture, $utilisateur): BonLivraison {
             $numFactureActuel = $bonLivraison->getNumFacture();
 
-            if (null !== $numFactureActuel && '' !== trim($numFactureActuel)) {
+            if ($bonLivraison->aUnNumeroFacture()) {
                 throw NumeroFactureDejaRenseigneException::pourBonLivraison((string) $bonLivraison->getNumBonLivraison());
             }
 
             $bonLivraison->setNumFacture($numFacture);
+            $bonLivraison->setModifiePar(IdentifiantLegacyTronque::pour($utilisateur, self::MODIFIE_PAR_LONGUEUR_MAX));
+            $bonLivraison->setModifieLe(new \DateTimeImmutable());
 
             $entree = $this->auditTrail->construire(
                 action: Action::MODIFICATION,

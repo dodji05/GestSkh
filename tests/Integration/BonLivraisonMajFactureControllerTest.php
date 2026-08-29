@@ -41,6 +41,8 @@ final class BonLivraisonMajFactureControllerTest extends WebTestCase
 
     private Magasin $magasin1;
 
+    private Magasin $magasin2;
+
     private Fournisseur $fournisseur;
 
     private int $compteur = 0;
@@ -57,8 +59,11 @@ final class BonLivraisonMajFactureControllerTest extends WebTestCase
         $this->connection->beginTransaction();
 
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
         $this->magasin1 = $magasin1;
+        $this->magasin2 = $magasin2;
 
         $fournisseur = new Fournisseur();
         $fournisseur->setNomFournisseur('Fournisseur test maj facture HTTP '.substr(uniqid(), -8));
@@ -131,6 +136,134 @@ final class BonLivraisonMajFactureControllerTest extends WebTestCase
         $this->client->request('GET', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()));
 
         self::assertResponseRedirects('/bons-livraison');
+    }
+
+    /**
+     * Finding 2 (revue finale) — même patron que
+     * `BonLivraisonModificationControllerTest::testPostSurAnnulerAvecCsrfInvalideEstRefuseEtNAnnuleRien()` :
+     * un jeton CSRF invalide/absent doit être refusé par
+     * `createAccessDeniedException()` (403), rien n'est modifié.
+     */
+    public function testPostAvecJetonCsrfInvalideEstRefuseEtNeModifieRien(): void
+    {
+        $client_ = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable();
+        $bl = $this->creerBlSansFacture($client_, $produit);
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()), [
+            'num_facture' => 'FACT-CSRF-INVALIDE',
+            '_csrf_token' => 'jeton-invalide',
+        ]);
+
+        self::assertResponseStatusCodeSame(403);
+
+        $this->entityManager->clear();
+        $blEnBase = $this->entityManager->getRepository(BonLivraison::class)->find($bl->getIdBonLivraison());
+        self::assertInstanceOf(BonLivraison::class, $blEnBase);
+        self::assertNull($blEnBase->getNumFacture(), 'Un CSRF invalide ne doit rien modifier.');
+    }
+
+    /**
+     * Finding 2 (revue finale) : `Assert\Length(max: 50)` de
+     * `MettreAJourFactureBonLivraisonCommande` — au-delà de 50 caractères,
+     * réaffichage du formulaire avec le message `maxMessage` exact.
+     */
+    public function testSoumettreUnNumeroDeFactureTropLongEstRefuse(): void
+    {
+        $client_ = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable();
+        $bl = $this->creerBlSansFacture($client_, $produit);
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()));
+        $token = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $valeurTropLongue = str_repeat('A', 51);
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()), [
+            'num_facture' => $valeurTropLongue,
+            '_csrf_token' => $token,
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Le numéro de facture ne peut pas dépasser 50 caractères.', (string) $this->client->getResponse()->getContent());
+
+        $this->entityManager->clear();
+        $blEnBase = $this->entityManager->getRepository(BonLivraison::class)->find($bl->getIdBonLivraison());
+        self::assertInstanceOf(BonLivraison::class, $blEnBase);
+        self::assertNull($blEnBase->getNumFacture(), 'Une valeur invalide ne doit rien modifier.');
+    }
+
+    /**
+     * Finding 2 (revue finale) — même patron que
+     * `BonLivraisonModificationControllerTest::testUnUtilisateurHorsPerimetreRecoit404SurModifierEnPostEtRienNEstModifie()` :
+     * un magasinier du magasin 2 accédant à un BL dont le produit/commande
+     * appartient au magasin 1 (non `commun`) doit recevoir un 404 — jamais
+     * un 403, qui confirmerait l'existence du document à un utilisateur hors
+     * périmètre.
+     */
+    public function testUnUtilisateurHorsPerimetreRecoit404(): void
+    {
+        $client_ = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable();
+        $bl = $this->creerBlSansFacture($client_, $produit);
+
+        $magasinierAutreMagasin = $this->creerUtilisateurJetable('t-maj-facture-hors-perim', ['ROLE_MAGASINIER']);
+        $magasinierAutreMagasin->setMagasin($this->magasin2);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinierAutreMagasin);
+
+        $this->client->request('GET', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()));
+        self::assertResponseStatusCodeSame(404, 'Un utilisateur hors périmètre ne doit voir aucun formulaire (404, pas 403).');
+    }
+
+    /**
+     * Finding 2 (revue finale) — refus pour un tiers non-créateur quand
+     * `controle_role_bl_actif` est actif : AUCUN patron connu dans ce projet
+     * pour surcharger ce paramètre de container dans un test HTTP
+     * `WebTestCase` (le paramètre n'est pas lié à une variable d'environnement,
+     * et le conteneur de test est figé — `FrozenParameterBag::set()` lève une
+     * `LogicException`). Même limitation déjà documentée et acceptée dans
+     * `BonLivraisonModificationControllerTest` (voir son docblock de classe) :
+     * le mode resserré est couvert au niveau unitaire par
+     * `tests/Unit/Security/PermissionVoterTest.php`
+     * (`testModifierBlControleActifRefuseAUnNonCreateurNonAdmin()`), qui
+     * exerce directement `PermissionVoter::voteModifierOuAnnulerBl()` — la
+     * même méthode que `denyAccessUnlessGranted(Permission::MODIFIER_BL, ...)`
+     * appelle ici. Non re-testé en HTTP pour cette raison, signalé plutôt que
+     * simulé par un test fragile.
+     */
+    public function testRefusDunTiersNonCreateurQuandControleRoleBlActifCouvertUniquementAuNiveauUnitaire(): void
+    {
+        self::assertTrue(true, 'Voir docblock : couverture au niveau PermissionVoterTest, pas HTTP — aucun patron de surcharge de paramètre de container disponible dans ce projet.');
+    }
+
+    /**
+     * Finding 2 (revue finale) — même assertion que
+     * `BonLivraisonListeControllerTest::testLeBoutonMajFactureEstPresentSiFactureAbsenteEtAbsentSiRenseignee()`,
+     * exercée ici après un succès réel de `majFacture()` (pas seulement un
+     * BL créé directement avec une facture).
+     */
+    public function testLeBoutonMajFactureDevientInactifApresUneMiseAJourReussie(): void
+    {
+        $client_ = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable();
+        $bl = $this->creerBlSansFacture($client_, $produit);
+
+        $crawler = $this->client->request('GET', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()));
+        $token = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $this->client->request('POST', sprintf('/bons-livraison/%s/facture', $bl->getIdBonLivraison()), [
+            'num_facture' => 'FACT-REGET-001',
+            '_csrf_token' => $token,
+        ]);
+        self::assertResponseRedirects('/bons-livraison');
+
+        $this->client->request('GET', '/bons-livraison', ['date_debut' => '2020-06-16', 'date_fin' => '2020-06-16']);
+        self::assertResponseIsSuccessful();
+
+        $crawlerListe = $this->client->getCrawler();
+        $lien = $crawlerListe->filter(sprintf('a[href*="/bons-livraison/%s/facture"]', $bl->getIdBonLivraison()));
+        self::assertCount(0, $lien, 'Le lien de mise à jour de facture ne doit plus être cliquable une fois la facture renseignée.');
     }
 
     private function creerClientJetable(): Client

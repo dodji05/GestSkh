@@ -58,7 +58,7 @@
                             <i class="bi bi-eye"></i>
                         </a>
 
-                        {% if facturesAbsentes[bonLivraison.idBonLivraison] %}
+                        {% if is_granted('MODIFIER_BL', bonLivraison) and facturesAbsentes[bonLivraison.idBonLivraison] %}
                             <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Mettre à jour la facture">
                                 <i class="bi bi-receipt"></i>
                             </a>

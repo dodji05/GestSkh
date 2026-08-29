@@ -152,6 +152,20 @@ class BonLivraison
         $this->numFacture = $numFacture;
     }
 
+    /**
+     * Vérification canonique « numéro de facture absent » : `null` ET
+     * chaîne vide/blanche après `trim()` traités identiquement comme
+     * « absent » (spec 2026-08-29-ecran-gestion-bons-livraison-design.md
+     * §6). Unique définition de cette règle dans tout le module — utilisée
+     * par la garde serveur de `MettreAJourFactureBonLivraisonUseCase` et par
+     * l'affichage du bouton dans `BonLivraisonController::majFacture()`/
+     * `liste()`.
+     */
+    public function aUnNumeroFacture(): bool
+    {
+        return null !== $this->numFacture && '' !== trim($this->numFacture);
+    }
+
     public function getNumProforma(): ?string
     {
         return $this->numProforma;

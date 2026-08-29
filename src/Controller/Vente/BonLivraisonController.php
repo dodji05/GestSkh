@@ -117,8 +117,7 @@ final class BonLivraisonController extends AbstractController
         // (spec §6, demande explicite du porteur de projet).
         $facturesAbsentes = [];
         foreach ($bonsLivraison as $bonLivraison) {
-            $numFacture = $bonLivraison->getNumFacture();
-            $facturesAbsentes[(string) $bonLivraison->getIdBonLivraison()] = null === $numFacture || '' === trim($numFacture);
+            $facturesAbsentes[(string) $bonLivraison->getIdBonLivraison()] = !$bonLivraison->aUnNumeroFacture();
         }
 
         return $this->render('vente/bons-livraison/liste.html.twig', [
@@ -240,9 +239,8 @@ final class BonLivraisonController extends AbstractController
         // uniquement pour éviter d'afficher un formulaire inutile ; la
         // garde AUTORITATIVE reste dans le use case, jamais dupliquée en
         // logique de refus ici).
-        $numFactureActuel = $bonLivraison->getNumFacture();
-        if ($request->isMethod('GET') && null !== $numFactureActuel && '' !== trim($numFactureActuel)) {
-            $this->addFlash('warning', sprintf('Ce bon de livraison (%s) a déjà un numéro de facture renseigné.', $bonLivraison->getNumBonLivraison()));
+        if ($request->isMethod('GET') && $bonLivraison->aUnNumeroFacture()) {
+            $this->addFlash('warning', NumeroFactureDejaRenseigneException::pourBonLivraison((string) $bonLivraison->getNumBonLivraison())->getMessage());
 
             return $this->redirectToRoute('bon_livraison_liste');
         }

@@ -23,7 +23,6 @@ use App\Domain\Entity\Fournisseur;
 use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use App\Domain\Exception\NumeroFactureDejaRenseigneException;
-use App\Infrastructure\Audit\AuditTrail;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -49,16 +48,11 @@ final class MettreAJourFactureBonLivraisonUseCaseTest extends KernelTestCase
         self::bootKernel();
         $this->entityManager = self::getContainer()->get('doctrine')->getManager();
         $this->connection = $this->entityManager->getConnection();
-        // `MettreAJourFactureBonLivraisonUseCase` n'est consommé par aucun autre
-        // service tant que Task 4 (contrôleur) n'existe pas — le compilateur DI
-        // le retire du conteneur (service privé non référencé, "removed-ids"),
-        // le rendant introuvable via `self::getContainer()->get()` même en env
-        // de test (`TestContainer` : « Private services will be removed when
-        // they are not used by other services »). Même chose pour `AuditTrail`,
-        // inlinée ailleurs. Construction directe : `AuditTrail` n'a aucune
-        // dépendance (constructeur implicite sans arguments), donc fidèle à la
-        // prod.
-        $this->useCase = new MettreAJourFactureBonLivraisonUseCase($this->entityManager, new AuditTrail());
+        // `MettreAJourFactureBonLivraisonUseCase` est désormais constructor-
+        // injecté par `BonLivraisonController::majFacture()` (Task 4) : le
+        // compilateur DI le garde dans le conteneur (service référencé),
+        // résolution via DI comme tous les autres tests de ce projet.
+        $this->useCase = self::getContainer()->get(MettreAJourFactureBonLivraisonUseCase::class);
 
         $this->connection->beginTransaction();
 
@@ -92,17 +86,29 @@ final class MettreAJourFactureBonLivraisonUseCaseTest extends KernelTestCase
     {
         $bl = $this->creerBlSansFacture();
         $idBl = $bl->getIdBonLivraison();
+        self::assertNull($bl->getNumFacture(), 'Précondition : pas de facture avant l\'exécution.');
 
         $comptageAvant = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM AuditLog WHERE Entite = ? AND IDEntite = ?', ['BonLivraison', $idBl]);
+        $avantExecution = new \DateTimeImmutable();
 
         $resultat = $this->useCase->execute($bl, 'FACT-2026-001', 'testeur.maj-facture');
 
         self::assertSame('FACT-2026-001', $resultat->getNumFacture());
 
+        // Finding 1 (revue finale) : `ModifiePar`/`ModifieLe` (colonnes
+        // legacy de traçabilité, CLAUDE.md « points d'attention ») ne
+        // doivent pas rester périmées après cette écriture — même règle que
+        // `ModifierAnnulerLignesBonLivraisonCommunesUseCase`.
+        self::assertSame('testeur.maj-facture', $resultat->getModifiePar());
+        self::assertInstanceOf(\DateTimeImmutable::class, $resultat->getModifieLe());
+        self::assertGreaterThanOrEqual($avantExecution, $resultat->getModifieLe());
+
         $this->entityManager->clear();
         $blEnBase = $this->entityManager->getRepository(BonLivraison::class)->find($idBl);
         self::assertInstanceOf(BonLivraison::class, $blEnBase);
         self::assertSame('FACT-2026-001', $blEnBase->getNumFacture());
+        self::assertSame('testeur.maj-facture', $blEnBase->getModifiePar(), 'ModifiePar doit être persisté en base, pas seulement en mémoire.');
+        self::assertInstanceOf(\DateTimeImmutable::class, $blEnBase->getModifieLe());
 
         $comptageApres = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM AuditLog WHERE Entite = ? AND IDEntite = ?', ['BonLivraison', $idBl]);
         self::assertSame($comptageAvant + 1, $comptageApres, 'Exactement une entrée AuditLog par mise à jour — pas de double audit.');
@@ -114,6 +120,9 @@ final class MettreAJourFactureBonLivraisonUseCaseTest extends KernelTestCase
         self::assertInstanceOf(AuditLog::class, $entreeAudit);
         self::assertSame('MODIFICATION', $entreeAudit->getAction());
         self::assertSame('SYMFONY', $entreeAudit->getApplication());
+        self::assertSame(['numFacture' => null], $entreeAudit->getAnciennesValeurs(), 'Ancienne valeur : le BL n\'avait pas de facture avant.');
+        self::assertSame(['numFacture' => 'FACT-2026-001'], $entreeAudit->getNouvellesValeurs());
+        self::assertSame('Mise à jour du numéro de facture', $entreeAudit->getMotif());
     }
 
     public function testRefuseSiLeNumeroDeFactureEstDejaRenseigne(): void
