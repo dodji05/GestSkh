@@ -1,0 +1,47 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Mettre à jour la facture — {{ bonLivraison.numBonLivraison }}{% endblock %}
+
+{#
+    Écran dédié, UN SEUL champ (spec 2026-08-29-ecran-gestion-bons-livraison-design.md §5.5) — aucune autre
+    information du bon de livraison n'est modifiable depuis cet écran (demande explicite du porteur de
+    projet).
+#}
+
+{% block body %}
+    <h1>Mettre à jour la facture</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'warning' ? 'warning' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is not empty %}
+        <div class="alert alert-danger">
+            <ul>
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    <p>
+        N° de bon de livraison : <strong>{{ bonLivraison.numBonLivraison }}</strong><br>
+        Commande n° {{ bonLivraison.commande.numeroBonCommande ?? '—' }}
+        {% if bonLivraison.commande.client %} — Client : {{ bonLivraison.commande.client.nom }}{% endif %}
+    </p>
+
+    <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('bon-livraison-maj-facture-' ~ bonLivraison.idBonLivraison) }}">
+
+        <div class="mb-3">
+            <label class="form-label" for="numFacture">Numéro de facture</label>
+            <input type="text" name="num_facture" id="numFacture" class="form-control" maxlength="50" required>
+        </div>
+
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+        <a href="{{ path('bon_livraison_liste') }}" class="btn btn-outline-secondary">Annuler</a>
+    </form>
+{% endblock %}

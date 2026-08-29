@@ -6,14 +6,119 @@ namespace App\Infrastructure\Repository;
 
 use App\Domain\Entity\BonLivraison;
 use App\Domain\Entity\Commande;
+use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
+use function array_filter;
+use function array_values;
+
 class BonLivraisonRepository extends ServiceEntityRepository
 {
-    public function __construct(ManagerRegistry $registry)
-    {
+    public function __construct(
+        ManagerRegistry $registry,
+        private readonly LigneBLRepository $ligneBLRepository,
+    ) {
         parent::__construct($registry, BonLivraison::class);
+    }
+
+    /**
+     * Écran de gestion des bons de livraison (spec 2026-08-29-ecran-gestion-bons-livraison-design.md
+     * §3) : tous les BL des 3 cas (ALC/SBC/VD), triés du plus récent au plus
+     * ancien par date de livraison, visibles selon le périmètre magasin de
+     * l'appelant.
+     *
+     * `leftJoin`/`addSelect` sur `commande`/`commande.client` (N+1, même
+     * raisonnement que `CommandeRepository::listerToutesVisiblesPar()`) : le
+     * tableau affiche `commande.numeroBonCommande` et `commande.client.nom`
+     * sur CHAQUE ligne — sans ce join, chaque accès déclenche une requête de
+     * chargement paresseux séparée par ligne affichée.
+     *
+     * Pagination : `$limite`/`$offset` appliqués AU NIVEAU SQL, AVANT le
+     * filtrage PHP par périmètre — même patron que
+     * `CommandeRepository::listerToutesVisiblesPar()`/
+     * `listerCandidatesEtatLivraisonVisiblesPar()`.
+     *
+     * @return list<BonLivraison>
+     */
+    public function listerTousVisiblesPar(
+        PerimetreMagasin $perimetre,
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+        ?int $limite = null,
+        ?int $offset = null,
+    ): array {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('b')
+            ->leftJoin('b.commande', 'c')
+            ->addSelect('c')
+            ->leftJoin('c.client', 'cl')
+            ->addSelect('cl')
+            ->orderBy('b.dateLivraison', 'DESC')
+            ->addOrderBy('b.idBonLivraison', 'DESC');
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('b.dateLivraison >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('b.dateLivraison <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
+        }
+
+        /** @var list<BonLivraison> $bonsLivraison */
+        $bonsLivraison = $qb->getQuery()->getResult();
+
+        return array_values(array_filter(
+            $bonsLivraison,
+            fn (BonLivraison $bonLivraison): bool => $this->estVisiblePar($bonLivraison, $perimetre),
+        ));
+    }
+
+    /**
+     * Visibilité d'un BL par périmètre magasin — même logique que
+     * `CommandeRepository::estVisiblePar()`, mais directement sur les champs
+     * propres du BL (`IDMagasin`/`commun` déjà renseignés à la création,
+     * copiés depuis la Commande — inutile de la retraverser). Le cas
+     * `commun` ligne-à-ligne reprend le même filtrage déjà fait dans
+     * `BonLivraisonController::annuler()` : visible si au moins une
+     * `LigneBL` porte un produit du périmètre de l'appelant.
+     */
+    private function estVisiblePar(BonLivraison $bonLivraison, PerimetreMagasin $perimetre): bool
+    {
+        if ($perimetre->estAdministrateur) {
+            return true;
+        }
+
+        if ($perimetre->peutVoirMagasin((string) $bonLivraison->getIdMagasin())) {
+            return true;
+        }
+
+        if (true !== $bonLivraison->isCommun()) {
+            return false;
+        }
+
+        foreach ($this->ligneBLRepository->trouverParBonLivraison($bonLivraison) as $ligne) {
+            $magasin = $ligne->getProduit()?->getMagasin();
+
+            if (null !== $magasin && $perimetre->peutVoirMagasin((string) $magasin->getIdMagasin())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

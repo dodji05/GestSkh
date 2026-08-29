@@ -111,6 +111,15 @@
             </li>
         {% endif %}
 
+        {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
+            <li class="nav-item">
+                <a href="{{ path('bon_livraison_liste') }}" class="nav-link">
+                    <i class="nav-icon bi bi-receipt"></i>
+                    <p>Bons de livraison</p>
+                </a>
+            </li>
+        {% endif %}
+
         {% if is_granted('REGULARISER_COMMANDE') %}
             <li class="nav-item">
                 <a href="{{ path('regularisation_liste') }}" class="nav-link">

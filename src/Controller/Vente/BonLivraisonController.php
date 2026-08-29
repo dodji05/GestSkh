@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Controller\Vente;
 
 use App\Application\Command\LigneBonLivraisonCommande;
+use App\Application\Command\MettreAJourFactureBonLivraisonCommande;
 use App\Application\Command\ValiderBonLivraisonCommande;
+use App\Application\UseCase\MettreAJourFactureBonLivraisonUseCase;
 use App\Application\UseCase\ModifierAnnulerBonLivraisonUseCase;
 use App\Application\UseCase\ModifierAnnulerLignesBonLivraisonCommunesUseCase;
 use App\Application\UseCase\PreparerBonLivraisonUseCase;
@@ -18,6 +20,7 @@ use App\Domain\Entity\User;
 use App\Domain\Exception\ClientObligatoireException;
 use App\Domain\Exception\LigneRequiseException;
 use App\Domain\Exception\NumeroBonLivraisonExistantException;
+use App\Domain\Exception\NumeroFactureDejaRenseigneException;
 use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteLivreeExcedentaireException;
 use App\Domain\Exception\StockInsuffisantException;
@@ -70,6 +73,184 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class BonLivraisonController extends AbstractController
 {
+    private const TAILLE_PAGE = 50;
+
+    /**
+     * Écran de gestion des bons de livraison (spec
+     * 2026-08-29-ecran-gestion-bons-livraison-design.md §3) : liste
+     * centralisée des BL des 3 cas de vente, filtre par date de livraison,
+     * pagination — même patron que `CommandeController::liste()`/
+     * `listeParEtat()`.
+     */
+    #[Route('/bons-livraison', name: 'bon_livraison_liste', methods: ['GET'])]
+    public function liste(
+        Request $request,
+        BonLivraisonRepository $bonLivraisonRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CONSULTER_DOCUMENTS_VENTE);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $filtreDateDebut = (string) $request->query->get('date_debut', '');
+        $filtreDateFin = (string) $request->query->get('date_fin', '');
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
+        $bonsLivraison = $bonLivraisonRepository->listerTousVisiblesPar(
+            $perimetre,
+            $this->parseDateDebutDeJournee($filtreDateDebut),
+            $this->parseFinDeJournee($filtreDateFin),
+            limite: self::TAILLE_PAGE + 1,
+            offset: $offset,
+        );
+
+        $pageSuivanteExiste = \count($bonsLivraison) > self::TAILLE_PAGE;
+        if ($pageSuivanteExiste) {
+            $bonsLivraison = \array_slice($bonsLivraison, 0, self::TAILLE_PAGE);
+        }
+
+        // Bouton "Mettre à jour la facture" actif uniquement si NumFacture
+        // absent — `null` ET chaîne vide/blanche traités identiquement
+        // (spec §6, demande explicite du porteur de projet).
+        $facturesAbsentes = [];
+        foreach ($bonsLivraison as $bonLivraison) {
+            $facturesAbsentes[(string) $bonLivraison->getIdBonLivraison()] = !$bonLivraison->aUnNumeroFacture();
+        }
+
+        return $this->render('vente/bons-livraison/liste.html.twig', [
+            'bonsLivraison' => $bonsLivraison,
+            'facturesAbsentes' => $facturesAbsentes,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'filtreDateDebut' => $filtreDateDebut,
+            'filtreDateFin' => $filtreDateFin,
+        ]);
+    }
+
+    /**
+     * Même patron que `CommandeController::parseDateDebutDeJournee()`.
+     */
+    private function parseDateDebutDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 00:00:00');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
+     * Même patron que `CommandeController::parseFinDeJournee()`.
+     */
+    private function parseFinDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 23:59:59');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
+     * Mise à jour du numéro de facture (spec
+     * 2026-08-29-ecran-gestion-bons-livraison-design.md §5.4) — écran
+     * dédié, un seul champ, AUCUNE autre information modifiable. Même ordre
+     * résolution/cloisonnement/permission que `modifier()`/`annuler()`.
+     *
+     * La garde métier (refus si `NumFacture` déjà renseigné) N'EST PAS
+     * dupliquée ici (CLAUDE.md règle 3) : ce contrôleur se contente de
+     * catcher `NumeroFactureDejaRenseigneException` levée par le use case et
+     * de la transformer en flash + redirection.
+     */
+    #[Route('/bons-livraison/{id}/facture', name: 'bon_livraison_maj_facture', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
+    public function majFacture(
+        string $id,
+        Request $request,
+        BonLivraisonRepository $bonLivraisonRepository,
+        CommandeRepository $commandeRepository,
+        MettreAJourFactureBonLivraisonUseCase $useCase,
+        ValidatorInterface $validator,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $bonLivraison = $bonLivraisonRepository->find($id);
+
+        if (!$bonLivraison instanceof BonLivraison) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $commande = $bonLivraison->getCommande();
+
+        if (!$commande instanceof Commande) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        if (!$commandeRepository->estVisiblePar($commande, $perimetre)) {
+            throw $this->createNotFoundException('Bon de livraison introuvable.');
+        }
+
+        $this->denyAccessUnlessGranted(Permission::MODIFIER_BL, $bonLivraison);
+
+        $erreurs = [];
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('bon-livraison-maj-facture-'.$id, (string) $request->request->get('_csrf_token'))) {
+                throw $this->createAccessDeniedException('Jeton CSRF invalide.');
+            }
+
+            $donnees = new MettreAJourFactureBonLivraisonCommande(
+                numFacture: $this->valeurOuNull($request, 'num_facture'),
+            );
+
+            $erreurs = $this->extraireMessages($validator->validate($donnees));
+
+            if ([] === $erreurs) {
+                try {
+                    $useCase->execute($bonLivraison, (string) $donnees->numFacture, $utilisateur->getUserIdentifier());
+
+                    $this->addFlash('success', 'Numéro de facture mis à jour.');
+
+                    return $this->redirectToRoute('bon_livraison_liste');
+                } catch (NumeroFactureDejaRenseigneException $exception) {
+                    $this->addFlash('warning', $exception->getMessage());
+
+                    return $this->redirectToRoute('bon_livraison_liste');
+                }
+            }
+        }
+
+        // Refus GET direct si la facture est déjà renseignée (le bouton est
+        // déjà désactivé côté liste, mais un accès direct par URL doit être
+        // refusé tout pareil — même garde que le use case, appliquée ici
+        // uniquement pour éviter d'afficher un formulaire inutile ; la
+        // garde AUTORITATIVE reste dans le use case, jamais dupliquée en
+        // logique de refus ici).
+        if ($request->isMethod('GET') && $bonLivraison->aUnNumeroFacture()) {
+            $this->addFlash('warning', NumeroFactureDejaRenseigneException::pourBonLivraison((string) $bonLivraison->getNumBonLivraison())->getMessage());
+
+            return $this->redirectToRoute('bon_livraison_liste');
+        }
+
+        return $this->render('vente/bons-livraison/maj-facture.html.twig', [
+            'bonLivraison' => $bonLivraison,
+            'erreurs' => $erreurs,
+        ]);
+    }
+
     /**
      * Permission `Permission::VALIDER_BL` : même permission que
      * `CommandeController::listerLivrables()` — celui qui peut voir la

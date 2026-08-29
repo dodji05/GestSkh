@@ -1,0 +1,109 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Bons de livraison{% endblock %}
+
+{#
+    Écran de gestion des bons de livraison (spec
+    2026-08-29-ecran-gestion-bons-livraison-design.md) — les 3 cas de vente
+    (ALC/SBC/VD) confondus. `facturesAbsentes[idBonLivraison]` (bool) pilote
+    l'état actif/inactif du bouton "Mettre à jour la facture" — calculé
+    côté contrôleur, jamais recalculé ici (null/vide déjà normalisés).
+#}
+
+{% block body %}
+    <h1>Bons de livraison</h1>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-auto">
+            <label class="form-label" for="filtreDateDebut">Livré du</label>
+            <input type="date" name="date_debut" id="filtreDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+        </div>
+        <div class="col-auto">
+            <label class="form-label" for="filtreDateFin">Au</label>
+            <input type="date" name="date_fin" id="filtreDateFin" class="form-control" value="{{ filtreDateFin }}">
+        </div>
+        <div class="col-auto align-self-end">
+            <button type="submit" class="btn btn-outline-primary">Filtrer</button>
+            <a href="{{ path('bon_livraison_liste') }}" class="btn btn-outline-secondary">Réinitialiser</a>
+        </div>
+    </form>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date de livraison</th>
+                <th>N° bon de commande</th>
+                <th>N° bon de livraison</th>
+                <th>N° facture</th>
+                <th>Client</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for bonLivraison in bonsLivraison %}
+                <tr>
+                    <td>{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</td>
+                    <td>{{ bonLivraison.commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ bonLivraison.numBonLivraison }}</td>
+                    <td>{{ bonLivraison.numFacture ?: '—' }}</td>
+                    <td>{{ bonLivraison.commande.client ? bonLivraison.commande.client.nom : '—' }}</td>
+                    <td>
+                        <a href="{{ path('bon_livraison_resume', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Détails">
+                            <i class="bi bi-eye"></i>
+                        </a>
+
+                        {% if is_granted('MODIFIER_BL', bonLivraison) and facturesAbsentes[bonLivraison.idBonLivraison] %}
+                            <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Mettre à jour la facture">
+                                <i class="bi bi-receipt"></i>
+                            </a>
+                        {% else %}
+                            <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="Numéro de facture déjà renseigné">
+                                <i class="bi bi-receipt"></i>
+                            </button>
+                        {% endif %}
+
+                        {% if is_granted('MODIFIER_BL', bonLivraison) %}
+                            <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Modifier">
+                                <i class="bi bi-pencil"></i>
+                            </a>
+                        {% endif %}
+
+                        {% if is_granted('ANNULER_BL', bonLivraison) %}
+                            <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-danger" title="Supprimer">
+                                <i class="bi bi-trash"></i>
+                            </a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">
+                        {% if pageSuivanteExiste %}
+                            Aucun bon de livraison sur cette page — essayez la page suivante.
+                        {% else %}
+                            Aucun bon de livraison.
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <nav>
+        {% if page > 1 %}
+            <a class="btn btn-link" href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
+        {% endif %}
+
+        <span>Page {{ page }}</span>
+
+        {% if pageSuivanteExiste %}
+            <a class="btn btn-link" href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
+        {% endif %}
+    </nav>
+{% endblock %}
