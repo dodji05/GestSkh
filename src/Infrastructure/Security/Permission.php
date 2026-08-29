@@ -36,9 +36,10 @@ enum Permission: string
 
     /**
      * UC-M2-05 : transfert d'un ou plusieurs produits entre magasins —
-     * réservé à l'administrateur seul (décision #1 du plan M2 / question
-     * ouverte n°1 de docs/00_REVISION_v2.1_Transfert_CodesBarres.md §4,
-     * tranchée par le porteur de projet).
+     * ouverte à la secrétaire et à l'administrateur (docs/00_REVISION_v2.5_Permission_Transfert_Produit.md).
+     * L'implémentation initiale avait retenu « admin seul » par défaut ; la
+     * question ouverte n°1 de docs/00_REVISION_v2.1_Transfert_CodesBarres.md
+     * §4 n'avait en réalité jamais été tranchée avant cette révision.
      */
     case TRANSFERER_PRODUIT = 'TRANSFERER_PRODUIT';
 
@@ -47,9 +48,9 @@ enum Permission: string
      * aucune case existante de la matrice (docs/Lot3/10_Securite.md §2) ne
      * couvre cet écran précis. `CREER_MODIFIER_PRODUIT` (secrétaire + admin)
      * serait trop large : le SFD (docs/Lot2/05_SFD…md, UC-M2-06) dit
-     * explicitement « Acteur : administrateur ». Même patron que
-     * `TRANSFERER_PRODUIT` ci-dessus (admin seul, ajoutée sans case
-     * pré-existante).
+     * explicitement « Acteur : administrateur ». Reste admin seul —
+     * non concernée par la révision de `TRANSFERER_PRODUIT` ci-dessus
+     * (docs/00_REVISION_v2.5_Permission_Transfert_Produit.md §1).
      */
     case GENERER_CODES_BARRES = 'GENERER_CODES_BARRES';
 
@@ -59,7 +60,7 @@ enum Permission: string
      * `MODIFIER_ANNULER_ENTREE_STOCK` sont réservées magasinier/admin, alors
      * que la consultation est ouverte aux trois rôles, docs/Lot3/10_Securite.md
      * §2, ligne « Consulter l'historique »). Même patron que
-     * `TRANSFERER_PRODUIT`/`GENERER_CODES_BARRES` ci-dessus.
+     * `GENERER_CODES_BARRES` ci-dessus (ajoutée sans case pré-existante).
      */
     case CONSULTER_HISTORIQUE_APPROVISIONNEMENTS = 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS';
 

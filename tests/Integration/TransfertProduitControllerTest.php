@@ -18,7 +18,8 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 /**
  * UC-M2-05 — test HTTP léger du parcours de transfert (sélection →
  * récapitulatif → confirmation) et de l'historique. Premier consommateur RÉEL
- * de `Permission::TRANSFERER_PRODUIT` (admin seul, décision #1).
+ * de `Permission::TRANSFERER_PRODUIT` (admin + secrétaire, révision v2.5 —
+ * docs/00_REVISION_v2.5_Permission_Transfert_Produit.md).
  *
  * Même patron d'isolation que `ProduitControllerTest` : `disableReboot()`,
  * rollback DBAL en tearDown().
@@ -75,19 +76,41 @@ final class TransfertProduitControllerTest extends WebTestCase
     }
 
     /**
-     * La matrice des permissions réserve TRANSFERER_PRODUIT à
-     * l'administrateur (décision #1) : un secrétaire authentifié — pourtant
-     * autorisé à créer/modifier un produit — doit être refusé (403) sur
-     * l'écran de sélection du transfert.
+     * Révision v2.5 (docs/00_REVISION_v2.5_Permission_Transfert_Produit.md) :
+     * TRANSFERER_PRODUIT est ouverte à la secrétaire, pas seulement à
+     * l'administrateur — parcours bout en bout identique à celui déjà prouvé
+     * pour un administrateur ci-dessous.
      */
-    public function testUnSecretaireEstRefuseSurLaSelectionDuTransfert(): void
+    public function testUneSecretaireTransfereUnProduitDeBoutEnBout(): void
     {
-        $utilisateur = $this->creerUtilisateurJetable('transfert-refus', ['ROLE_SECRETAIRE']);
-        $this->client->loginUser($utilisateur);
+        $secretaire = $this->creerUtilisateurJetable('transfert-secretaire', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
 
-        $this->client->request('GET', '/produits/transfert');
+        $produit = $this->creerProduitJetable($this->magasin1);
 
-        self::assertResponseStatusCodeSame(403, 'TRANSFERER_PRODUIT est réservée à l\'administrateur.');
+        $crawler = $this->client->request('GET', '/produits/transfert');
+        self::assertResponseIsSuccessful();
+
+        $formulaireSelection = $crawler->selectButton('Voir le récapitulatif')->form([
+            'id_magasin_destination' => $this->magasin2->getIdMagasin(),
+            'ids_produits' => [(string) $produit->getIdProduit() => '1'],
+        ]);
+
+        $crawlerRecap = $this->client->submit($formulaireSelection);
+        self::assertResponseIsSuccessful('Le récapitulatif doit s\'afficher (200), pas de redirection.');
+
+        $formulaireConfirmation = $crawlerRecap->selectButton('Confirmer le transfert')->form();
+        $this->client->submit($formulaireConfirmation);
+
+        self::assertResponseRedirects('/produits', 302, 'Une confirmation réussie doit rediriger vers la liste.');
+
+        $ligne = $this->connection->fetchAssociative('SELECT IDMagasin FROM Produit WHERE IDProduit = ?', [$produit->getIdProduit()]);
+        self::assertNotFalse($ligne);
+        self::assertSame(
+            $this->magasin2->getIdMagasin(),
+            (string) $ligne['IDMagasin'],
+            'Le produit doit avoir été réellement transféré vers le magasin 2.',
+        );
     }
 
     /**

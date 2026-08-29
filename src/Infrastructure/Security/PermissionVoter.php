@@ -55,7 +55,6 @@ final class PermissionVoter extends Voter
         Permission::EXPORTER_DONNEES->value => ['ROLE_ADMIN'],
         Permission::GERER_UTILISATEURS->value => ['ROLE_ADMIN'],
         Permission::GERER_MAGASINS->value => ['ROLE_ADMIN'],
-        Permission::TRANSFERER_PRODUIT->value => ['ROLE_ADMIN'],
         Permission::GENERER_CODES_BARRES->value => ['ROLE_ADMIN'],
 
         // Tout rôle authentifié (magasinier, secrétaire ou admin).
@@ -69,6 +68,11 @@ final class PermissionVoter extends Voter
         Permission::GERER_TIERS->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::SUPPRIMER_COMMANDE_SANS_BL->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
         Permission::CREER_MODIFIER_PRODUIT->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
+        // Décision révisée (docs/00_REVISION_v2.5_Permission_Transfert_Produit.md) : la question ouverte
+        // n°1 du CLAUDE.md n'avait en réalité jamais été tranchée (« admin seul » était un défaut
+        // d'implémentation, pas une décision validée) — élargie à la secrétaire, même patron que les
+        // permissions ci-dessus.
+        Permission::TRANSFERER_PRODUIT->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
 
         // Magasinier ou administrateur.
         // Décision révisée (docs/Lot3/10_Securite.md §2) : la création d'un bon
