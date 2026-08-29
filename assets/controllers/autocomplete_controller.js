@@ -98,7 +98,7 @@ export default class extends Controller {
             item.className = 'dropdown-item autocomplete-suggestion';
             item.setAttribute('role', 'option');
             item.dataset.index = String(index);
-            item.textContent = this.libelleSuggestion(suggestion);
+            item.appendChild(this.construireLigneSuggestion(suggestion));
             item.addEventListener('mousedown', (evenement) => {
                 // `mousedown` plutôt que `click` : se déclenche AVANT le
                 // `blur` du champ texte, qui sinon fermerait la liste avant
@@ -123,6 +123,49 @@ export default class extends Controller {
         const champs = (this.element.dataset.autocompleteChampsAffiches || 'nom').split(',');
 
         return champs.map((champ) => suggestion[champ.trim()]).filter((valeur) => undefined !== valeur).join(' — ');
+    }
+
+    /**
+     * Rendu structuré d'une ligne de suggestion (demande du porteur de
+     * projet, 2026-08-29) : premier champ à gauche, dernier champ (s'il y en
+     * a plusieurs) aligné à droite façon colonne de tableau — ex. Référence
+     * / Libellé / Stock disponible pour la recherche produit. Un stock à 0
+     * est mis en évidence en rouge : c'est la seule connaissance "métier" de
+     * ce contrôleur générique, appliquée uniquement quand le DERNIER champ
+     * affiché est numérique (n'affecte pas la recherche client, un seul
+     * champ "nom", jamais numérique).
+     *
+     * `libelleSuggestion()` ci-dessus reste INCHANGÉE : c'est elle qui
+     * alimente le texte du champ après sélection (`choisir()`), un simple
+     * texte joint, pas cette mise en forme.
+     */
+    construireLigneSuggestion(suggestion) {
+        const champs = (this.element.dataset.autocompleteChampsAffiches || 'nom').split(',').map((champ) => champ.trim());
+        const valeurs = champs.map((champ) => suggestion[champ]).filter((valeur) => undefined !== valeur);
+
+        const ligne = document.createElement('span');
+        ligne.className = 'skh-autocomplete-row';
+
+        valeurs.forEach((valeur, index) => {
+            const colonne = document.createElement('span');
+            const estDerniereDePlusieurs = index === valeurs.length - 1 && valeurs.length > 1;
+
+            if (0 === index) {
+                colonne.className = 'skh-autocomplete-row__primary';
+            } else if (estDerniereDePlusieurs) {
+                colonne.className = 'skh-autocomplete-row__stock';
+                if (0 === Number(valeur)) {
+                    colonne.classList.add('skh-autocomplete-row__stock--vide');
+                }
+            } else {
+                colonne.className = 'skh-autocomplete-row__label';
+            }
+
+            colonne.textContent = valeur;
+            ligne.appendChild(colonne);
+        });
+
+        return ligne;
     }
 
     clavier(evenement) {

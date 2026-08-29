@@ -247,15 +247,63 @@
 
 .skh-autocomplete-menu .dropdown-item {
     font-family: 'IBM Plex Sans', system-ui, sans-serif;
-    font-size: 0.9rem;
+    font-size: 0.975rem;
     color: var(--skh-ink);
     border-radius: 6px;
-    padding: 0.5rem 0.65rem;
+    padding: 0.55rem 0.7rem;
     white-space: normal;
 }
 
 .skh-autocomplete-menu .dropdown-item + .dropdown-item {
     margin-top: 2px;
+}
+
+/* Colonnes alignées façon tableau (ex. Référence / Libellé / Stock
+   disponible) — demande du porteur de projet, 2026-08-29. Le premier
+   champ (référence) garde sa largeur naturelle, le libellé prend toute
+   la place restante avec troncature, le dernier champ (stock, s'il y en
+   a plus d'un) est plaqué à droite. */
+.skh-autocomplete-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    width: 100%;
+}
+
+.skh-autocomplete-row__primary {
+    /* Largeur FIXE (pas `auto`) : une référence courte et une longue ne
+       doivent jamais décaler le début de la colonne libellé d'une ligne à
+       l'autre — c'est ce qui fait "tableau", pas juste un alignement
+       gauche/droite. Tronquée avec ellipsis au-delà. */
+    flex: 0 0 8.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.85rem;
+    color: var(--skh-steel);
+}
+
+.skh-autocomplete-row__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.skh-autocomplete-row__stock {
+    flex: 0 0 auto;
+    min-width: 2.5rem;
+    text-align: right;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.85rem;
+    color: var(--skh-steel);
+}
+
+.skh-autocomplete-row__stock--vide {
+    color: var(--skh-danger);
+    font-weight: 600;
 }
 
 .skh-autocomplete-menu .dropdown-item:hover,
