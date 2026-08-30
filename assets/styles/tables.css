@@ -184,6 +184,23 @@
     color: var(--skh-ink);
 }
 
+/* Bloc d'ouverture d'un écran (ex. client + n° de commande sur l'écran de
+   préparation d'un BL) — demande du porteur de projet, 2026-08-30 : "un
+   peu plus grand" que le résumé standard, pour rester le premier repère
+   visuel de la page. */
+.skh-summary--lg {
+    padding: 1.5rem 1.75rem;
+}
+
+.skh-summary--lg .skh-summary__label {
+    font-size: 0.9rem;
+}
+
+.skh-summary--lg .skh-summary__value {
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
 /* --- Titres de section d'un document en lecture seule --- */
 /* h2/h3/h4 restylés localement (classe explicite, pas une règle globale
    sur h2/h3/h4 — trop d'écrans non audités utilisent ces balises pour

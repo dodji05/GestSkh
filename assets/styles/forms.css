@@ -44,8 +44,14 @@
    largeur disponible — l'espace en trop reste en gouttière, pas dans le
    champ. */
 .skh-row {
+    /* `justify-content: center` (demande du porteur de projet, 2026-08-30) :
+       les colonnes gardent leur largeur plafonnée (20rem, un champ ne doit
+       jamais s'étirer sur toute la largeur disponible), mais le GROUPE de
+       colonnes est centré plutôt que plaqué à gauche avec une gouttière
+       morte à droite sur un formulaire large. */
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 20rem));
+    justify-content: center;
     gap: 0 1.5rem;
 }
 
