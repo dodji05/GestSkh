@@ -255,6 +255,16 @@ final class RechercheVenteController extends AbstractController
         /** @var list<AuditLog> $auditLogsFusionnes */
         $auditLogsFusionnes = $auditLogRepository->trouverParEntiteEtId('Commande', (string) $commande->getIdCommande());
 
+        // Mouvements de stock réservés à l'administrateur (demande du
+        // porteur de projet, 2026-08-30 — même patron que le masquage de la
+        // Piste d'audit) : les deux requêtes MouvementStock par BL
+        // (trouverParDocumentSource + trouverParNumDocumentSource) ne sont
+        // JAMAIS exécutées pour magasinier/secrétaire, pas seulement
+        // masquées côté template — piège N+1 explicitement signalé par le
+        // porteur de projet, une commande à plusieurs BL n'a aucune raison
+        // de payer ces requêtes pour un rôle qui ne verra jamais le résultat.
+        $estAdministrateur = $perimetre->estAdministrateur;
+
         $blsAvecDetails = [];
         /** @var array<string, true> $numerosDejaTraites */
         $numerosDejaTraites = [];
@@ -263,12 +273,16 @@ final class RechercheVenteController extends AbstractController
             $idBonLivraison = (string) $bonLivraison->getIdBonLivraison();
             $numBonLivraison = $bonLivraison->getNumBonLivraison();
 
-            $mouvements = $mouvementStockRepository->trouverParDocumentSource('BON_LIVRAISON', $idBonLivraison);
+            $mouvements = $estAdministrateur
+                ? $mouvementStockRepository->trouverParDocumentSource('BON_LIVRAISON', $idBonLivraison)
+                : [];
             if (null !== $numBonLivraison) {
-                $mouvements = $this->fusionnerMouvements(
-                    $mouvements,
-                    $mouvementStockRepository->trouverParNumDocumentSource('BON_LIVRAISON', $numBonLivraison),
-                );
+                if ($estAdministrateur) {
+                    $mouvements = $this->fusionnerMouvements(
+                        $mouvements,
+                        $mouvementStockRepository->trouverParNumDocumentSource('BON_LIVRAISON', $numBonLivraison),
+                    );
+                }
                 $numerosDejaTraites[$numBonLivraison] = true;
             }
 
@@ -306,7 +320,9 @@ final class RechercheVenteController extends AbstractController
             }
             $numerosDejaTraites[$numeroHistorique] = true;
 
-            $mouvementsHistoriques = $mouvementStockRepository->trouverParNumDocumentSource('BON_LIVRAISON', $numeroHistorique);
+            $mouvementsHistoriques = $estAdministrateur
+                ? $mouvementStockRepository->trouverParNumDocumentSource('BON_LIVRAISON', $numeroHistorique)
+                : [];
             $auditHistorique = $auditLogRepository->trouverParEntiteEtNumDocument('BonLivraison', $numeroHistorique);
 
             $blsAvecDetails[] = [

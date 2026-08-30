@@ -24,26 +24,33 @@
             <span class="skh-summary__label">Client</span>
             <span class="skh-summary__value">{{ commande.client ? commande.client.nom : '—' }}</span>
         </div>
-        <div class="skh-summary__row">
-            <span class="skh-summary__label">Magasin</span>
-            <span class="skh-summary__value">{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</span>
-        </div>
-        <div class="skh-summary__row">
-            <span class="skh-summary__label">Type</span>
-            <span class="skh-summary__value">{{ commande.type }}</span>
-        </div>
-        <div class="skh-summary__row">
-            <span class="skh-summary__label">État — livraison</span>
-            <span class="skh-summary__value">{{ axeLivraison }}</span>
-        </div>
-        <div class="skh-summary__row">
-            <span class="skh-summary__label">État — régularisation</span>
-            <span class="skh-summary__value">{{ axeRegularisation }}</span>
-        </div>
-        <div class="skh-summary__row">
-            <span class="skh-summary__label">Date de régularisation</span>
-            <span class="skh-summary__value">{{ commande.dateDeRegularisation ? commande.dateDeRegularisation|date('d/m/Y') : '—' }}</span>
-        </div>
+        {# Magasin/Type/État — livraison/État — régularisation/Date de
+           régularisation réservés à l'administrateur (demande du porteur
+           de projet, 2026-08-30) — même permission que la Piste d'audit
+           (`CONSULTER_AUDIT`, ROLE_ADMIN seul dans PermissionVoter),
+           magasinier/secrétaire n'y ont pas droit sur cet écran. #}
+        {% if is_granted('CONSULTER_AUDIT') %}
+            <div class="skh-summary__row">
+                <span class="skh-summary__label">Magasin</span>
+                <span class="skh-summary__value">{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</span>
+            </div>
+            <div class="skh-summary__row">
+                <span class="skh-summary__label">Type</span>
+                <span class="skh-summary__value">{{ commande.type }}</span>
+            </div>
+            <div class="skh-summary__row">
+                <span class="skh-summary__label">État — livraison</span>
+                <span class="skh-summary__value">{{ axeLivraison }}</span>
+            </div>
+            <div class="skh-summary__row">
+                <span class="skh-summary__label">État — régularisation</span>
+                <span class="skh-summary__value">{{ axeRegularisation }}</span>
+            </div>
+            <div class="skh-summary__row">
+                <span class="skh-summary__label">Date de régularisation</span>
+                <span class="skh-summary__value">{{ commande.dateDeRegularisation ? commande.dateDeRegularisation|date('d/m/Y') : '—' }}</span>
+            </div>
+        {% endif %}
     </div>
 
     <h2 class="skh-doc-section">Lignes de commande</h2>
@@ -89,10 +96,13 @@
                     <span class="skh-summary__label">Date de livraison</span>
                     <span class="skh-summary__value">{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</span>
                 </div>
-                <div class="skh-summary__row">
-                    <span class="skh-summary__label">Magasin</span>
-                    <span class="skh-summary__value">{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</span>
-                </div>
+                {# Même restriction que le champ Magasin de la Commande ci-dessus. #}
+                {% if is_granted('CONSULTER_AUDIT') %}
+                    <div class="skh-summary__row">
+                        <span class="skh-summary__label">Magasin</span>
+                        <span class="skh-summary__value">{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</span>
+                    </div>
+                {% endif %}
             </div>
 
             <table class="skh-table table-striped">
@@ -125,37 +135,46 @@
             <h3 class="skh-doc-subsection">BL {{ blAvecDetails.numBonLivraisonHistorique }} (annulé — document supprimé, historique conservé)</h3>
         {% endif %}
 
-        <h4 class="skh-doc-subsection">Mouvements de stock</h4>
-        <table class="skh-table table-striped">
-            <thead>
-                <tr>
-                    <th>Produit</th>
-                    <th>Type</th>
-                    <th>Sens</th>
-                    <th>Quantité</th>
-                    <th>Stock avant</th>
-                    <th>Stock après</th>
-                    <th>Saisi le</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for mouvement in blAvecDetails.mouvements %}
+        {# Mouvements de stock réservés à l'administrateur (demande du
+           porteur de projet, 2026-08-30) — même permission que la Piste
+           d'audit ci-dessous. Côté contrôleur, `RechercheVenteController::detail()`
+           n'exécute même plus les requêtes MouvementStock pour un rôle non
+           admin (piège N+1 explicitement signalé) : `blAvecDetails.mouvements`
+           est déjà vide pour magasinier/secrétaire, ce bloc ne fait que ne
+           pas afficher un tableau vide en plus. #}
+        {% if is_granted('CONSULTER_AUDIT') %}
+            <h4 class="skh-doc-subsection">Mouvements de stock</h4>
+            <table class="skh-table table-striped">
+                <thead>
                     <tr>
-                        <td>{{ mouvement.produit ? mouvement.produit.reference : '—' }}</td>
-                        <td>{{ mouvement.typeMouvement }}</td>
-                        <td>{{ mouvement.sens }}</td>
-                        <td>{{ mouvement.quantite }}</td>
-                        <td>{{ mouvement.stockAvant }}</td>
-                        <td>{{ mouvement.stockApres }}</td>
-                        <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
+                        <th>Produit</th>
+                        <th>Type</th>
+                        <th>Sens</th>
+                        <th>Quantité</th>
+                        <th>Stock avant</th>
+                        <th>Stock après</th>
+                        <th>Saisi le</th>
                     </tr>
-                {% else %}
-                    <tr>
-                        <td colspan="7">Aucun mouvement de stock rattaché.</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    {% for mouvement in blAvecDetails.mouvements %}
+                        <tr>
+                            <td>{{ mouvement.produit ? mouvement.produit.reference : '—' }}</td>
+                            <td>{{ mouvement.typeMouvement }}</td>
+                            <td>{{ mouvement.sens }}</td>
+                            <td>{{ mouvement.quantite }}</td>
+                            <td>{{ mouvement.stockAvant }}</td>
+                            <td>{{ mouvement.stockApres }}</td>
+                            <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="7">Aucun mouvement de stock rattaché.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
     {% else %}
         <p>Aucun bon de livraison rattaché.</p>
     {% endfor %}

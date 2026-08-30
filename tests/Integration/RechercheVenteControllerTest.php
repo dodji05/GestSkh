@@ -278,6 +278,63 @@ final class RechercheVenteControllerTest extends WebTestCase
     }
 
     /**
+     * Demande du porteur de projet (2026-08-30) : Magasin/Type/État —
+     * livraison/État — régularisation/Date de régularisation et la section
+     * "Mouvements de stock" sont réservés à l'administrateur, même
+     * permission que la Piste d'audit (`CONSULTER_AUDIT`). Le contrôleur
+     * n'exécute même plus les requêtes `MouvementStock` pour un rôle non
+     * admin (piège N+1 signalé par le porteur de projet, voir le docblock
+     * de `RechercheVenteController::detail()`) — non testé directement ici
+     * (pas d'infrastructure de comptage de requêtes dans ce fichier), mais
+     * ce test couvre le résultat visible : rien de cette section n'apparaît
+     * pour magasinier/secrétaire.
+     */
+    public function testLesChampsSensiblesEtLesMouvementsSontMasquesPourUnMagasinierEtUneSecretaireMaisVisiblesPourLAdmin(): void
+    {
+        $magasinier = $this->creerUtilisateurJetable('recherche-champs-magasinier', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($this->magasin1);
+        $secretaire = $this->creerUtilisateurJetable('recherche-champs-secretaire', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $admin = $this->creerUtilisateurJetable('recherche-champs-admin', ['ROLE_ADMIN']);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($magasinier);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $vente = $this->creerVenteDirecteJetable($client, $produit, 3);
+        $idCommande = $vente->commande->getIdCommande();
+
+        foreach ([[$magasinier, 'magasinier'], [$secretaire, 'secretaire']] as [$nonAdmin, $label]) {
+            $this->client->loginUser($nonAdmin);
+
+            $crawler = $this->client->request('GET', '/ventes/recherche/'.$idCommande);
+            self::assertResponseIsSuccessful();
+            $texte = $crawler->text();
+
+            self::assertStringNotContainsString('État — livraison', $texte, sprintf('Un %s ne doit pas voir le libellé "État — livraison".', $label));
+            self::assertStringNotContainsString('État — régularisation', $texte, sprintf('Un %s ne doit pas voir le libellé "État — régularisation".', $label));
+            self::assertStringNotContainsString('Date de régularisation', $texte, sprintf('Un %s ne doit pas voir le libellé "Date de régularisation".', $label));
+            self::assertStringNotContainsString('Mouvements de stock', $texte, sprintf('Un %s ne doit pas voir la section Mouvements de stock.', $label));
+
+            self::assertSame(0, $crawler->filter('.skh-summary__label:contains("Magasin")')->count(), sprintf('Un %s ne doit pas voir le champ Magasin.', $label));
+            self::assertSame(0, $crawler->filter('.skh-summary__label:contains("Type")')->count(), sprintf('Un %s ne doit pas voir le champ Type.', $label));
+        }
+
+        $this->client->loginUser($admin);
+
+        $crawlerAdmin = $this->client->request('GET', '/ventes/recherche/'.$idCommande);
+        self::assertResponseIsSuccessful();
+        $texteAdmin = $crawlerAdmin->text();
+
+        self::assertStringContainsString('État — livraison', $texteAdmin, 'L\'administrateur doit voir "État — livraison".');
+        self::assertStringContainsString('État — régularisation', $texteAdmin, 'L\'administrateur doit voir "État — régularisation".');
+        self::assertStringContainsString('Mouvements de stock', $texteAdmin, 'L\'administrateur doit voir la section Mouvements de stock.');
+        self::assertGreaterThan(0, $crawlerAdmin->filter('.skh-summary__label:contains("Magasin")')->count(), 'L\'administrateur doit voir le champ Magasin.');
+    }
+
+    /**
      * Parcours nominal bout en bout : un document de vente directe (Cas 3,
      * VD) réel est créé via `ValiderVenteDirecteUseCase::execute()` —
      *   1. `GET /ventes/recherche` avec un filtre (n° de BC) qui doit le
