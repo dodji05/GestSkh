@@ -439,7 +439,7 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/livraison-sans-bc/nouveau');
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
 
-        $this->client->request('POST', '/livraison-sans-bc/nouveau', [
+        $crawlerRefus = $this->client->request('POST', '/livraison-sans-bc/nouveau', [
             'id_client' => $client->getIdClient(),
             'commun' => '0',
             'num_bon_livraison' => 'BL-REFUS-'.substr(uniqid(), -8),
@@ -453,10 +453,10 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
         self::assertResponseIsSuccessful('Un refus métier doit réafficher le formulaire (200), pas rediriger.');
         $page = $this->client->getResponse()->getContent();
 
-        self::assertStringContainsString(
-            $produit->getReference(),
-            (string) $page,
-            'Le tableau de lignes doit encore afficher le produit soumis après un refus.',
+        self::assertGreaterThan(
+            0,
+            $crawlerRefus->filter(sprintf('tr[data-id-produit="%s"]', $produit->getIdProduit()))->count(),
+            'Le tableau de lignes doit encore afficher une ligne pour le produit soumis après un refus (pas seulement sa référence dans le message d\'erreur).',
         );
         self::assertStringContainsString(
             $client->getNom(),

@@ -348,7 +348,7 @@ final class CommandeListeRenduControllerTest extends WebTestCase
         $this->client->request('POST', '/commandes/nouveau', [
             'id_client' => $client->getIdClient(),
             'commun' => '0',
-            'date_commande' => '2026-08-14',
+            'date_commande' => (new \DateTimeImmutable())->format('Y-m-d'),
             'numero_bon_commande' => $numeroBc,
             'lignes' => [0 => ['id_produit' => $produit->getIdProduit(), 'quantite' => (string) $quantite]],
             '_csrf_token' => $csrfToken,

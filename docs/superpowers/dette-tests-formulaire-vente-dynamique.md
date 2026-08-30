@@ -86,6 +86,10 @@ outillage de test JS (aucun dans le projet à ce jour, ex. Vitest). Décision du
 Points signalés au fil de l'implémentation, sans action requise pour l'instant (dette mineure, à trianguler
 lors d'une prochaine revue de branche complète si l'occasion se présente) :
 - Le bloc de chargement batch produits/stocks (introduit sur `CommandeController::nouveau()` pour RG-VTE-10)
-  est désormais dupliqué 3 fois quasi à l'identique (`CommandeController`, `VenteDirecteController`,
-  `LivraisonSansBonCommandeController`) — candidat à une extraction en méthode/trait partagé si un futur
-  passage touche ces 3 contrôleurs.
+  est désormais dupliqué **6 fois** quasi à l'identique : 4 occurrences dans `CommandeController.php` (2
+  préexistantes avant cette branche, 2 ajoutées par le correctif de la Tâche 6), plus 1 occurrence chacun
+  dans `VenteDirecteController.php` et `LivraisonSansBonCommandeController.php` (ajoutées par le correctif
+  de la Tâche 7) — candidat à une extraction en une petite méthode privée partagée (par ex.
+  `indexerParId(array $produits): array`, ou équivalent) si un futur passage touche ces 3 contrôleurs.
+  Non traité dans cette branche : le mandat ici est de fermer la dette de tests sans changement de
+  comportement, pas de refactorer le chemin de rendu de 3 contrôleurs — c'est du travail futur.

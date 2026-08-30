@@ -352,6 +352,17 @@ final class SupprimerCommandeConcurrenceTest extends KernelTestCase
         $this->fournisseur = $fournisseur;
     }
 
+```
+
+**Correction post-implémentation** : le `DELETE FROM AuditLog` du `tearDown()` ci-dessous s'est révélé
+incorrect à l'exécution — le grant SQL de l'utilisateur applicatif refuse le DELETE sur `AuditLog`
+(« command denied »), conformément à CLAUDE.md règle 6 (immuabilité d'`AuditLog`, pas de DELETE même en
+test). Le `tearDown()` réel n'y touche pas — les entrées d'audit créées par ce test restent en base par
+conception. Voir l'implémentation corrigée dans `tests/Integration/SupprimerCommandeConcurrenceTest.php`
+et le détail dans `.superpowers/sdd/2026-08-30-dette-tests-vente-dynamique/task-1-report.md` (section
+« `AuditLog` n'est pas nettoyable — et ne doit pas l'être »).
+
+```php
     protected function tearDown(): void
     {
         // Résidu RÉEL (les sous-processus committent pour de vrai) — nettoyé
@@ -454,6 +465,19 @@ final class SupprimerCommandeConcurrenceTest extends KernelTestCase
 
         return $creerProduitUseCase->execute(null, $commande, 'testeur.concurrence-suppr')->produit;
     }
+```
+
+**Correction post-implémentation** : créer un `Produit`/`Fournisseur` jetable à chaque exécution (comme
+ci-dessus) s'est révélé incorrect — `MouvementStock` porte une FK `RESTRICT` vers `Produit` et `EntréeStock`
+une FK vers `Fournisseur`, donc rien ne peut jamais être supprimé une fois référencé ; l'auto-revue a mesuré
+149 lignes `Produit` et ~150 `Fournisseur` accumulées après une série de lancements. L'implémentation
+corrigée utilise un `Produit`/`Fournisseur` **dédié et réutilisé** d'une exécution à l'autre (`produitDedie()`
+/ `fournisseurDedie()`, même patron que `GestionnaireStockConcurrenceTest::produitDedie()`) plutôt qu'un
+jetable par test. Voir `tests/Integration/SupprimerCommandeConcurrenceTest.php` et le détail dans
+`.superpowers/sdd/2026-08-30-dette-tests-vente-dynamique/task-1-report.md` (section « Résidu non borné sur
+`Produit`, `Fournisseur` et `Client` »).
+
+```php
 
     private function approvisionnerJetable(Produit $produit, int $quantite): void
     {
