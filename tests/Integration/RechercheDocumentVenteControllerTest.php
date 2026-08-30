@@ -336,6 +336,28 @@ final class RechercheDocumentVenteControllerTest extends WebTestCase
     }
 
     /**
+     * `creerClientRapide()` : un corps JSON malformé est refusé avec un 400
+     * propre (et non une 500 ou une exception non catchée remontant au
+     * client de test). Priorité #5 du document de dette.
+     */
+    public function testUnCorpsJsonMalformeEstRefuseProprementPasUne500(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('json-malforme', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($utilisateur);
+
+        $this->client->request(
+            'POST',
+            '/api/vente/clients/creation-rapide',
+            [],
+            [],
+            ['CONTENT_TYPE' => 'application/json'],
+            '{ceci n\'est pas du JSON valide',
+        );
+
+        self::assertResponseStatusCodeSame(400, 'Un corps JSON malformé doit produire un refus propre (400), pas une 500.');
+    }
+
+    /**
      * Même patron que `ImpressionProduitsControllerTest::jetonCsrf()` : ces
      * endpoints JSON n'ont pas de formulaire Twig dont extraire un jeton
      * `_csrf_token`, on le génère donc directement via le manager de

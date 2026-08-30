@@ -106,7 +106,11 @@ final class RechercheDocumentVenteController extends AbstractController
     ): JsonResponse {
         $this->exigerAccesFormulaireVente();
 
-        $donnees = json_decode($request->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        try {
+            $donnees = json_decode($request->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return new JsonResponse(['erreurs' => ['Corps de requête JSON invalide.']], 400);
+        }
 
         if (!$this->isCsrfTokenValid('vente-creation-rapide-client', (string) ($donnees['_csrf_token'] ?? ''))) {
             throw $this->createAccessDeniedException('Jeton CSRF invalide.');
