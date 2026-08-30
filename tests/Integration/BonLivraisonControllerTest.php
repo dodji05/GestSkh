@@ -499,11 +499,15 @@ final class BonLivraisonControllerTest extends WebTestCase
         self::assertStringContainsString('18', $crawlerPreparation->filter('table')->text());
 
         $numBonLivraison = 'BL-E2E-HTTP-'.substr(uniqid(), -8);
+        $numFactureSoumis = 'FACT-E2E-'.substr(uniqid(), -8);
+        $numProformaSoumis = 'PRO-E2E-'.substr(uniqid(), -8);
         $csrfTokenBl = $crawlerPreparation->filter('input[name="_csrf_token"]')->attr('value');
 
         $this->client->request('POST', sprintf('/commandes/%s/preparer-bl', $idCommande), [
             'num_bon_livraison' => $numBonLivraison,
             'date_livraison' => '2026-02-15',
+            'num_facture' => $numFactureSoumis,
+            'num_proforma' => $numProformaSoumis,
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '18'],
             ],
@@ -520,6 +524,12 @@ final class BonLivraisonControllerTest extends WebTestCase
         $commandeApres = $this->connection->fetchAssociative('SELECT * FROM Commande WHERE IDCommande = ?', [$idCommande]);
         self::assertNotFalse($commandeApres);
         self::assertSame($numBonLivraison, $commandeApres['RefBonLivraison'], 'RefBonLivraison doit être mis à jour avec le numéro du BL validé.');
+
+        $bonLivraisonEnBase = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraison]);
+        self::assertNotFalse($bonLivraisonEnBase);
+        self::assertSame($numFactureSoumis, $bonLivraisonEnBase['NumFacture']);
+        self::assertSame($numProformaSoumis, $bonLivraisonEnBase['NumProforma']);
+        self::assertSame('2026-02-15', (string) $bonLivraisonEnBase['DateLivraison'], 'La date de livraison SAISIE doit être persistée, pas la date système.');
     }
 
     /**

@@ -347,6 +347,8 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
 
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
         $numBonLivraison = 'BL-SBC-NOMINAL-'.substr(uniqid(), -8);
+        $numFactureSoumis = 'FACT-E2E-'.substr(uniqid(), -8);
+        $numProformaSoumis = 'PRO-E2E-'.substr(uniqid(), -8);
         $aujourdhui = new \DateTimeImmutable();
 
         $this->client->request('POST', '/livraison-sans-bc/nouveau', [
@@ -354,6 +356,8 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             'commun' => '0',
             'num_bon_livraison' => $numBonLivraison,
             'date_livraison' => '2026-02-15',
+            'num_facture' => $numFactureSoumis,
+            'num_proforma' => $numProformaSoumis,
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '12'],
             ],
@@ -370,6 +374,9 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             [$numBonLivraison],
         );
         self::assertNotFalse($bonLivraison, 'Le BonLivraison doit avoir été inséré.');
+        self::assertSame($numFactureSoumis, $bonLivraison['NumFacture']);
+        self::assertSame($numProformaSoumis, $bonLivraison['NumProforma']);
+        self::assertSame('2026-02-15', (string) $bonLivraison['DateLivraison'], 'La date de livraison SAISIE doit être persistée, pas la date système.');
 
         $commande = $this->connection->fetchAssociative(
             'SELECT * FROM Commande WHERE IDCommande = ?',
@@ -407,6 +414,55 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             ['SBC', $bonLivraison['IDCommande']],
         );
         self::assertCount(1, $enAttente, 'Le BC généré doit apparaître dans les critères SQL de la liste "à régulariser".');
+    }
+
+    /**
+     * Dette de tests, priorité #7 : sur un rejet métier (ici
+     * `StockInsuffisantException`, RG-VTE-21 — le produit soumis n'a reçu
+     * AUCUN approvisionnement, la quantité demandée de 999 ne peut donc pas
+     * être servie), le formulaire réaffiché doit conserver le tableau de
+     * lignes ET le nom du client tels que saisis, même patron RG-VTE-10 déjà
+     * corrigé sur `CommandeController::nouveau()`/`VenteDirecteController::nouveau()`.
+     */
+    public function testUnRefusMetierEnPostPreserveLesLignesEtLeNomDuClient(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('sbc-preserve-refus', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($this->magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $client = $this->creerClientJetable();
+        $produit = $this->creerProduitJetable($this->magasin1);
+        // PAS d'approvisionnement : la soumission doit être refusée (stock insuffisant),
+        // c'est CE refus qui doit préserver la saisie.
+
+        $crawler = $this->client->request('GET', '/livraison-sans-bc/nouveau');
+        $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
+
+        $crawlerRefus = $this->client->request('POST', '/livraison-sans-bc/nouveau', [
+            'id_client' => $client->getIdClient(),
+            'commun' => '0',
+            'num_bon_livraison' => 'BL-REFUS-'.substr(uniqid(), -8),
+            'date_livraison' => '2026-02-15',
+            'lignes' => [
+                0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '999'],
+            ],
+            '_csrf_token' => $csrfToken,
+        ]);
+
+        self::assertResponseIsSuccessful('Un refus métier doit réafficher le formulaire (200), pas rediriger.');
+        $page = $this->client->getResponse()->getContent();
+
+        self::assertGreaterThan(
+            0,
+            $crawlerRefus->filter(sprintf('tr[data-id-produit="%s"]', $produit->getIdProduit()))->count(),
+            'Le tableau de lignes doit encore afficher une ligne pour le produit soumis après un refus (pas seulement sa référence dans le message d\'erreur).',
+        );
+        self::assertStringContainsString(
+            $client->getNom(),
+            (string) $page,
+            'Le nom du client sélectionné doit encore être visible après un refus.',
+        );
     }
 
     private function creerClientJetable(): Client

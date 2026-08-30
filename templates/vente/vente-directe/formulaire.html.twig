@@ -48,7 +48,7 @@
         {% include 'vente/_champ_recherche_client.html.twig' with {
             nomChampCache: 'id_client',
             idClientInitial: donnees ? donnees.idClient : null,
-            nomClientInitial: '',
+            nomClientInitial: nomClientInitial ?? '',
         } %}
 
         {#
@@ -97,9 +97,9 @@
 
         {% include 'vente/_tableau_lignes_produits.html.twig' with {
             nomChampLignes: 'lignes',
-            lignesInitiales: [],
-            produitsInitiaux: {},
-            stocksInitiaux: {},
+            lignesInitiales: lignesInitiales ?? [],
+            produitsInitiaux: produitsInitiauxParId ?? {},
+            stocksInitiaux: stocksInitiauxParId ?? {},
         } %}
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('vente-directe') }}">
