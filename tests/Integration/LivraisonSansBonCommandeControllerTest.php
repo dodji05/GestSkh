@@ -347,6 +347,8 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
 
         $csrfToken = $crawler->filter('input[name="_csrf_token"]')->attr('value');
         $numBonLivraison = 'BL-SBC-NOMINAL-'.substr(uniqid(), -8);
+        $numFactureSoumis = 'FACT-E2E-'.substr(uniqid(), -8);
+        $numProformaSoumis = 'PRO-E2E-'.substr(uniqid(), -8);
         $aujourdhui = new \DateTimeImmutable();
 
         $this->client->request('POST', '/livraison-sans-bc/nouveau', [
@@ -354,6 +356,8 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             'commun' => '0',
             'num_bon_livraison' => $numBonLivraison,
             'date_livraison' => '2026-02-15',
+            'num_facture' => $numFactureSoumis,
+            'num_proforma' => $numProformaSoumis,
             'lignes' => [
                 0 => ['id_produit' => (string) $produit->getIdProduit(), 'quantite' => '12'],
             ],
@@ -370,6 +374,9 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
             [$numBonLivraison],
         );
         self::assertNotFalse($bonLivraison, 'Le BonLivraison doit avoir été inséré.');
+        self::assertSame($numFactureSoumis, $bonLivraison['NumFacture']);
+        self::assertSame($numProformaSoumis, $bonLivraison['NumProforma']);
+        self::assertSame('2026-02-15', (string) $bonLivraison['DateLivraison'], 'La date de livraison SAISIE doit être persistée, pas la date système.');
 
         $commande = $this->connection->fetchAssociative(
             'SELECT * FROM Commande WHERE IDCommande = ?',
