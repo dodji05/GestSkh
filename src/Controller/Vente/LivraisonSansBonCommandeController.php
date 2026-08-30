@@ -16,8 +16,10 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -144,6 +146,8 @@ final class LivraisonSansBonCommandeController extends AbstractController
         ValidatorInterface $validator,
         ValiderLivraisonSansBonCommandeUseCase $useCase,
         ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
+        ClientRepository $clientRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::LIVRAISON_SANS_BC);
@@ -235,9 +239,50 @@ final class LivraisonSansBonCommandeController extends AbstractController
             }
         }
 
+        // Dette de tests, priorité #7 : même patron que
+        // `CommandeController::nouveau()`/`VenteDirecteController::nouveau()`
+        // (RG-VTE-10) — sur un POST refusé, `$donnees` (le DTO soumis) porte
+        // la saisie de l'utilisateur pour les lignes et le client ; sans
+        // cette normalisation, le tableau de lignes et le nom du client
+        // disparaissaient au réaffichage.
+        $lignesInitiales = null !== $donnees
+            ? array_map(
+                static fn (LigneLivraisonSansBonCommandeCommande $ligne): array => [
+                    'idProduit' => $ligne->idProduit,
+                    'quantite' => (int) $ligne->quantite,
+                ],
+                $donnees->lignes,
+            )
+            : [];
+
+        $produitsInitiauxParId = [];
+        $stocksInitiauxParId = [];
+
+        if ([] !== $lignesInitiales) {
+            $produitsInitiaux = $produitRepository->trouverParIdentifiants(array_column($lignesInitiales, 'idProduit'));
+
+            foreach ($produitsInitiaux as $produitInitial) {
+                $produitsInitiauxParId[(string) $produitInitial->getIdProduit()] = $produitInitial;
+            }
+
+            $stocksInitiauxParId = $stockRepository->trouverQuantitesParProduits($produitsInitiaux);
+        }
+
+        $nomClientInitial = null;
+
+        if (null !== $donnees && null !== $donnees->idClient) {
+            $clientInitial = $clientRepository->find($donnees->idClient);
+            $nomClientInitial = $clientInitial?->getNom();
+        }
+
         return $this->render('vente/livraison-sans-bc/formulaire.html.twig', [
             'donnees' => $donnees,
-            'erreurs' => $erreurs,            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+            'erreurs' => $erreurs,
+            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+            'lignesInitiales' => $lignesInitiales,
+            'produitsInitiauxParId' => $produitsInitiauxParId,
+            'stocksInitiauxParId' => $stocksInitiauxParId,
+            'nomClientInitial' => $nomClientInitial,
         ]);
     }
 
