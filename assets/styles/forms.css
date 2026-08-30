@@ -490,6 +490,21 @@
     color: var(--skh-ink);
 }
 
+/* Action destructive (ex. annuler/supprimer un document) — jamais un aplat
+   plein comme Bootstrap `.btn-danger` : contour rouge sobre au repos,
+   rempli seulement au survol pour ne pas crier en permanence sur un
+   écran consulté toute la journée. */
+.skh-btn-danger {
+    color: var(--skh-danger);
+    background: transparent;
+    border: 1.5px solid var(--skh-danger);
+}
+
+.skh-btn-danger:hover {
+    color: #ffffff;
+    background: var(--skh-danger);
+}
+
 .skh-btn:focus-visible {
     outline: 2px solid var(--skh-ink);
     outline-offset: 2px;

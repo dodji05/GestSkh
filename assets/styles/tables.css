@@ -146,3 +146,70 @@
     flex-wrap: wrap;
     margin-bottom: 0.85rem;
 }
+
+/* --- Résumé libellé/valeur (ex. écran de confirmation, fiche document) --- */
+/* Remplace un `<table><tr><th>Label</th><td>Valeur</td></tr>` pour une
+   fiche à UN SEUL enregistrement — sémantiquement une liste de
+   description, pas un tableau, et visuellement plus lisible qu'un
+   empilement `<strong>Label :</strong> valeur<br>`. */
+.skh-summary {
+    border: 1.5px solid var(--skh-line);
+    border-radius: 9px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.25rem;
+    background: var(--skh-card);
+}
+
+.skh-summary__row {
+    display: flex;
+    gap: 1rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--skh-line);
+}
+
+.skh-summary__row:last-child {
+    border-bottom: none;
+}
+
+.skh-summary__label {
+    flex: 0 0 12rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--skh-steel);
+}
+
+.skh-summary__value {
+    flex: 1 1 auto;
+    font-size: 0.9rem;
+    color: var(--skh-ink);
+}
+
+/* --- Titres de section d'un document en lecture seule --- */
+/* h2/h3/h4 restylés localement (classe explicite, pas une règle globale
+   sur h2/h3/h4 — trop d'écrans non audités utilisent ces balises pour
+   autre chose). Ligne pointillée en haut, même motif que les sections de
+   formulaire, sauf pour la toute première (`:first-child`). */
+.skh-doc-section {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--skh-ink);
+    margin: 1.75rem 0 1rem;
+    padding-top: 1.5rem;
+    border-top: 1.5px dashed var(--skh-line);
+}
+
+.skh-doc-section:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+}
+
+.skh-doc-subsection {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--skh-steel);
+    margin: 1.25rem 0 0.75rem;
+}

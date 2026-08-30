@@ -5,50 +5,49 @@
 {% block body %}
     <h1>Document de vente {{ commande.numeroBonCommande ?: commande.idCommande }}</h1>
 
-    <p><a href="{{ path('vente_recherche_liste') }}">&laquo; Retour à la recherche</a></p>
+    <div class="skh-toolbar">
+        <a class="skh-btn skh-btn-secondary" href="{{ path('vente_recherche_liste') }}">&laquo; Retour à la recherche</a>
+        <a class="skh-btn skh-btn-secondary" href="{{ path('edition_imprimer_bon_commande', { id: commande.idCommande }) }}" target="_blank">Imprimer le bon de commande</a>
+    </div>
 
-    <p><a href="{{ path('edition_imprimer_bon_commande', { id: commande.idCommande }) }}" target="_blank">Imprimer le bon de commande</a></p>
+    <h2 class="skh-doc-section">Commande</h2>
+    <div class="skh-summary">
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">N° de bon de commande</span>
+            <span class="skh-summary__value">{{ commande.numeroBonCommande ?: '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Date de commande</span>
+            <span class="skh-summary__value">{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Client</span>
+            <span class="skh-summary__value">{{ commande.client ? commande.client.nom : '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Magasin</span>
+            <span class="skh-summary__value">{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Type</span>
+            <span class="skh-summary__value">{{ commande.type }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">État — livraison</span>
+            <span class="skh-summary__value">{{ axeLivraison }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">État — régularisation</span>
+            <span class="skh-summary__value">{{ axeRegularisation }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Date de régularisation</span>
+            <span class="skh-summary__value">{{ commande.dateDeRegularisation ? commande.dateDeRegularisation|date('d/m/Y') : '—' }}</span>
+        </div>
+    </div>
 
-    <h2>Commande</h2>
-    <table class="table">
-        <tbody>
-            <tr>
-                <th>N° de bon de commande</th>
-                <td>{{ commande.numeroBonCommande ?: '—' }}</td>
-            </tr>
-            <tr>
-                <th>Date de commande</th>
-                <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
-            </tr>
-            <tr>
-                <th>Client</th>
-                <td>{{ commande.client ? commande.client.nom : '—' }}</td>
-            </tr>
-            <tr>
-                <th>Magasin</th>
-                <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
-            </tr>
-            <tr>
-                <th>Type</th>
-                <td>{{ commande.type }}</td>
-            </tr>
-            <tr>
-                <th>État — livraison</th>
-                <td>{{ axeLivraison }}</td>
-            </tr>
-            <tr>
-                <th>État — régularisation</th>
-                <td>{{ axeRegularisation }}</td>
-            </tr>
-            <tr>
-                <th>Date de régularisation</th>
-                <td>{{ commande.dateDeRegularisation ? commande.dateDeRegularisation|date('d/m/Y') : '—' }}</td>
-            </tr>
-        </tbody>
-    </table>
-
-    <h2>Lignes de commande</h2>
-    <table class="table">
+    <h2 class="skh-doc-section">Lignes de commande</h2>
+    <table class="skh-table table-striped">
         <thead>
             <tr>
                 <th>Référence</th>
@@ -71,34 +70,32 @@
         </tbody>
     </table>
 
-    <h2>Bons de livraison</h2>
+    <h2 class="skh-doc-section">Bons de livraison</h2>
     {% for blAvecDetails in blsAvecDetails %}
         {% set bonLivraison = blAvecDetails.bonLivraison %}
         {% if bonLivraison %}
-            <h3>BL {{ bonLivraison.numBonLivraison }}</h3>
-            <p><a href="{{ path('edition_imprimer_bon_livraison', { id: bonLivraison.idBonLivraison }) }}" target="_blank">Imprimer ce bon de livraison</a></p>
-            <table class="table">
-                <tbody>
-                    <tr>
-                        <th>N° de bon de livraison</th>
-                        <td>{{ bonLivraison.numBonLivraison }}</td>
-                    </tr>
-                    <tr>
-                        <th>N° de facture</th>
-                        <td>{{ bonLivraison.numFacture ?: '—' }}</td>
-                    </tr>
-                    <tr>
-                        <th>Date de livraison</th>
-                        <td>{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</td>
-                    </tr>
-                    <tr>
-                        <th>Magasin</th>
-                        <td>{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</td>
-                    </tr>
-                </tbody>
-            </table>
+            <h3 class="skh-doc-subsection">BL {{ bonLivraison.numBonLivraison }}</h3>
+            <p><a class="skh-btn skh-btn-secondary" href="{{ path('edition_imprimer_bon_livraison', { id: bonLivraison.idBonLivraison }) }}" target="_blank">Imprimer ce bon de livraison</a></p>
+            <div class="skh-summary">
+                <div class="skh-summary__row">
+                    <span class="skh-summary__label">N° de bon de livraison</span>
+                    <span class="skh-summary__value">{{ bonLivraison.numBonLivraison }}</span>
+                </div>
+                <div class="skh-summary__row">
+                    <span class="skh-summary__label">N° de facture</span>
+                    <span class="skh-summary__value">{{ bonLivraison.numFacture ?: '—' }}</span>
+                </div>
+                <div class="skh-summary__row">
+                    <span class="skh-summary__label">Date de livraison</span>
+                    <span class="skh-summary__value">{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</span>
+                </div>
+                <div class="skh-summary__row">
+                    <span class="skh-summary__label">Magasin</span>
+                    <span class="skh-summary__value">{{ bonLivraison.idMagasin }}{{ bonLivraison.commun ? ' (commun)' : '' }}</span>
+                </div>
+            </div>
 
-            <table class="table">
+            <table class="skh-table table-striped">
                 <thead>
                     <tr>
                         <th>Référence</th>
@@ -125,11 +122,11 @@
                pour ce numéro — historique reconstitué via
                Commande.RefBonLivraison, mouvements/audit seulement, aucune
                ligne de BL à afficher (document supprimé). #}
-            <h3>BL {{ blAvecDetails.numBonLivraisonHistorique }} (annulé — document supprimé, historique conservé)</h3>
+            <h3 class="skh-doc-subsection">BL {{ blAvecDetails.numBonLivraisonHistorique }} (annulé — document supprimé, historique conservé)</h3>
         {% endif %}
 
-        <h4>Mouvements de stock</h4>
-        <table class="table">
+        <h4 class="skh-doc-subsection">Mouvements de stock</h4>
+        <table class="skh-table table-striped">
             <thead>
                 <tr>
                     <th>Produit</th>
@@ -170,8 +167,8 @@
        la voyaient alors qu'ils n'ont accès à aucun autre écran d'audit de
        l'application. #}
     {% if is_granted('CONSULTER_AUDIT') %}
-        <h2>Piste d'audit</h2>
-        <table class="table">
+        <h2 class="skh-doc-section">Piste d'audit</h2>
+        <table class="skh-table table-striped">
             <thead>
                 <tr>
                     <th>Date</th>

@@ -17,20 +17,36 @@
         {% endfor %}
     {% endfor %}
 
-    <div class="card mb-3">
-        <div class="card-body">
-            <strong>N° de bon de livraison :</strong> {{ bonLivraison.numBonLivraison }}<br>
-            <strong>Client :</strong> {{ bonLivraison.commande.client ? bonLivraison.commande.client.nom : '—' }}<br>
-            <strong>N° de facture :</strong> {{ bonLivraison.numFacture ?? '—' }}<br>
-            <strong>N° proforma :</strong> {{ bonLivraison.numProforma ?? '—' }}<br>
-            <strong>Date de livraison :</strong> {{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}
-            {% if bonLivraison.commun %}
-                <br><span class="badge bg-info">Commun aux deux magasins</span>
-            {% endif %}
+    <div class="skh-summary">
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">N° de bon de livraison</span>
+            <span class="skh-summary__value">{{ bonLivraison.numBonLivraison }}</span>
         </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Client</span>
+            <span class="skh-summary__value">{{ bonLivraison.commande.client ? bonLivraison.commande.client.nom : '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">N° de facture</span>
+            <span class="skh-summary__value">{{ bonLivraison.numFacture ?? '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">N° proforma</span>
+            <span class="skh-summary__value">{{ bonLivraison.numProforma ?? '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Date de livraison</span>
+            <span class="skh-summary__value">{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</span>
+        </div>
+        {% if bonLivraison.commun %}
+            <div class="skh-summary__row">
+                <span class="skh-summary__label">Magasins</span>
+                <span class="skh-summary__value"><span class="skh-badge skh-badge--partielle">Commun aux deux magasins</span></span>
+            </div>
+        {% endif %}
     </div>
 
-    <table class="table">
+    <table class="skh-table table-striped">
         <thead>
             <tr>
                 <th>Référence</th>
@@ -51,13 +67,15 @@
         </tbody>
     </table>
 
-    <a class="btn btn-primary" href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}">Modifier</a>
-    <a class="btn btn-danger" href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}">Supprimer</a>
-    {% if bonLivraison.commande.type == 'SBC' %}
-        <a class="btn btn-secondary" href="{{ path('livraison_sans_bc_nouveau') }}">Nouveau</a>
-    {% elseif bonLivraison.commande.type == 'VD' %}
-        <a class="btn btn-secondary" href="{{ path('vente_directe_nouveau') }}">Nouveau</a>
-    {% else %}
-        <a class="btn btn-secondary" href="{{ path('commande_livrables') }}">Nouveau</a>
-    {% endif %}
+    <div class="skh-actions">
+        <a class="skh-btn skh-btn-primary" href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}">Modifier</a>
+        <a class="skh-btn skh-btn-danger" href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}">Supprimer</a>
+        {% if bonLivraison.commande.type == 'SBC' %}
+            <a class="skh-btn skh-btn-secondary" href="{{ path('livraison_sans_bc_nouveau') }}">Nouveau</a>
+        {% elseif bonLivraison.commande.type == 'VD' %}
+            <a class="skh-btn skh-btn-secondary" href="{{ path('vente_directe_nouveau') }}">Nouveau</a>
+        {% else %}
+            <a class="skh-btn skh-btn-secondary" href="{{ path('commande_livrables') }}">Nouveau</a>
+        {% endif %}
+    </div>
 {% endblock %}
