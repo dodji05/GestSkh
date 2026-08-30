@@ -149,8 +149,16 @@ final class CommandeController extends AbstractController
             // chargés en base (pas sur ce que le sélecteur affichait), pour
             // parer une requête forgée en dehors du périmètre affiché.
             if (!$perimetre->estAdministrateur && !$commun) {
+                $produitsParId = [];
+                foreach ($produitRepository->trouverParIdentifiants(array_map(
+                    static fn (LigneCommandeCommande $ligne): string => $ligne->idProduit,
+                    $lignes,
+                )) as $produitCharge) {
+                    $produitsParId[(string) $produitCharge->getIdProduit()] = $produitCharge;
+                }
+
                 foreach ($lignes as $ligne) {
-                    $produit = $produitRepository->find($ligne->idProduit);
+                    $produit = $produitsParId[$ligne->idProduit] ?? null;
 
                     if ($produit instanceof Produit
                         && null !== $produit->getMagasin()
@@ -381,8 +389,16 @@ final class CommandeController extends AbstractController
             $commun = $communSelectionne;
 
             if (!$perimetre->estAdministrateur && !$commun) {
+                $produitsParId = [];
+                foreach ($produitRepository->trouverParIdentifiants(array_map(
+                    static fn (LigneCommandeCommande $ligne): string => $ligne->idProduit,
+                    $lignes,
+                )) as $produitCharge) {
+                    $produitsParId[(string) $produitCharge->getIdProduit()] = $produitCharge;
+                }
+
                 foreach ($lignes as $ligne) {
-                    $produit = $produitRepository->find($ligne->idProduit);
+                    $produit = $produitsParId[$ligne->idProduit] ?? null;
 
                     if ($produit instanceof Produit
                         && null !== $produit->getMagasin()
