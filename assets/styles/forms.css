@@ -493,9 +493,11 @@
 }
 
 .skh-btn-secondary {
+    /* Bordure `--skh-steel` (pas `--skh-line`, trop clair pour rester
+       visible au repos sans survol — retour utilisateur 2026-09-01). */
     color: var(--skh-ink);
     background: transparent;
-    border: 1.5px solid var(--skh-line);
+    border: 1.5px solid var(--skh-steel);
 }
 
 .skh-btn-secondary:hover {
