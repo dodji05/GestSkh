@@ -53,18 +53,16 @@
             nomClientInitial: nomClientInitial is defined and nomClientInitial ? nomClientInitial : (commandeExistante and commandeExistante.client ? commandeExistante.client.nom : ''),
         } %}
 
-        <div class="skh-row">
-            <div class="skh-field">
-                <label class="skh-label" for="inputDateCommande">Date de la commande</label>
-                <input type="date" name="date_commande" id="inputDateCommande" class="skh-input" value="{{ commande and commande.dateCommande ? commande.dateCommande|date('Y-m-d') : (commandeExistante and commandeExistante.dateCommande ? commandeExistante.dateCommande|date('Y-m-d') : '') }}" required>
-            </div>
-
-            <div class="skh-field">
-                <label class="skh-label" for="inputNumeroBonCommande">N° de bon de commande <span class="skh-label__optional">(optionnel)</span></label>
-                <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="skh-input" maxlength="50" value="{{ commande ? commande.numeroBonCommande : (commandeExistante ? commandeExistante.numeroBonCommande : '') }}">
-            </div>
+        <div class="skh-field">
+            <label class="skh-label" for="inputDateCommande">Date de la commande</label>
+            <input type="date" name="date_commande" id="inputDateCommande" class="skh-input" value="{{ commande and commande.dateCommande ? commande.dateCommande|date('Y-m-d') : (commandeExistante and commandeExistante.dateCommande ? commandeExistante.dateCommande|date('Y-m-d') : '') }}" required>
         </div>
-        <p class="skh-help">Numéro du client — laisser vide pour générer automatiquement.</p>
+
+        <div class="skh-field">
+            <label class="skh-label" for="inputNumeroBonCommande">N° de bon de commande <span class="skh-label__optional">(optionnel)</span></label>
+            <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="skh-input" maxlength="50" value="{{ commande ? commande.numeroBonCommande : (commandeExistante ? commandeExistante.numeroBonCommande : '') }}">
+            <p class="skh-help">Numéro du client — laisser vide pour générer automatiquement.</p>
+        </div>
 
         {# RG-VTE-10 (L2/N2, revue finale) : condition sur un booléen dédié
            transmis par le contrôleur, capturé séparément dès

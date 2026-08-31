@@ -111,6 +111,13 @@
     min-height: 9rem;
 }
 
+/* Champ de recherche produit, juste avant le tableau de lignes — pas de
+   marge Bootstrap `mb-3` : un écart resserré, cohérent avec le système
+   --skh-*, pas une gouttière Bootstrap générique. */
+[data-recherche-produit] {
+    margin-bottom: 0.65rem;
+}
+
 /* --- Tableau de lignes dynamique (produits d'une commande/BL) --- */
 /* Une ligne ajoutée doit se voir arriver, pas apparaître d'un coup — même
    principe que l'arrivée de la carte de connexion. Rejoue automatiquement
@@ -326,7 +333,7 @@
 
 /* --- Champs --- */
 .skh-field {
-    margin-bottom: 1.4rem;
+    margin-bottom: 0.9rem;
 }
 
 .skh-field:last-child {
