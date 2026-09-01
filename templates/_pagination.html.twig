@@ -1,0 +1,15 @@
+{# Paramètres : `nomRoute` (string), `page` (int), `pageSuivanteExiste` (bool),
+   `parametresRoute` (dict, optionnel) — filtres actifs à reporter sur les
+   liens précédent/suivant pour ne pas les perdre en changeant de page
+   (`page` y est ajouté automatiquement, ne pas l'y inclure). #}
+<nav class="skh-pagination">
+    {% if page > 1 %}
+        <a href="{{ path(nomRoute, (parametresRoute is defined ? parametresRoute : {})|merge({ page: page - 1 })) }}">&laquo; Page précédente</a>
+    {% endif %}
+
+    <span class="skh-pagination__courante">Page {{ page }}</span>
+
+    {% if pageSuivanteExiste %}
+        <a href="{{ path(nomRoute, (parametresRoute is defined ? parametresRoute : {})|merge({ page: page + 1 })) }}">Page suivante &raquo;</a>
+    {% endif %}
+</nav>

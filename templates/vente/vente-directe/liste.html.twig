@@ -48,17 +48,9 @@
         </tbody>
     </table>
 
-    {# Pagination (demande du porteur de projet, 2026-08-27) — même patron
-       que templates/vente/recherche/liste.html.twig. #}
-    <nav class="skh-pagination">
-        {% if page > 1 %}
-            <a href="{{ path('vente_directe_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
-        {% endif %}
-
-        <span class="skh-pagination__courante">Page {{ page }}</span>
-
-        {% if pageSuivanteExiste %}
-            <a href="{{ path('vente_directe_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
-        {% endif %}
-    </nav>
+    {% include '_pagination.html.twig' with {
+        nomRoute: 'vente_directe_liste',
+        page: page,
+        pageSuivanteExiste: pageSuivanteExiste,
+    } %}
 {% endblock %}

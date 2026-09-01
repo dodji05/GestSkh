@@ -97,31 +97,17 @@
        docblock de RechercheVenteController::liste()). Les filtres actifs sont
        reportés tels quels sur chaque lien pour ne pas les perdre en changeant
        de page. #}
-    <nav class="skh-pagination">
-        {% if page > 1 %}
-            <a href="{{ path('vente_recherche_liste', {
-                client: filtreIdClient,
-                magasin: filtreIdMagasin,
-                numero_bon_commande: filtreNumeroBonCommande,
-                num_bl_ou_facture: filtreNumBlOuFacture,
-                date_debut: filtreDateDebut,
-                date_fin: filtreDateFin,
-                page: page - 1,
-            }) }}">&laquo; Page précédente</a>
-        {% endif %}
-
-        <span class="skh-pagination__courante">Page {{ page }}</span>
-
-        {% if pageSuivanteExiste %}
-            <a href="{{ path('vente_recherche_liste', {
-                client: filtreIdClient,
-                magasin: filtreIdMagasin,
-                numero_bon_commande: filtreNumeroBonCommande,
-                num_bl_ou_facture: filtreNumBlOuFacture,
-                date_debut: filtreDateDebut,
-                date_fin: filtreDateFin,
-                page: page + 1,
-            }) }}">Page suivante &raquo;</a>
-        {% endif %}
-    </nav>
+    {% include '_pagination.html.twig' with {
+        nomRoute: 'vente_recherche_liste',
+        parametresRoute: {
+            client: filtreIdClient,
+            magasin: filtreIdMagasin,
+            numero_bon_commande: filtreNumeroBonCommande,
+            num_bl_ou_facture: filtreNumBlOuFacture,
+            date_debut: filtreDateDebut,
+            date_fin: filtreDateFin,
+        },
+        page: page,
+        pageSuivanteExiste: pageSuivanteExiste,
+    } %}
 {% endblock %}

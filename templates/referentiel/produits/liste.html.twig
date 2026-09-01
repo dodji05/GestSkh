@@ -96,15 +96,9 @@
         </table>
     </div>
 
-    <nav class="skh-pagination">
-        {% if page > 1 %}
-            <a href="{{ path('produit_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
-        {% endif %}
-
-        <span class="skh-pagination__courante">Page {{ page }}</span>
-
-        {% if pageSuivanteExiste %}
-            <a href="{{ path('produit_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
-        {% endif %}
-    </nav>
+    {% include '_pagination.html.twig' with {
+        nomRoute: 'produit_liste',
+        page: page,
+        pageSuivanteExiste: pageSuivanteExiste,
+    } %}
 {% endblock %}

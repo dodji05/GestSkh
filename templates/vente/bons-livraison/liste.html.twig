@@ -98,15 +98,10 @@
         </tbody>
     </table>
 
-    <nav class="skh-pagination">
-        {% if page > 1 %}
-            <a href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
-        {% endif %}
-
-        <span class="skh-pagination__courante">Page {{ page }}</span>
-
-        {% if pageSuivanteExiste %}
-            <a href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
-        {% endif %}
-    </nav>
+    {% include '_pagination.html.twig' with {
+        nomRoute: 'bon_livraison_liste',
+        parametresRoute: { date_debut: filtreDateDebut, date_fin: filtreDateFin },
+        page: page,
+        pageSuivanteExiste: pageSuivanteExiste,
+    } %}
 {% endblock %}

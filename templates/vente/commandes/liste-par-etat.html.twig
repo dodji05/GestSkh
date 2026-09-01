@@ -126,17 +126,10 @@
         </tbody>
     </table>
 
-    {# Pagination — même patron que templates/vente/recherche/liste.html.twig,
-       en reportant le filtre date sur chaque lien. #}
-    <nav class="skh-pagination">
-        {% if page > 1 %}
-            <a href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
-        {% endif %}
-
-        <span class="skh-pagination__courante">Page {{ page }}</span>
-
-        {% if pageSuivanteExiste %}
-            <a href="{{ path(nomRoute, { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
-        {% endif %}
-    </nav>
+    {% include '_pagination.html.twig' with {
+        nomRoute: nomRoute,
+        parametresRoute: { date_debut: filtreDateDebut, date_fin: filtreDateFin },
+        page: page,
+        pageSuivanteExiste: pageSuivanteExiste,
+    } %}
 {% endblock %}
