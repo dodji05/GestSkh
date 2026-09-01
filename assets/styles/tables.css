@@ -230,3 +230,14 @@
     color: var(--skh-steel);
     margin: 1.25rem 0 0.75rem;
 }
+
+/* Question de confirmation avant une action décisive (ex. "livrer
+   maintenant ?" après l'enregistrement d'une commande) — doit se détacher
+   du reste de l'écran en lecture seule, pas rester un <p> de taille
+   standard noyé entre le tableau et les boutons. */
+.skh-prompt {
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: var(--skh-ink);
+    margin: 2rem 0 1rem;
+}
