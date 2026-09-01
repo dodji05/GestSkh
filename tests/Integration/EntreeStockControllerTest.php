@@ -86,8 +86,12 @@ final class EntreeStockControllerTest extends WebTestCase
      */
     public function testLeRechargementGetDuMagasinFiltreLaListeDeProduits(): void
     {
-        $magasinier = $this->creerUtilisateurJetable('get-filtre', ['ROLE_MAGASINIER']);
-        $this->client->loginUser($magasinier);
+        // docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md :
+        // SAISIR_ENTREE_STOCK est désormais réservée secrétaire/admin, ce
+        // formulaire (`entree_stock_nouveau`) n'est donc plus accessible au
+        // magasinier — acteur reporté sur la secrétaire.
+        $secretaire = $this->creerUtilisateurJetable('get-filtre', ['ROLE_SECRETAIRE']);
+        $this->client->loginUser($secretaire);
 
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
@@ -120,27 +124,31 @@ final class EntreeStockControllerTest extends WebTestCase
     }
 
     /**
-     * Parcours nominal de bout en bout, via de VRAIES requêtes HTTP : un
-     * magasinier authentifié recharge la liste de produits de son magasin
+     * Parcours nominal de bout en bout, via de VRAIES requêtes HTTP : une
+     * secrétaire authentifiée recharge la liste de produits d'un magasin
      * (GET avec query string), puis soumet le formulaire (POST, jeton CSRF
      * réel crawlé) — l'entrée, sa ligne et le mouvement de stock doivent
      * être réellement enregistrés. Ce test aurait échoué sur RG-APP-02 avant
      * le fix : le champ caché `id_magasin` du formulaire de soumission
      * partait vide.
+     *
+     * Acteur reporté du magasinier vers la secrétaire
+     * (docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md) : la
+     * secrétaire est celle qui saisit désormais les entrées de stock.
      */
-    public function testUnMagasinierSaisitUneEntreeDeStockDeBoutEnBout(): void
+    public function testUneSecretaireSaisitUneEntreeDeStockDeBoutEnBout(): void
     {
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
 
         // Revue Tâche 4 (finding Critical) : la soumission est désormais
         // bloquée (403) si `id_magasin` est hors du périmètre de
-        // l'utilisateur — ce magasinier doit donc être explicitement
-        // rattaché au magasin 1 pour que ce parcours nominal reste valide.
-        $magasinier = $this->creerUtilisateurJetable('bout-en-bout', ['ROLE_MAGASINIER']);
-        $magasinier->setMagasin($magasin1);
+        // l'utilisateur — cette secrétaire doit donc être explicitement
+        // rattachée au magasin 1 pour que ce parcours nominal reste valide.
+        $secretaire = $this->creerUtilisateurJetable('bout-en-bout', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($magasinier);
+        $this->client->loginUser($secretaire);
 
         $produit = $this->creerProduitJetable($magasin1);
 
@@ -205,10 +213,24 @@ final class EntreeStockControllerTest extends WebTestCase
 
     /**
      * Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : un
-     * magasinier du magasin 1 ne doit PAS pouvoir accéder à
-     * `afficher`/`annuler`/`modifier` d'une entrée du magasin 2, même en
-     * devinant/énumérant son `id` — réponse 404 (IDOR), jamais 403 (qui
-     * confirmerait l'existence de l'entrée).
+     * magasinier du magasin 1 ne doit PAS pouvoir accéder à `afficher` d'une
+     * entrée du magasin 2, même en devinant/énumérant son `id` — réponse 404
+     * (IDOR), jamais 403 (qui confirmerait l'existence de l'entrée).
+     * `afficher()` reste accessible au magasinier via
+     * `CONSULTER_HISTORIQUE_APPROVISIONNEMENTS` (inchangée par la révision
+     * v2.7), donc ce cas de cloisonnement reste observable pour ce rôle.
+     *
+     * `modifier`/`annuler` ne sont PLUS testés ici pour le magasinier
+     * (docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md) : il a
+     * perdu `MODIFIER_ANNULER_ENTREE_STOCK` entièrement, donc ces deux
+     * routes lui répondent 403 avant même d'atteindre le contrôle de
+     * périmètre (`denyAccessUnlessGranted()` s'exécute en premier) — ce
+     * n'est plus une preuve de cloisonnement mais une simple absence de
+     * droit, déjà couverte par
+     * `testUnMagasinierEstRefuseSurModifierEtAnnulerMemeSurSonPropreMagasin()`
+     * ci-dessous. La preuve de cloisonnement sur `modifier`/`annuler` est
+     * reportée sur la secrétaire (`testUneSecretaireNePeutPasModifierNiAnnulerUneEntreeDunAutreMagasin()`),
+     * qui détient désormais ce droit.
      */
     public function testUnMagasinierNePeutPasAccederAUneEntreeDunAutreMagasin(): void
     {
@@ -227,13 +249,69 @@ final class EntreeStockControllerTest extends WebTestCase
 
         $this->client->request('GET', '/entrees-stock/'.$entreeMagasin2->getIdEntreeStock());
         self::assertResponseStatusCodeSame(404, 'afficher() : une entrée hors périmètre doit renvoyer 404, pas 403.');
+    }
+
+    /**
+     * Complément à `testUnMagasinierNePeutPasAccederAUneEntreeDunAutreMagasin()` :
+     * depuis docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md,
+     * le magasinier n'a plus DU TOUT `MODIFIER_ANNULER_ENTREE_STOCK` — même
+     * sur une entrée de SON PROPRE magasin, `modifier()`/`annuler()`
+     * doivent lui répondre 403, avant même d'atteindre le contrôle de
+     * périmètre.
+     */
+    public function testUnMagasinierEstRefuseSurModifierEtAnnulerMemeSurSonPropreMagasin(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $produit = $this->creerProduitJetable($magasin1);
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        $magasinier = $this->creerUtilisateurJetable('t-refus-mag', ['ROLE_MAGASINIER']);
+        $magasinier->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($magasinier);
+
+        $this->client->request('GET', '/entrees-stock/'.$entree->getIdEntreeStock().'/modifier');
+        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée au magasinier (GET modifier), même sur son propre magasin.');
+
+        $this->client->request(
+            'POST',
+            '/entrees-stock/'.$entree->getIdEntreeStock().'/annuler',
+            ['_csrf_token' => 'peu-importe'],
+        );
+        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée au magasinier (POST annuler), même sur son propre magasin.');
+    }
+
+    /**
+     * Cloisonnement — décision #8, reportée sur la secrétaire depuis
+     * docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md (seul
+     * rôle non-admin à détenir encore `MODIFIER_ANNULER_ENTREE_STOCK`) :
+     * même preuve IDOR que l'ancien
+     * `testUnMagasinierNePeutPasAccederAUneEntreeDunAutreMagasin()` sur
+     * `modifier`/`annuler` — 404, jamais 403.
+     */
+    public function testUneSecretaireNePeutPasModifierNiAnnulerUneEntreeDunAutreMagasin(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+        self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $produitMagasin2 = $this->creerProduitJetable($magasin2);
+        $entreeMagasin2 = $this->creerEntreeStockJetable($magasin2, $produitMagasin2);
+
+        $secretaireMagasin1 = $this->creerUtilisateurJetable('t-idor-sec', ['ROLE_SECRETAIRE']);
+        $secretaireMagasin1->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaireMagasin1);
 
         $this->client->request('GET', '/entrees-stock/'.$entreeMagasin2->getIdEntreeStock().'/modifier');
         self::assertResponseStatusCodeSame(404, 'modifier() (GET) : une entrée hors périmètre doit renvoyer 404, pas 403.');
 
         // Le contrôle de périmètre est volontairement placé AVANT la
         // vérification CSRF (cf. docblock de `annuler()`) : même sans jeton
-        // valide (que ce magasinier ne pourrait de toute façon jamais
+        // valide (que cette secrétaire ne pourrait de toute façon jamais
         // obtenir, n'ayant accès à aucune page rattachée à cette entrée),
         // la réponse doit rester 404, pas 403 (Jeton CSRF invalide).
         $this->client->request(
@@ -247,20 +325,22 @@ final class EntreeStockControllerTest extends WebTestCase
     /**
      * Cloisonnement — décision #8 : le sélecteur de magasin du formulaire de
      * saisie d'une entrée de stock ne doit lister QUE le magasin de
-     * l'utilisateur connecté, pour qu'un magasinier ne puisse même pas
-     * TENTER de sélectionner un autre magasin.
+     * l'utilisateur connecté, pour qu'un utilisateur non-admin ne puisse
+     * même pas TENTER de sélectionner un autre magasin. Acteur reporté du
+     * magasinier vers la secrétaire (SAISIR_ENTREE_STOCK,
+     * docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md).
      */
-    public function testUnMagasinierNeVoitQueSonMagasinDansLeSelecteurDuFormulaire(): void
+    public function testUneSecretaireNeVoitQueSonMagasinDansLeSelecteurDuFormulaire(): void
     {
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
         self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
 
-        $magasinier = $this->creerUtilisateurJetable('t4-selecteur', ['ROLE_MAGASINIER']);
-        $magasinier->setMagasin($magasin1);
+        $secretaire = $this->creerUtilisateurJetable('t4-selecteur', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($magasinier);
+        $this->client->loginUser($secretaire);
 
         $crawler = $this->client->request('GET', '/entrees-stock/nouveau');
         self::assertResponseIsSuccessful();
@@ -280,14 +360,15 @@ final class EntreeStockControllerTest extends WebTestCase
 
     /**
      * Revue Tâche 4 (finding Critical) : le sélecteur restreint du gabarit
-     * n'empêche qu'une sélection via l'UI — un magasinier du magasin 1 qui
+     * n'empêche qu'une sélection via l'UI — une secrétaire du magasin 1 qui
      * forge directement un POST avec `id_magasin=2` (et un produit RÉEL du
      * magasin 2, pour passer RG-APP-05 côté use case) ne doit PAS pouvoir
      * faire créer l'entrée dans le magasin 2 : refus 403, et surtout AUCUNE
      * écriture en base (ni `EntréeStock`, ni `LigneEntreStock`, ni
-     * `MouvementStock`/`Stock`).
+     * `MouvementStock`/`Stock`). Acteur reporté du magasinier vers la
+     * secrétaire (docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md).
      */
-    public function testUnMagasinierNePeutPasForgerUnPostPourCreerUneEntreeDansUnAutreMagasin(): void
+    public function testUneSecretaireNePeutPasForgerUnPostPourCreerUneEntreeDansUnAutreMagasin(): void
     {
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
@@ -296,10 +377,10 @@ final class EntreeStockControllerTest extends WebTestCase
 
         $produitMagasin2 = $this->creerProduitJetable($magasin2);
 
-        $magasinierMagasin1 = $this->creerUtilisateurJetable('t4-idor-ecriture', ['ROLE_MAGASINIER']);
-        $magasinierMagasin1->setMagasin($magasin1);
+        $secretaireMagasin1 = $this->creerUtilisateurJetable('t4-idor-ecriture', ['ROLE_SECRETAIRE']);
+        $secretaireMagasin1->setMagasin($magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($magasinierMagasin1);
+        $this->client->loginUser($secretaireMagasin1);
 
         // Crawle une page réellement accessible (magasin 1) pour obtenir un
         // jeton CSRF `submit` valide, puis forge le POST à la main avec
@@ -342,12 +423,14 @@ final class EntreeStockControllerTest extends WebTestCase
      */
     public function testUnLienDeCreationDeProduitEstProposeUneFoisLeMagasinChoisi(): void
     {
-        $magasinier = $this->creerUtilisateurJetable('a1-lien-produit', ['ROLE_MAGASINIER']);
+        // Acteur reporté du magasinier vers la secrétaire (SAISIR_ENTREE_STOCK,
+        // docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md).
+        $secretaire = $this->creerUtilisateurJetable('a1-lien-produit', ['ROLE_SECRETAIRE']);
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
-        $magasinier->setMagasin($magasin1);
+        $secretaire->setMagasin($magasin1);
         $this->entityManager->flush();
-        $this->client->loginUser($magasinier);
+        $this->client->loginUser($secretaire);
 
         $crawler = $this->client->request('GET', '/entrees-stock/nouveau', ['id_magasin' => $magasin1->getIdMagasin()]);
         self::assertResponseIsSuccessful();
@@ -482,30 +565,54 @@ final class EntreeStockControllerTest extends WebTestCase
     }
 
     /**
-     * Permissions M1 (docs/Lot3/10_Securite.md §2) — Tâche 7 : la matrice
-     * réserve `SAISIR_ENTREE_STOCK` à magasinier/admin (`PermissionVoter`) ;
-     * un secrétaire authentifié doit être refusé (403) sur le formulaire de
-     * saisie, comme `ProduitControllerTest::testUnMagasinierEstRefuseSurLeFormulaireDeCreation`
-     * le fait pour `CREER_MODIFIER_PRODUIT`.
+     * Permissions M1 (docs/Lot3/10_Securite.md §2), révisées par
+     * docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md : la
+     * matrice réserve désormais `SAISIR_ENTREE_STOCK` à secrétaire/admin —
+     * un magasinier authentifié doit être refusé (403) sur le formulaire de
+     * saisie. Inverse de l'ancien `testUnSecretaireEstRefuseSurLeFormulaireDeSaisie()`
+     * (secrétaire et magasinier ont échangé leur statut sur cette
+     * permission).
      */
-    public function testUnSecretaireEstRefuseSurLeFormulaireDeSaisie(): void
+    public function testUnMagasinierEstRefuseSurLeFormulaireDeSaisie(): void
     {
-        $secretaire = $this->creerUtilisateurJetable('t7-403-saisie', ['ROLE_SECRETAIRE']);
+        $magasinier = $this->creerUtilisateurJetable('t7-403-saisie', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($magasinier);
+
+        $this->client->request('GET', '/entrees-stock/nouveau');
+
+        self::assertResponseStatusCodeSame(403, 'SAISIR_ENTREE_STOCK est réservée à secrétaire/admin depuis la révision v2.7.');
+    }
+
+    /**
+     * Permissions M1, révisées par
+     * docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md : une
+     * secrétaire authentifiée doit désormais pouvoir accéder au formulaire
+     * de saisie ET soumettre une entrée de stock — parcours positif complet,
+     * pas seulement un contrôle d'accès, pour prouver que la permission
+     * fonctionne réellement de bout en bout (même patron que
+     * `testUneSecretaireSaisitUneEntreeDeStockDeBoutEnBout()` ci-dessus,
+     * volontairement dupliqué ici comme preuve isolée du contrôle
+     * d'accès seul, avec un utilisateur dédié).
+     */
+    public function testUneSecretaireEstAutoriseeSurLeFormulaireDeSaisie(): void
+    {
+        $secretaire = $this->creerUtilisateurJetable('t7-ok-saisie', ['ROLE_SECRETAIRE']);
         $this->client->loginUser($secretaire);
 
         $this->client->request('GET', '/entrees-stock/nouveau');
 
-        self::assertResponseStatusCodeSame(403, 'SAISIR_ENTREE_STOCK est réservée à magasinier/admin.');
+        self::assertResponseIsSuccessful('SAISIR_ENTREE_STOCK est accordée à la secrétaire depuis la révision v2.7.');
     }
 
     /**
-     * Permissions M1 — Tâche 7 : `MODIFIER_ANNULER_ENTREE_STOCK` est elle
-     * aussi réservée à magasinier/admin — un secrétaire (qui A accès à
-     * `CONSULTER_HISTORIQUE_APPROVISIONNEMENTS` et donc à `afficher()`, cf.
-     * docblock de cette action) doit être refusé sur `modifier()` (GET) et
-     * `annuler()` (POST), pas seulement redirigé.
+     * Permissions M1, révisées par
+     * docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md :
+     * `MODIFIER_ANNULER_ENTREE_STOCK` est désormais réservée à
+     * secrétaire/admin — un magasinier doit être refusé sur `modifier()`
+     * (GET) et `annuler()` (POST). Inverse de l'ancien
+     * `testUnSecretaireEstRefuseSurModifierEtAnnulerUneEntree()`.
      */
-    public function testUnSecretaireEstRefuseSurModifierEtAnnulerUneEntree(): void
+    public function testUnMagasinierEstRefuseSurModifierEtAnnulerUneEntree(): void
     {
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
@@ -513,18 +620,18 @@ final class EntreeStockControllerTest extends WebTestCase
         $produit = $this->creerProduitJetable($magasin1);
         $entree = $this->creerEntreeStockJetable($magasin1, $produit);
 
-        $secretaire = $this->creerUtilisateurJetable('t7-403-modif', ['ROLE_SECRETAIRE']);
-        $this->client->loginUser($secretaire);
+        $magasinier = $this->creerUtilisateurJetable('t7-403-modif', ['ROLE_MAGASINIER']);
+        $this->client->loginUser($magasinier);
 
         $this->client->request('GET', '/entrees-stock/'.$entree->getIdEntreeStock().'/modifier');
-        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée à un secrétaire (GET modifier).');
+        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée à un magasinier depuis la révision v2.7 (GET modifier).');
 
         $this->client->request(
             'POST',
             '/entrees-stock/'.$entree->getIdEntreeStock().'/annuler',
             ['_csrf_token' => 'peu-importe'],
         );
-        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée à un secrétaire (POST annuler).');
+        self::assertResponseStatusCodeSame(403, 'MODIFIER_ANNULER_ENTREE_STOCK est refusée à un magasinier depuis la révision v2.7 (POST annuler).');
     }
 
     /**

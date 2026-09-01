@@ -57,8 +57,9 @@ enum Permission: string
     /**
      * UC-M3-03 : consultation de l'historique des approvisionnements — aucun
      * cas existant ne convient (`SAISIR_ENTREE_STOCK` et
-     * `MODIFIER_ANNULER_ENTREE_STOCK` sont réservées magasinier/admin, alors
-     * que la consultation est ouverte aux trois rôles, docs/Lot3/10_Securite.md
+     * `MODIFIER_ANNULER_ENTREE_STOCK` sont réservées secrétaire/admin depuis
+     * docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md, alors
+     * que la consultation reste ouverte aux trois rôles, docs/Lot3/10_Securite.md
      * §2, ligne « Consulter l'historique »). Même patron que
      * `GENERER_CODES_BARRES` ci-dessus (ajoutée sans case pré-existante).
      */

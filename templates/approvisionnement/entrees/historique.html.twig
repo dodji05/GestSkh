@@ -5,7 +5,9 @@
 {% block body %}
     <h1>Historique des approvisionnements</h1>
 
-    <p><a href="{{ path('entree_stock_nouveau') }}">Nouvelle entrée de stock</a></p>
+    {% if is_granted('SAISIR_ENTREE_STOCK') %}
+        <p><a href="{{ path('entree_stock_nouveau') }}">Nouvelle entrée de stock</a></p>
+    {% endif %}
 
     <form method="get">
         <label for="selectFournisseurFiltre">Fournisseur</label>

@@ -80,14 +80,24 @@ final class PermissionVoter extends Voter
         // c'est lui qui connaît les besoins réels de son magasin. Retiré de
         // ROLE_SECRETAIRE (précédemment seul rôle habilité avec ROLE_ADMIN).
         Permission::CREER_COMMANDE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
-        Permission::SAISIR_ENTREE_STOCK->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
-        Permission::MODIFIER_ANNULER_ENTREE_STOCK->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::CREER_SAISIR_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::VALIDER_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
         Permission::ANNULER_INVENTAIRE->value => ['ROLE_MAGASINIER', 'ROLE_ADMIN'],
 
+        // Secrétaire ou administrateur.
+        // Décision révisée (docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md) :
+        // le magasinier perd le droit de saisir/modifier/annuler une entrée de
+        // stock — il ne garde qu'un accès en lecture (cf.
+        // CONSULTER_HISTORIQUE_APPROVISIONNEMENTS ci-dessous, inchangée). La
+        // secrétaire hérite du droit d'écriture, même patron que
+        // TRANSFERER_PRODUIT/CREER_MODIFIER_PRODUIT ci-dessus.
+        Permission::SAISIR_ENTREE_STOCK->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
+        Permission::MODIFIER_ANNULER_ENTREE_STOCK->value => ['ROLE_SECRETAIRE', 'ROLE_ADMIN'],
+
         // Tout rôle authentifié (docs/Lot3/10_Securite.md §2, ligne
         // « Consulter l'historique ») — magasinier, secrétaire ou admin.
+        // Inchangée par docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md :
+        // le magasinier garde la consultation de l'historique de ses produits.
         Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS->value => ['ROLE_MAGASINIER', 'ROLE_SECRETAIRE', 'ROLE_ADMIN'],
 
         // UC-M4-08 : recherche/consultation des documents de vente — même

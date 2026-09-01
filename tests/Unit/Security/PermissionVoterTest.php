@@ -210,13 +210,15 @@ final class PermissionVoterTest extends TestCase
         yield 'GERER_MAGASINS × Secrétaire (○ lecture seule)' => [Permission::GERER_MAGASINS, ['ROLE_SECRETAIRE'], false];
         yield 'GERER_MAGASINS × Admin (●)' => [Permission::GERER_MAGASINS, ['ROLE_ADMIN'], true];
 
-        // Approvisionnements.
-        yield 'SAISIR_ENTREE_STOCK × Magasinier (●)' => [Permission::SAISIR_ENTREE_STOCK, ['ROLE_MAGASINIER'], true];
-        yield 'SAISIR_ENTREE_STOCK × Secrétaire (—)' => [Permission::SAISIR_ENTREE_STOCK, ['ROLE_SECRETAIRE'], false];
+        // Approvisionnements. docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md :
+        // le magasinier perd SAISIR_ENTREE_STOCK/MODIFIER_ANNULER_ENTREE_STOCK,
+        // la secrétaire les reçoit (même patron que TRANSFERER_PRODUIT).
+        yield 'SAISIR_ENTREE_STOCK × Magasinier (—)' => [Permission::SAISIR_ENTREE_STOCK, ['ROLE_MAGASINIER'], false];
+        yield 'SAISIR_ENTREE_STOCK × Secrétaire (●)' => [Permission::SAISIR_ENTREE_STOCK, ['ROLE_SECRETAIRE'], true];
         yield 'SAISIR_ENTREE_STOCK × Admin (●)' => [Permission::SAISIR_ENTREE_STOCK, ['ROLE_ADMIN'], true];
 
-        yield 'MODIFIER_ANNULER_ENTREE_STOCK × Magasinier (●)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_MAGASINIER'], true];
-        yield 'MODIFIER_ANNULER_ENTREE_STOCK × Secrétaire (—)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_SECRETAIRE'], false];
+        yield 'MODIFIER_ANNULER_ENTREE_STOCK × Magasinier (—)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_MAGASINIER'], false];
+        yield 'MODIFIER_ANNULER_ENTREE_STOCK × Secrétaire (●)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_SECRETAIRE'], true];
         yield 'MODIFIER_ANNULER_ENTREE_STOCK × Admin (●)' => [Permission::MODIFIER_ANNULER_ENTREE_STOCK, ['ROLE_ADMIN'], true];
 
         yield 'CONSULTER_HISTORIQUE_APPROVISIONNEMENTS × Magasinier (●)' => [Permission::CONSULTER_HISTORIQUE_APPROVISIONNEMENTS, ['ROLE_MAGASINIER'], true];
