@@ -437,8 +437,15 @@ final class CreerCommandeUseCaseTest extends KernelTestCase
 
         $resultat = $this->useCase->execute($commande, 'testeur.numero-auto');
 
+        // Le numéro auto-généré est basé sur la date SYSTÈME au moment de
+        // l'exécution (`GenerateurNumeroBonCommandeCas1::generer($idMagasin, $maintenant)`,
+        // appelé avec "maintenant" par `CreerCommandeUseCase`, jamais avec
+        // `dateCommande` ci-dessus, qui reste une date métier antidatable) —
+        // regex année/mois calculée dynamiquement pour ne pas casser au
+        // changement de mois.
+        $anneeMoisAttendu = (new \DateTimeImmutable())->format('Y-m');
         self::assertMatchesRegularExpression(
-            '/^BC-'.preg_quote($this->magasin1->getIdMagasin(), '/').'-2026-08-\d{4}$/',
+            '/^BC-'.preg_quote($this->magasin1->getIdMagasin(), '/').'-'.$anneeMoisAttendu.'-\d{4}$/',
             (string) $resultat->commande->getNumeroBonCommande(),
         );
     }

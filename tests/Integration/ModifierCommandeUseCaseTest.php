@@ -194,7 +194,15 @@ final class ModifierCommandeUseCaseTest extends KernelTestCase
             'testeur.modif-numero-vide',
         );
 
-        self::assertMatchesRegularExpression('/^BC-1-2026-08-\d{4}$/', (string) $resultat->commande->getNumeroBonCommande());
+        // Le numéro auto-généré est basé sur la date SYSTÈME au moment de
+        // l'exécution (`GenerateurNumeroBonCommandeCas1::generer($idMagasin, $maintenant)`,
+        // appelé avec "maintenant" par `ModifierCommandeUseCase`, jamais avec
+        // `dateCommande` qui reste une date métier saisissable/antidatée) —
+        // PAS la date de la commande ci-dessus (2026-08-01, fixe). Regex
+        // année/mois calculée dynamiquement pour ne pas casser au
+        // changement de mois (même correctif que `CommandeListeRenduControllerTest`).
+        $anneeMoisAttendu = (new \DateTimeImmutable())->format('Y-m');
+        self::assertMatchesRegularExpression('/^BC-1-'.$anneeMoisAttendu.'-\d{4}$/', (string) $resultat->commande->getNumeroBonCommande());
     }
 
     public function testRefuseLaModificationSiUnBonDeLivraisonExisteDeja(): void
