@@ -11,30 +11,28 @@
         {% endfor %}
     {% endfor %}
 
-    <p><a href="{{ path('edition_imprimer_entree_stock', { id: entreeStock.idEntreeStock }) }}" target="_blank">Imprimer</a></p>
+    <div class="skh-summary skh-summary--lg">
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Référence de livraison</span>
+            <span class="skh-summary__value">{{ entreeStock.refLivraison }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Fournisseur</span>
+            <span class="skh-summary__value">{{ entreeStock.fournisseur ? entreeStock.fournisseur.nomFournisseur : '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Magasin</span>
+            <span class="skh-summary__value">{{ magasin ? magasin.nomMagasin : '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Date d'approvisionnement</span>
+            <span class="skh-summary__value">{{ entreeStock.dateAppro ? entreeStock.dateAppro|date('d/m/Y') : '—' }}</span>
+        </div>
+    </div>
 
-    <table class="table">
-        <tbody>
-            <tr>
-                <th>Référence de livraison</th>
-                <td>{{ entreeStock.refLivraison }}</td>
-            </tr>
-            <tr>
-                <th>Fournisseur</th>
-                <td>{{ entreeStock.fournisseur ? entreeStock.fournisseur.nomFournisseur : '—' }}</td>
-            </tr>
-            <tr>
-                <th>Magasin</th>
-                <td>{{ magasin ? magasin.nomMagasin : '—' }}</td>
-            </tr>
-            <tr>
-                <th>Date d'approvisionnement</th>
-                <td>{{ entreeStock.dateAppro ? entreeStock.dateAppro|date('Y-m-d') : '—' }}</td>
-            </tr>
-        </tbody>
-    </table>
+    <div class="skh-doc-section">Produits</div>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Référence</th>
@@ -53,12 +51,18 @@
         </tbody>
     </table>
 
-    {% if is_granted('MODIFIER_ANNULER_ENTREE_STOCK') %}
-        <a href="{{ path('entree_stock_modifier', { id: entreeStock.idEntreeStock }) }}" class="btn btn-primary">Modifier</a>
+    <div class="skh-actions">
+        <a href="{{ path('edition_imprimer_entree_stock', { id: entreeStock.idEntreeStock }) }}" target="_blank" class="skh-btn skh-btn-secondary">Imprimer</a>
 
-        <form method="post" action="{{ path('entree_stock_annuler', { id: entreeStock.idEntreeStock }) }}" onsubmit="return confirm('Confirmer l\'annulation de cette entrée de stock ? Le stock sera restocké en sens inverse, et l\'entrée définitivement supprimée.');">
-            <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-annuler-' ~ entreeStock.idEntreeStock) }}">
-            <button type="submit" class="btn btn-danger">Annuler cette entrée</button>
-        </form>
-    {% endif %}
+        {% if is_granted('MODIFIER_ANNULER_ENTREE_STOCK') %}
+            <a href="{{ path('entree_stock_modifier', { id: entreeStock.idEntreeStock }) }}" class="skh-btn skh-btn-primary">Modifier</a>
+
+            <form method="post" action="{{ path('entree_stock_annuler', { id: entreeStock.idEntreeStock }) }}"
+                  data-controller="confirmation" data-confirmation-message-value="Confirmer l'annulation de cette entrée de stock ? Le stock sera restocké en sens inverse, et l'entrée définitivement supprimée."
+                  data-action="submit->confirmation#confirmer">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-annuler-' ~ entreeStock.idEntreeStock) }}">
+                <button type="submit" class="skh-btn skh-btn-danger">Annuler cette entrée</button>
+            </form>
+        {% endif %}
+    </div>
 {% endblock %}
