@@ -46,27 +46,31 @@
             partielle comme pour une livraison complète.
         #}
         <form method="post" class="skh-form skh-form--large">
-            <div class="skh-row">
-                <div class="skh-field">
-                    <label class="skh-label" for="inputDateLivraison">Date de livraison</label>
-                    <input type="date" name="date_livraison" id="inputDateLivraison" class="skh-input" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
-                </div>
+            <div class="skh-form-section">
+                <div class="skh-form-section__body">
+                    <div class="skh-row">
+                        <div class="skh-field">
+                            <label class="skh-label" for="inputDateLivraison">Date de livraison</label>
+                            <input type="date" name="date_livraison" id="inputDateLivraison" class="skh-input" value="{{ donnees and donnees.dateLivraison ? donnees.dateLivraison|date('Y-m-d') : 'now'|date('Y-m-d') }}" required>
+                        </div>
 
-                <div class="skh-field">
-                    <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison</label>
-                    <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
-                </div>
-            </div>
+                        <div class="skh-field">
+                            <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison</label>
+                            <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+                        </div>
+                    </div>
 
-            <div class="skh-row">
-                <div class="skh-field">
-                    <label class="skh-label" for="inputNumFacture">N° de facture <span class="skh-label__optional">(optionnel)</span></label>
-                    <input type="text" name="num_facture" id="inputNumFacture" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
-                </div>
+                    <div class="skh-row">
+                        <div class="skh-field">
+                            <label class="skh-label" for="inputNumFacture">N° de facture <span class="skh-label__optional">(optionnel)</span></label>
+                            <input type="text" name="num_facture" id="inputNumFacture" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numFacture : '' }}">
+                        </div>
 
-                <div class="skh-field">
-                    <label class="skh-label" for="inputNumProforma">N° proforma <span class="skh-label__optional">(optionnel)</span></label>
-                    <input type="text" name="num_proforma" id="inputNumProforma" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
+                        <div class="skh-field">
+                            <label class="skh-label" for="inputNumProforma">N° proforma <span class="skh-label__optional">(optionnel)</span></label>
+                            <input type="text" name="num_proforma" id="inputNumProforma" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numProforma : '' }}">
+                        </div>
+                    </div>
                 </div>
             </div>
 
