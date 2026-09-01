@@ -5,18 +5,27 @@
 {% block body %}
     <h1>Bon de commande enregistré</h1>
 
-    <p>
-        N° <strong>{{ commande.numeroBonCommande }}</strong> —
-        client : <strong>{{ commande.client ? commande.client.nom : '—' }}</strong> —
-        date : <strong>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</strong>
-    </p>
+    <div class="skh-summary skh-summary--lg">
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">N° de bon de commande</span>
+            <span class="skh-summary__value">{{ commande.numeroBonCommande }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Client</span>
+            <span class="skh-summary__value">{{ commande.client ? commande.client.nom : '—' }}</span>
+        </div>
+        <div class="skh-summary__row">
+            <span class="skh-summary__label">Date de la commande</span>
+            <span class="skh-summary__value">{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</span>
+        </div>
+    </div>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Produit</th>
                 <th>Stock disponible</th>
-                <th>Quantité</th>
+                <th>Qté</th>
             </tr>
         </thead>
         <tbody>
@@ -32,7 +41,9 @@
 
     <p>Voulez-vous enregistrer le Bon de Livraison maintenant ?</p>
 
-    <a class="btn btn-primary" href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}">Oui, livrer maintenant</a>
-    <a class="btn btn-secondary" href="{{ path('commande_nouveau') }}">Non, plus tard</a>
-    <a class="btn btn-secondary" href="{{ path('commande_modifier', { id: commande.idCommande }) }}">Modifier</a>
+    <div class="skh-actions">
+        <a class="skh-btn skh-btn-primary" href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}">Oui, livrer maintenant</a>
+        <a class="skh-btn skh-btn-secondary" href="{{ path('commande_nouveau') }}">Non, plus tard</a>
+        <a class="skh-btn skh-btn-secondary" href="{{ path('commande_modifier', { id: commande.idCommande }) }}">Modifier</a>
+    </div>
 {% endblock %}

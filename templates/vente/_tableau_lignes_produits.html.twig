@@ -4,29 +4,33 @@
    chargement, sans recharger via l'autocomplete), `stocksInitiaux` (array<string, string>
    indexé par idProduit — le stock n'est pas porté par `Produit` mais par l'entité `Stock`
    séparée, voir `CommandeController::modifier()`). #}
-<div class="skh-form-section" data-controller="ligne-produit"
+<div data-controller="ligne-produit"
      data-ligne-produit-nom-champ-value="{{ nomChampLignes }}"
      data-action="autocomplete:selection->ligne-produit#ajouterDepuisSelection">
-    <div class="skh-form-section__header">Produits</div>
-    <div class="skh-form-section__body">
-        {# `champRecherche` est un `target` (pas un `outlet`) déclaré dans
-           `ligne_produit_controller.js` : la div ci-dessous est bien dans le
-           même arbre DOM que `data-controller="ligne-produit"` (la zone
-           ci-dessus), un target scoped classique suffit donc — voir la note
-           de l'implémenteur au brief de la Tâche 8. #}
-        <div class="position-relative" data-recherche-produit data-controller="autocomplete"
-             data-ligne-produit-target="champRecherche"
-             data-autocomplete-url-value="{{ path('vente_recherche_produits') }}"
-             data-autocomplete-min-length-value="3"
-             data-autocomplete-champs-affiches="reference,libelle,quantiteStock"
-             data-action="input->autocomplete#saisie keydown->autocomplete#clavier focusout->autocomplete#perteFocus">
-            <input type="text" class="skh-input" autocomplete="off"
-                   placeholder="Rechercher un produit par référence ou libellé (3 caractères min.)"
-                   data-autocomplete-target="input">
-            <input type="hidden" data-autocomplete-target="hidden">
-            <ul class="skh-autocomplete-menu dropdown-menu position-absolute w-100" data-autocomplete-target="liste" role="listbox"></ul>
-        </div>
+    {# `champRecherche` est un `target` (pas un `outlet`) déclaré dans
+       `ligne_produit_controller.js` : le champ ci-dessous reste dans le même
+       arbre DOM que `data-controller="ligne-produit"` (le conteneur
+       ci-dessus englobe maintenant le champ ET le widget "Produits", pas
+       seulement le widget) — un target scoped classique suffit donc, voir
+       la note de l'implémenteur au brief de la Tâche 8. Positionné avant le
+       widget (hors de `.skh-form-section`), demande du porteur de projet
+       2026-09-01. #}
+    <div class="position-relative" data-recherche-produit data-controller="autocomplete"
+         data-ligne-produit-target="champRecherche"
+         data-autocomplete-url-value="{{ path('vente_recherche_produits') }}"
+         data-autocomplete-min-length-value="3"
+         data-autocomplete-champs-affiches="reference,libelle,quantiteStock"
+         data-action="input->autocomplete#saisie keydown->autocomplete#clavier focusout->autocomplete#perteFocus">
+        <input type="text" class="skh-input" autocomplete="off"
+               placeholder="Rechercher un produit par référence ou libellé (3 caractères min.)"
+               data-autocomplete-target="input">
+        <input type="hidden" data-autocomplete-target="hidden">
+        <ul class="skh-autocomplete-menu dropdown-menu position-absolute w-100" data-autocomplete-target="liste" role="listbox"></ul>
+    </div>
 
+    <div class="skh-form-section">
+        <div class="skh-form-section__header">Produits</div>
+        <div class="skh-form-section__body">
         <table class="table table-striped skh-table-lignes" data-ligne-produit-target="corps-conteneur">
             <thead>
                 <tr>
@@ -86,5 +90,6 @@
                 </td>
             </tr>
         </template>
+        </div>
     </div>
 </div>
