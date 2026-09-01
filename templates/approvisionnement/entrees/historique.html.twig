@@ -58,22 +58,22 @@
     <table class="skh-table">
         <thead>
             <tr>
-                <th>Référence de livraison</th>
                 <th>Date d'approvisionnement</th>
-                <th>Fournisseur</th>
-                <th>Magasin</th>
+                <th>Référence de livraison</th>
+                <th>Libellé</th>
+                <th>Quantité</th>
                 <th></th>
             </tr>
         </thead>
         <tbody>
-            {% for entree in entrees %}
+            {% for ligne in lignes %}
                 <tr>
-                    <td>{{ entree.refLivraison }}</td>
-                    <td>{{ entree.dateAppro ? entree.dateAppro|date('d/m/Y') : '—' }}</td>
-                    <td>{{ entree.fournisseur ? entree.fournisseur.nomFournisseur : '—' }}</td>
-                    <td>{{ magasinsParId[entree.idMagasin] is defined ? magasinsParId[entree.idMagasin].nomMagasin : entree.idMagasin }}</td>
+                    <td>{{ ligne.entreeStock.dateAppro ? ligne.entreeStock.dateAppro|date('d/m/Y') : '—' }}</td>
+                    <td>{{ ligne.entreeStock.refLivraison }}</td>
+                    <td>{{ ligne.libelle }}</td>
+                    <td>{{ ligne.quantite }}</td>
                     <td class="skh-table-actions">
-                        <a class="skh-icon-btn" href="{{ path('entree_stock_afficher', { id: entree.idEntreeStock }) }}" title="Détail" aria-label="Détail">
+                        <a class="skh-icon-btn" href="{{ path('entree_stock_afficher', { id: ligne.entreeStock.idEntreeStock }) }}" title="Détail" aria-label="Détail">
                             <i class="bi bi-eye" aria-hidden="true"></i>
                         </a>
                     </td>
@@ -85,4 +85,22 @@
             {% endfor %}
         </tbody>
     </table>
+
+    {# Pagination simple (page/taille fixe), liens précédent/suivant
+       uniquement — pas de numérotation totale (pas de COUNT() séparé, voir
+       docblock de EntreeStockController::historique()). Les filtres actifs
+       sont reportés tels quels sur chaque lien pour ne pas les perdre en
+       changeant de page. #}
+    {% include '_pagination.html.twig' with {
+        nomRoute: 'entree_stock_historique',
+        parametresRoute: {
+            id_fournisseur: filtreIdFournisseur,
+            id_magasin: filtreIdMagasin,
+            ref_livraison: filtreRefLivraison,
+            date_debut: filtreDateDebut,
+            date_fin: filtreDateFin,
+        },
+        page: page,
+        pageSuivanteExiste: pageSuivanteExiste,
+    } %}
 {% endblock %}

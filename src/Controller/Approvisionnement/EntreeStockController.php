@@ -24,7 +24,6 @@ use App\Infrastructure\Repository\EntreeStockRepository;
 use App\Infrastructure\Repository\FournisseurRepository;
 use App\Infrastructure\Repository\LigneEntreStockRepository;
 use App\Infrastructure\Repository\MagasinRepository;
-use App\Infrastructure\Repository\MouvementStockRepository;
 use App\Infrastructure\Repository\ProduitRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -72,6 +71,13 @@ final class EntreeStockController extends AbstractController
      * supplémentaire sur cet écran.
      */
     private const NOMBRE_LIGNES_FORMULAIRE = 10;
+
+    /**
+     * Taille de page de l'écran d'historique — même valeur que
+     * `ProduitController::TAILLE_PAGE` (aucune raison métier d'en avoir une
+     * différente), nommée séparément pour ne pas coupler les deux écrans.
+     */
+    private const TAILLE_PAGE_HISTORIQUE = 50;
 
     #[Route('/entrees-stock/nouveau', name: 'entree_stock_nouveau', methods: ['GET', 'POST'])]
     public function formulaire(
@@ -197,17 +203,18 @@ final class EntreeStockController extends AbstractController
      * de l'entrée à un utilisateur qui n'a pas le droit de la voir) si
      * l'entrée est hors périmètre.
      *
-     * UC-M3-03 (Tâche 4) : ce récapitulatif porte aussi les mouvements de
-     * stock générés par l'entrée (`ENTREE_STOCK`), point d'entrée « détail »
-     * référencé par l'écran d'historique.
+     * UC-M3-03 (Tâche 4) : ce récapitulatif est aussi le point d'entrée
+     * « détail » référencé par l'écran d'historique. Les mouvements de stock
+     * générés par l'entrée ne sont PLUS affichés ici (demande du porteur de
+     * projet, 2026-09-01) — écran de saisie/consultation d'approvisionnement,
+     * pas un écran d'audit (la piste d'audit complète reste consultable
+     * ailleurs, réservée à l'administrateur).
      */
     #[Route('/entrees-stock/{id}', name: 'entree_stock_afficher', methods: ['GET'], requirements: ['id' => '\d+'])]
     public function afficher(
         string $id,
         EntreeStockRepository $entreeStockRepository,
         LigneEntreStockRepository $ligneEntreStockRepository,
-        MouvementStockRepository $mouvementStockRepository,
-        MagasinRepository $magasinRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         // UC-M3-03 (Tâche 4) : ce récapitulatif est maintenant AUSSI le point
@@ -232,13 +239,15 @@ final class EntreeStockController extends AbstractController
             throw $this->createNotFoundException('Entrée de stock introuvable.');
         }
 
-        $this->verifierPerimetre($entreeStock, $perimetreMagasinResolver);
+        $lignes = $ligneEntreStockRepository->trouverParEntree($entreeStock);
+        $magasin = $ligneEntreStockRepository->resoudreMagasin($lignes);
+
+        $this->verifierPerimetre($magasin, $perimetreMagasinResolver);
 
         return $this->render('approvisionnement/entrees/afficher.html.twig', [
             'entreeStock' => $entreeStock,
-            'lignes' => $ligneEntreStockRepository->trouverParEntree($entreeStock),
-            'mouvements' => $mouvementStockRepository->trouverParDocumentSource('ENTREE_STOCK', (string) $entreeStock->getIdEntreeStock()),
-            'magasin' => $magasinRepository->find($entreeStock->getIdMagasin()),
+            'lignes' => $lignes,
+            'magasin' => $magasin,
         ]);
     }
 
@@ -254,6 +263,7 @@ final class EntreeStockController extends AbstractController
         string $id,
         Request $request,
         EntreeStockRepository $entreeStockRepository,
+        LigneEntreStockRepository $ligneEntreStockRepository,
         ModifierAnnulerEntreeStockUseCase $useCase,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
@@ -274,7 +284,8 @@ final class EntreeStockController extends AbstractController
         // périmètre réponde 404 même si l'appelant ne connaît/ne peut pas
         // fournir de jeton CSRF valide pour cet `id` (il n'a jamais pu
         // charger la page qui l'aurait généré).
-        $this->verifierPerimetre($entreeStock, $perimetreMagasinResolver);
+        $magasin = $ligneEntreStockRepository->resoudreMagasin($ligneEntreStockRepository->trouverParEntree($entreeStock));
+        $this->verifierPerimetre($magasin, $perimetreMagasinResolver);
 
         if (!$this->isCsrfTokenValid('entree-stock-annuler-'.$id, (string) $request->request->get('_csrf_token'))) {
             throw $this->createAccessDeniedException('Jeton CSRF invalide.');
@@ -307,9 +318,10 @@ final class EntreeStockController extends AbstractController
      * valeurs (POST).
      *
      * Contrairement au formulaire de création (`formulaire()`), LE MAGASIN
-     * N'EST PAS RESSAISISSABLE ici : il reste celui de l'entrée d'origine
-     * (`EntreeStock::getIdMagasin()`), jamais lu depuis la requête. Une
-     * entrée de stock modifiée reste rattachée au même magasin — aucun cas
+     * N'EST PAS RESSAISISSABLE ici : il reste celui de l'entrée d'origine,
+     * résolu via ses lignes (`LigneEntreStockRepository::resoudreMagasin()`),
+     * jamais lu depuis la requête. Une entrée de stock modifiée reste
+     * rattachée au même magasin — aucun cas
      * d'usage documenté (SFD UC-M3-02) ne demande de la transférer vers un
      * autre magasin au passage, et fixer le magasin ainsi élimine tout le
      * mécanisme GET/query-string de rechargement du sélecteur (et le bug
@@ -324,7 +336,6 @@ final class EntreeStockController extends AbstractController
         ModifierAnnulerEntreeStockUseCase $useCase,
         EntreeStockRepository $entreeStockRepository,
         LigneEntreStockRepository $ligneEntreStockRepository,
-        MagasinRepository $magasinRepository,
         FournisseurRepository $fournisseurRepository,
         ProduitRepository $produitRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
@@ -337,12 +348,19 @@ final class EntreeStockController extends AbstractController
             throw $this->createNotFoundException('Entrée de stock introuvable.');
         }
 
+        // Lignes chargées AVANT le contrôle de périmètre : le magasin réel
+        // de l'entrée en dérive (CLAUDE.md, cf. docblock de
+        // `LigneEntreStockRepository::resoudreMagasin()`) — `EntreeStock.IDMagasin`
+        // n'est pas fiable. Réutilisées telles quelles plus bas pour le
+        // rendu (même `id`, donc mêmes lignes, y compris après un rechargement
+        // sur exception).
+        $lignesExistantes = $ligneEntreStockRepository->trouverParEntree($entreeStock);
+        $magasin = $ligneEntreStockRepository->resoudreMagasin($lignesExistantes);
+
         // Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : même
         // contrôle que `afficher()`/`annuler()`, avant tout traitement
         // (GET comme POST).
-        $this->verifierPerimetre($entreeStock, $perimetreMagasinResolver);
-
-        $magasin = $magasinRepository->find($entreeStock->getIdMagasin());
+        $this->verifierPerimetre($magasin, $perimetreMagasinResolver);
 
         $erreurs = [];
         $commande = null;
@@ -353,7 +371,7 @@ final class EntreeStockController extends AbstractController
             }
 
             $commande = new SaisirEntreeStockCommande(
-                idMagasin: $entreeStock->getIdMagasin(),
+                idMagasin: $magasin?->getIdMagasin(),
                 idFournisseur: $this->valeurOuNull($request, 'id_fournisseur'),
                 refLivraison: (string) $request->request->get('ref_livraison'),
                 dateAppro: $this->dateOuNull($request, 'date_appro'),
@@ -398,8 +416,6 @@ final class EntreeStockController extends AbstractController
             }
         }
 
-        $lignesExistantes = $ligneEntreStockRepository->trouverParEntree($entreeStock);
-
         return $this->render('approvisionnement/entrees/modifier.html.twig', [
             'entreeStock' => $entreeStock,
             'commande' => $commande,
@@ -420,13 +436,12 @@ final class EntreeStockController extends AbstractController
      * `$request->query` (GET), dates au format `YYYY-MM-DD` interprétées
      * comme début/fin de journée.
      *
-     * Détail (lignes + mouvements générés) : chaque ligne renvoie vers
-     * `entree_stock_afficher` — pas de doublon d'écran ici, décision de
-     * l'implémenteur documentée dans le rapport de tâche (brief : « le
-     * listing courant et l'historique de recherche peuvent être le même
-     * écran... » ne s'applique pas directement ici puisque `formulaire()`
-     * ne liste rien ; c'est `afficher()`, déjà l'écran de détail T22/T21,
-     * qui joue ce rôle).
+     * Détail : chaque ligne renvoie vers `entree_stock_afficher` — pas de
+     * doublon d'écran ici, décision de l'implémenteur documentée dans le
+     * rapport de tâche (brief : « le listing courant et l'historique de
+     * recherche peuvent être le même écran... » ne s'applique pas
+     * directement ici puisque `formulaire()` ne liste rien ; c'est
+     * `afficher()`, déjà l'écran de détail T22/T21, qui joue ce rôle).
      *
      * Cloisonnement (décision #8) : `EntreeStockRepository::rechercherHistorique()`
      * filtre par `$perimetre` (non-administrateur → uniquement les
@@ -435,11 +450,23 @@ final class EntreeStockController extends AbstractController
      * formulaire de filtre est lui aussi restreint (`magasinsVisiblesPar()`)
      * pour qu'un magasinier ne puisse même pas TENTER de filtrer sur un
      * autre magasin.
+     *
+     * Pagination (demande du porteur de projet, 2026-09-01) — même patron
+     * que les autres listes déjà paginées du projet (`ProduitController::liste()`) :
+     * `?page=`, taille fixe, `self::TAILLE_PAGE + 1` LIGNES (pas entrées,
+     * cf. `LigneEntreStockRepository::trouverParEntreesPagine()`) demandées
+     * pour détecter une page suivante sans `COUNT()` séparé.
+     * `EntreeStockRepository::rechercherHistorique()` reste appelée SANS
+     * limite/offset — elle résout uniquement l'ensemble des entrées
+     * autorisées par les filtres/le périmètre (borné, ~500 lignes sur les
+     * données actuelles, aucun `COUNT()` non plus), la pagination réelle
+     * s'appliquant ensuite au niveau ligne.
      */
     #[Route('/entrees-stock', name: 'entree_stock_historique', methods: ['GET'])]
     public function historique(
         Request $request,
         EntreeStockRepository $entreeStockRepository,
+        LigneEntreStockRepository $ligneEntreStockRepository,
         MagasinRepository $magasinRepository,
         FournisseurRepository $fournisseurRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
@@ -470,15 +497,30 @@ final class EntreeStockController extends AbstractController
 
         $magasinsVisibles = $this->magasinsVisiblesPar($perimetre, $magasinRepository);
 
-        $magasinsParId = [];
-        foreach ($magasinsVisibles as $magasinVisible) {
-            $magasinsParId[(string) $magasinVisible->getIdMagasin()] = $magasinVisible;
+        // Demande du porteur de projet (2026-09-01) : l'écran affiche
+        // désormais une ligne de tableau par PRODUIT approvisionné (date +
+        // référence de livraison de l'en-tête, répétées sur chaque ligne),
+        // pas une ligne par entrée — pagination au niveau ligne (une seule
+        // entrée peut porter des centaines de lignes).
+        $page = max(1, (int) $request->query->get('page', '1'));
+        $offset = ($page - 1) * self::TAILLE_PAGE_HISTORIQUE;
+
+        $lignes = $ligneEntreStockRepository->trouverParEntreesPagine(
+            $entrees,
+            limite: self::TAILLE_PAGE_HISTORIQUE + 1,
+            offset: $offset,
+        );
+
+        $pageSuivanteExiste = count($lignes) > self::TAILLE_PAGE_HISTORIQUE;
+        if ($pageSuivanteExiste) {
+            $lignes = array_slice($lignes, 0, self::TAILLE_PAGE_HISTORIQUE);
         }
 
         return $this->render('approvisionnement/entrees/historique.html.twig', [
-            'entrees' => $entrees,
+            'lignes' => $lignes,
+            'page' => $page,
+            'pageSuivanteExiste' => $pageSuivanteExiste,
             'magasins' => $magasinsVisibles,
-            'magasinsParId' => $magasinsParId,
             'fournisseurs' => $fournisseurRepository->findBy([], ['nomFournisseur' => 'ASC']),
             'filtreIdFournisseur' => $idFournisseurFiltre,
             'filtreIdMagasin' => $idMagasinFiltre,
@@ -494,14 +536,26 @@ final class EntreeStockController extends AbstractController
      * même patron que `ProduitController::formulaire()` (finding I-1, revue
      * finale M2) — `createNotFoundException()`, jamais un 403, pour ne pas
      * confirmer l'existence de l'entrée à un utilisateur hors périmètre.
+     *
+     * Prend le magasin déjà RÉSOLU par l'appelant
+     * (`LigneEntreStockRepository::resoudreMagasin()`, dérivé du produit —
+     * jamais `EntreeStock.IDMagasin`, non fiable) plutôt que l'entrée elle-même,
+     * pour ne calculer qu'une fois le magasin déjà nécessaire à l'affichage.
+     * `null` (entrée sans ligne exploitable) est refusé à tout
+     * non-administrateur — un administrateur, lui, voit tout quel que soit
+     * le résultat de la résolution.
      */
-    private function verifierPerimetre(EntreeStock $entreeStock, PerimetreMagasinResolver $perimetreMagasinResolver): void
+    private function verifierPerimetre(?Magasin $magasin, PerimetreMagasinResolver $perimetreMagasinResolver): void
     {
         /** @var User $utilisateur */
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        if (!$perimetre->peutVoirMagasin((string) $entreeStock->getIdMagasin())) {
+        if ($perimetre->estAdministrateur) {
+            return;
+        }
+
+        if (!$magasin instanceof Magasin || !$perimetre->peutVoirMagasin((string) $magasin->getIdMagasin())) {
             throw $this->createNotFoundException('Entrée de stock introuvable.');
         }
     }

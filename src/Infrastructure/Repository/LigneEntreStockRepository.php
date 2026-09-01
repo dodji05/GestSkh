@@ -6,6 +6,7 @@ namespace App\Infrastructure\Repository;
 
 use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\LigneEntreStock;
+use App\Domain\Entity\Magasin;
 use App\Domain\Entity\Produit;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -76,5 +77,79 @@ class LigneEntreStockRepository extends ServiceEntityRepository
             ->addOrderBy('l.idLigneEntreStock', 'ASC')
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * Magasin réel d'une entrée de stock, dérivé du produit de sa première
+     * ligne — `EntreeStock.IDMagasin` est une FK logique legacy (dictionnaire
+     * A.5) jamais alimentée côté WinDev (100% des entrées legacy portent 0,
+     * constaté en base) : même principe que `MouvementStock.IDMagasin`
+     * (CLAUDE.md, § Invariants du stock), le magasin vient TOUJOURS du
+     * produit, jamais de l'en-tête du document. Une entrée n'a jamais de
+     * lignes multi-magasins (RG-APP-05 à la saisie ; vérifié aussi
+     * empiriquement sur les données legacy — aucun contre-exemple).
+     *
+     * @param list<LigneEntreStock> $lignes lignes déjà chargées de CETTE
+     *                                      entrée (`trouverParEntree()`),
+     *                                      pour éviter une requête de plus
+     */
+    public function resoudreMagasin(array $lignes): ?Magasin
+    {
+        return ($lignes[0] ?? null)?->getProduit()?->getMagasin();
+    }
+
+    /**
+     * Variante en lot ET PAGINÉE de `trouverParEntree()` — l'écran
+     * d'historique (UC-M3-03) affiche une ligne de tableau par PRODUIT
+     * approvisionné (référence de livraison + date répétées depuis
+     * l'en-tête, libellé + quantité depuis la ligne), jamais une ligne par
+     * entrée : `$entrees` (déjà filtrées/cloisonnées par
+     * `EntreeStockRepository::rechercherHistorique()`) borne le résultat
+     * aux bonnes entrées, mais la pagination (`$limite`/`$offset`) s'applique
+     * ICI, au niveau LIGNE — indispensable puisqu'une seule entrée peut
+     * porter des centaines de lignes (constaté en base : jusqu'à 820 sur une
+     * entrée), une pagination par entrée ne bornerait donc pas la taille
+     * réelle d'une page.
+     *
+     * Retour à PLAT (`list<LigneEntreStock>`, pas groupé par entrée) : c'est
+     * directement la forme attendue par le gabarit, une ligne d'affichage
+     * par élément du tableau.
+     *
+     * Même patron « N+1 lignes » que les autres listes paginées du projet
+     * (ex. `ProduitRepository::listerVisiblesPar()`) : pas de `COUNT()`,
+     * l'appelant demande `$limite + 1` et détecte la page suivante lui-même.
+     *
+     * @param list<EntreeStock> $entrees
+     *
+     * @return list<LigneEntreStock>
+     */
+    public function trouverParEntreesPagine(array $entrees, ?int $limite = null, ?int $offset = null): array
+    {
+        if ([] === $entrees) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('l')
+            ->join('l.entreeStock', 'e')
+            ->addSelect('e')
+            ->andWhere('l.entreeStock IN (:entrees)')
+            ->setParameter('entrees', $entrees)
+            // `e.idEntreeStock` en clé de tri secondaire : deux entrées
+            // partageant la même `dateAppro` doivent rester dans un ordre
+            // stable d'une page à l'autre (pagination par LIMIT/OFFSET,
+            // sensible à toute ambiguïté de tri).
+            ->orderBy('e.dateAppro', 'DESC')
+            ->addOrderBy('e.idEntreeStock', 'DESC')
+            ->addOrderBy('l.idLigneEntreStock', 'ASC');
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
+        }
+
+        return $qb->getQuery()->getResult();
     }
 }

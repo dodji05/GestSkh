@@ -6,9 +6,11 @@ namespace App\Infrastructure\Repository;
 
 use App\Domain\Entity\EntreeStock;
 use App\Domain\Entity\Fournisseur;
+use App\Domain\Entity\LigneEntreStock;
 use App\Domain\Entity\Magasin;
 use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\Query\Expr\Join;
 use Doctrine\Persistence\ManagerRegistry;
 
 class EntreeStockRepository extends ServiceEntityRepository
@@ -47,10 +49,16 @@ class EntreeStockRepository extends ServiceEntityRepository
      * la liste déroulante restreinte côté contrôleur), les deux conditions
      * se contrediraient et ne renverraient aucune ligne — pas de fuite.
      *
-     * `EntreeStock.IDMagasin` est une FK logique (bigint, sans relation
-     * Doctrine réelle — Dictionnaire A.5) : le filtre compare directement la
-     * valeur scalaire de `Magasin::getIdMagasin()`, pas une jointure
-     * d'entité.
+     * `EntreeStock.IDMagasin` (FK logique, Dictionnaire A.5) N'EST PAS
+     * UTILISÉE ICI : constaté en base, 100% des entrées existantes (données
+     * legacy WinDev) portent `0`, jamais alimentée par cette application
+     * legacy — un filtre dessus renverrait TOUJOURS un résultat vide pour
+     * tout non-administrateur. Même principe que `MouvementStock.IDMagasin`
+     * (CLAUDE.md, § Invariants du stock) : le magasin réel vient du produit
+     * de chaque ligne (`LigneEntreStock.produit.magasin`), d'où la jointure
+     * ci-dessous dès qu'un filtre par magasin (cloisonnement ou explicite)
+     * est nécessaire. `distinct()` : une entrée a plusieurs lignes, la
+     * jointure multiplierait sinon les résultats.
      *
      * @return list<EntreeStock>
      */
@@ -69,19 +77,27 @@ class EntreeStockRepository extends ServiceEntityRepository
         $qb = $this->createQueryBuilder('e')
             ->orderBy('e.dateAppro', 'DESC');
 
-        if (null !== $perimetre && !$perimetre->estAdministrateur) {
-            $qb->andWhere('e.idMagasin IN (:idsMagasinsVisibles)')
-                ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        $filtreParMagasinNecessaire = (null !== $perimetre && !$perimetre->estAdministrateur) || null !== $magasin;
+
+        if ($filtreParMagasinNecessaire) {
+            $qb->distinct()
+                ->join(LigneEntreStock::class, 'l', Join::WITH, 'l.entreeStock = e')
+                ->join('l.produit', 'p');
+
+            if (null !== $perimetre && !$perimetre->estAdministrateur) {
+                $qb->andWhere('IDENTITY(p.magasin) IN (:idsMagasinsVisibles)')
+                    ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+            }
+
+            if (null !== $magasin) {
+                $qb->andWhere('p.magasin = :magasinFiltre')
+                    ->setParameter('magasinFiltre', $magasin);
+            }
         }
 
         if (null !== $fournisseur) {
             $qb->andWhere('e.fournisseur = :fournisseur')
                 ->setParameter('fournisseur', $fournisseur);
-        }
-
-        if (null !== $magasin) {
-            $qb->andWhere('e.idMagasin = :idMagasin')
-                ->setParameter('idMagasin', $magasin->getIdMagasin());
         }
 
         if (null !== $dateDebut) {

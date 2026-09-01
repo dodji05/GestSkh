@@ -212,6 +212,118 @@ final class EntreeStockControllerTest extends WebTestCase
     }
 
     /**
+     * Demande du porteur de projet (2026-09-01) : `EntreeStockController::afficher()`
+     * ne doit plus afficher les mouvements de stock générés par l'entrée —
+     * écran de saisie/consultation d'approvisionnement, pas un écran
+     * d'audit. Les lignes (référence/libellé/quantité) restent affichées.
+     */
+    public function testAfficherNeMontrePlusLesMouvementsDeStock(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $admin = $this->creerUtilisateurJetable('t-sans-mouvements', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $produit = $this->creerProduitJetable($magasin1);
+        $entree = $this->creerEntreeStockJetable($magasin1, $produit);
+
+        $crawler = $this->client->request('GET', '/entrees-stock/'.$entree->getIdEntreeStock());
+        self::assertResponseIsSuccessful();
+
+        $texte = $crawler->text();
+        self::assertStringNotContainsString('Mouvements de stock', $texte, 'La section des mouvements de stock ne doit plus être affichée.');
+        self::assertStringContainsString((string) $produit->getReference(), $texte, 'Les lignes (référence du produit) doivent rester affichées.');
+    }
+
+    /**
+     * Demande du porteur de projet (2026-09-01) : l'écran d'historique
+     * affiche une ligne de tableau par PRODUIT approvisionné (date +
+     * référence de livraison de l'en-tête répétées, libellé + quantité de
+     * la ligne), pas une ligne par entrée — une entrée à deux lignes doit
+     * donc produire DEUX lignes de tableau, chacune avec son propre libellé
+     * et sa propre quantité.
+     */
+    public function testHistoriqueAfficheUneLigneDeTableauParProduitApprovisionne(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
+
+        $admin = $this->creerUtilisateurJetable('t-multi-ligne', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $suffixe = substr(uniqid(), -8);
+        $produitA = $this->creerProduitJetableAvecLibelle($magasin1, 'Produit multi-ligne A '.$suffixe);
+        $produitB = $this->creerProduitJetableAvecLibelle($magasin1, 'Produit multi-ligne B '.$suffixe);
+
+        $fournisseur = new Fournisseur();
+        $fournisseur->setNomFournisseur('Fournisseur multi-ligne '.$suffixe);
+        $this->entityManager->persist($fournisseur);
+        $this->entityManager->flush();
+
+        $refLivraison = 'TMULTI'.$suffixe;
+        $commande = new SaisirEntreeStockCommande(
+            idMagasin: $magasin1->getIdMagasin(),
+            idFournisseur: $fournisseur->getIdFournisseur(),
+            refLivraison: $refLivraison,
+            dateAppro: new \DateTimeImmutable('2026-02-01'),
+            lignes: [
+                new LigneEntreeStockCommande(idProduit: (string) $produitA->getIdProduit(), quantite: '7'),
+                new LigneEntreeStockCommande(idProduit: (string) $produitB->getIdProduit(), quantite: '13'),
+            ],
+        );
+        $this->saisirEntreeStockUseCase->execute($commande, 'testeur.multi-ligne');
+
+        $crawler = $this->client->request('GET', '/entrees-stock', ['ref_livraison' => $refLivraison]);
+        self::assertResponseIsSuccessful();
+
+        $lignesTableau = $crawler->filter('table')->last()->filter('tbody tr');
+        self::assertCount(2, $lignesTableau, 'Une entrée à deux lignes doit produire deux lignes de tableau, pas une seule agrégée.');
+
+        $texteTableau = $crawler->filter('table')->last()->text();
+        self::assertStringContainsString('Produit multi-ligne A '.$suffixe, $texteTableau);
+        self::assertStringContainsString('Produit multi-ligne B '.$suffixe, $texteTableau);
+        self::assertStringContainsString('7', $lignesTableau->eq(0)->text());
+        self::assertStringContainsString('13', $lignesTableau->eq(1)->text());
+    }
+
+    /**
+     * Demande du porteur de projet (2026-09-01) : l'écran d'historique doit
+     * être paginé. La base porte déjà bien plus de 50 lignes d'entrée de
+     * stock legacy (donnée réelle, pas une fixture) — même patron que
+     * les autres tests de cloisonnement de ce fichier, qui s'appuient déjà
+     * sur les magasins 1/2 réellement présents en base plutôt que d'en
+     * créer. Un administrateur, sans filtre, doit voir EXACTEMENT
+     * `TAILLE_PAGE_HISTORIQUE` (50) lignes sur la première page, avec un
+     * lien « page suivante », et une deuxième page distincte et accessible.
+     */
+    public function testHistoriqueEstPagine(): void
+    {
+        $totalLignes = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM LigneEntreStock');
+        self::assertGreaterThan(50, $totalLignes, 'Précondition : la base doit porter plus de 50 lignes d\'entrée de stock pour que ce test ait un sens.');
+
+        $admin = $this->creerUtilisateurJetable('t-pagination', ['ROLE_ADMIN']);
+        $this->client->loginUser($admin);
+
+        $crawlerPage1 = $this->client->request('GET', '/entrees-stock');
+        self::assertResponseIsSuccessful();
+
+        $lignesPage1 = $crawlerPage1->filter('table')->last()->filter('tbody tr');
+        self::assertCount(50, $lignesPage1, 'La première page doit afficher exactement TAILLE_PAGE_HISTORIQUE (50) lignes, pas la totalité.');
+        self::assertStringContainsString('Page suivante', $crawlerPage1->filter('.skh-pagination')->text());
+
+        $crawlerPage2 = $this->client->request('GET', '/entrees-stock', ['page' => '2']);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Page précédente', $crawlerPage2->filter('.skh-pagination')->text());
+
+        self::assertNotSame(
+            $lignesPage1->eq(0)->text(),
+            $crawlerPage2->filter('table')->last()->filter('tbody tr')->eq(0)->text(),
+            'La page 2 doit afficher un contenu différent de la page 1.',
+        );
+    }
+
+    /**
      * Cloisonnement (revue Tâche 3, gap confirmé — décision #8) : un
      * magasinier du magasin 1 ne doit PAS pouvoir accéder à `afficher` d'une
      * entrée du magasin 2, même en devinant/énumérant son `id` — réponse 404
@@ -720,6 +832,19 @@ final class EntreeStockControllerTest extends WebTestCase
             idProduit: null,
             reference: sprintf('T2CTL%s%02d', substr(uniqid(), -10), $this->compteur++),
             libelle: 'Produit jetable EntreeStockControllerTest',
+            description: null,
+            idMagasin: $magasin->getIdMagasin(),
+        );
+
+        return $this->creerProduitUseCase->execute(null, $commande, 'testeur.uc-m3-01-http')->produit;
+    }
+
+    private function creerProduitJetableAvecLibelle(Magasin $magasin, string $libelle): Produit
+    {
+        $commande = new CreerModifierProduitCommande(
+            idProduit: null,
+            reference: sprintf('T2CTL%s%02d', substr(uniqid(), -10), $this->compteur++),
+            libelle: $libelle,
             description: null,
             idMagasin: $magasin->getIdMagasin(),
         );

@@ -5,7 +5,7 @@
 {% block body %}
     <h1>Modifier l'entrée de stock {{ entreeStock.refLivraison }}</h1>
 
-    <p>Magasin : <strong>{{ magasin ? magasin.nomMagasin : entreeStock.idMagasin }}</strong> (non modifiable — CLAUDE.md, le magasin d'un mouvement vient toujours du produit).</p>
+    <p>Magasin : <strong>{{ magasin ? magasin.nomMagasin : '—' }}</strong> (non modifiable — CLAUDE.md, le magasin d'un mouvement vient toujours du produit).</p>
 
     {% if erreurs is not empty %}
         <div class="skh-errors">

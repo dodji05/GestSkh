@@ -25,7 +25,7 @@
             </tr>
             <tr>
                 <th>Magasin</th>
-                <td>{{ magasin ? magasin.nomMagasin : entreeStock.idMagasin }}</td>
+                <td>{{ magasin ? magasin.nomMagasin : '—' }}</td>
             </tr>
             <tr>
                 <th>Date d'approvisionnement</th>
@@ -48,36 +48,6 @@
                     <td>{{ ligne.reference }}</td>
                     <td>{{ ligne.libelle }}</td>
                     <td>{{ ligne.quantite }}</td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-
-    <h2>Mouvements de stock générés</h2>
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Produit</th>
-                <th>Sens</th>
-                <th>Quantité</th>
-                <th>Stock avant</th>
-                <th>Stock après</th>
-                <th>Saisi le</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for mouvement in mouvements %}
-                <tr>
-                    <td>{{ mouvement.produit ? mouvement.produit.reference : '—' }}</td>
-                    <td>{{ mouvement.sens }}</td>
-                    <td>{{ mouvement.quantite }}</td>
-                    <td>{{ mouvement.stockAvant }}</td>
-                    <td>{{ mouvement.stockApres }}</td>
-                    <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
-                </tr>
-            {% else %}
-                <tr>
-                    <td colspan="6">Aucun mouvement de stock rattaché.</td>
                 </tr>
             {% endfor %}
         </tbody>
