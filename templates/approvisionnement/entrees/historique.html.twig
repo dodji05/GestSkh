@@ -6,40 +6,56 @@
     <h1>Historique des approvisionnements</h1>
 
     {% if is_granted('SAISIR_ENTREE_STOCK') %}
-        <p><a href="{{ path('entree_stock_nouveau') }}">Nouvelle entrée de stock</a></p>
+        <div class="skh-toolbar">
+            <a class="skh-btn skh-btn-primary" href="{{ path('entree_stock_nouveau') }}">Nouvelle entrée de stock</a>
+        </div>
     {% endif %}
 
-    <form method="get">
-        <label for="selectFournisseurFiltre">Fournisseur</label>
-        <select name="id_fournisseur" id="selectFournisseurFiltre" class="form-control">
-            <option value="">— Tous —</option>
-            {% for fournisseur in fournisseurs %}
-                <option value="{{ fournisseur.idFournisseur }}" {{ filtreIdFournisseur == fournisseur.idFournisseur ? 'selected' : '' }}>{{ fournisseur.nomFournisseur }}</option>
-            {% endfor %}
-        </select>
+    <form method="get" class="skh-form skh-form--large">
+        <div class="skh-row">
+            <div class="skh-field">
+                <label class="skh-label" for="selectFournisseurFiltre">Fournisseur</label>
+                <select name="id_fournisseur" id="selectFournisseurFiltre" class="skh-select">
+                    <option value="">— Tous —</option>
+                    {% for fournisseur in fournisseurs %}
+                        <option value="{{ fournisseur.idFournisseur }}" {{ filtreIdFournisseur == fournisseur.idFournisseur ? 'selected' : '' }}>{{ fournisseur.nomFournisseur }}</option>
+                    {% endfor %}
+                </select>
+            </div>
 
-        <label for="selectMagasinFiltre">Magasin</label>
-        <select name="id_magasin" id="selectMagasinFiltre" class="form-control">
-            <option value="">— Tous —</option>
-            {% for magasin in magasins %}
-                <option value="{{ magasin.idMagasin }}" {{ filtreIdMagasin == magasin.idMagasin ? 'selected' : '' }}>{{ magasin.nomMagasin }}</option>
-            {% endfor %}
-        </select>
+            <div class="skh-field">
+                <label class="skh-label" for="selectMagasinFiltre">Magasin</label>
+                <select name="id_magasin" id="selectMagasinFiltre" class="skh-select">
+                    <option value="">— Tous —</option>
+                    {% for magasin in magasins %}
+                        <option value="{{ magasin.idMagasin }}" {{ filtreIdMagasin == magasin.idMagasin ? 'selected' : '' }}>{{ magasin.nomMagasin }}</option>
+                    {% endfor %}
+                </select>
+            </div>
 
-        <label for="inputRefLivraisonFiltre">Référence de livraison</label>
-        <input type="text" name="ref_livraison" id="inputRefLivraisonFiltre" class="form-control" maxlength="50" value="{{ filtreRefLivraison }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputRefLivraisonFiltre">Référence de livraison</label>
+                <input type="text" name="ref_livraison" id="inputRefLivraisonFiltre" class="skh-input" maxlength="50" value="{{ filtreRefLivraison }}">
+            </div>
 
-        <label for="inputDateDebut">Depuis le</label>
-        <input type="date" name="date_debut" id="inputDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateDebut">Depuis le</label>
+                <input type="date" name="date_debut" id="inputDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+            </div>
 
-        <label for="inputDateFin">Jusqu'au</label>
-        <input type="date" name="date_fin" id="inputDateFin" class="form-control" value="{{ filtreDateFin }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateFin">Jusqu'au</label>
+                <input type="date" name="date_fin" id="inputDateFin" class="skh-input" value="{{ filtreDateFin }}">
+            </div>
+        </div>
 
-        <button class="btn btn-primary" type="submit">Filtrer</button>
-        <a class="btn btn-link" href="{{ path('entree_stock_historique') }}">Réinitialiser</a>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-secondary" type="submit">Filtrer</button>
+            <a class="skh-btn skh-btn-secondary" href="{{ path('entree_stock_historique') }}">Réinitialiser</a>
+        </div>
     </form>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Référence de livraison</th>
@@ -56,7 +72,11 @@
                     <td>{{ entree.dateAppro ? entree.dateAppro|date('d/m/Y') : '—' }}</td>
                     <td>{{ entree.fournisseur ? entree.fournisseur.nomFournisseur : '—' }}</td>
                     <td>{{ magasinsParId[entree.idMagasin] is defined ? magasinsParId[entree.idMagasin].nomMagasin : entree.idMagasin }}</td>
-                    <td><a href="{{ path('entree_stock_afficher', { id: entree.idEntreeStock }) }}">Détail</a></td>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('entree_stock_afficher', { id: entree.idEntreeStock }) }}" title="Détail" aria-label="Détail">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </a>
+                    </td>
                 </tr>
             {% else %}
                 <tr>
