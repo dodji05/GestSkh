@@ -11,7 +11,7 @@
         {% endfor %}
     {% endfor %}
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>N° provisoire</th>
@@ -28,9 +28,13 @@
                     <td>{{ commande.client ? commande.client.nom : '—' }}</td>
                     <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
                     <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
-                    <td>
-                        <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}">Voir détails</a>
-                        <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}">Régulariser</a>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" title="Voir détails" aria-label="Voir détails">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </a>
+                        <a class="skh-icon-btn" href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}" title="Régulariser" aria-label="Régulariser">
+                            <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                        </a>
                     </td>
                 </tr>
             {% else %}

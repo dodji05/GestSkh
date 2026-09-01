@@ -5,40 +5,56 @@
 {% block body %}
     <h1>Recherche des documents de vente</h1>
 
-    <form method="get">
-        <label for="selectClientFiltre">Client</label>
-        <select name="client" id="selectClientFiltre" class="form-control">
-            <option value="">— Tous —</option>
-            {% for client in clients %}
-                <option value="{{ client.idClient }}" {{ filtreIdClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
-            {% endfor %}
-        </select>
+    <form method="get" class="skh-form skh-form--large">
+        <div class="skh-row">
+            <div class="skh-field">
+                <label class="skh-label" for="selectClientFiltre">Client</label>
+                <select name="client" id="selectClientFiltre" class="skh-select">
+                    <option value="">— Tous —</option>
+                    {% for client in clients %}
+                        <option value="{{ client.idClient }}" {{ filtreIdClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
+                    {% endfor %}
+                </select>
+            </div>
 
-        <label for="selectMagasinFiltre">Magasin</label>
-        <select name="magasin" id="selectMagasinFiltre" class="form-control">
-            <option value="">— Tous —</option>
-            {% for magasin in magasins %}
-                <option value="{{ magasin.idMagasin }}" {{ filtreIdMagasin == magasin.idMagasin ? 'selected' : '' }}>{{ magasin.nomMagasin }}</option>
-            {% endfor %}
-        </select>
+            <div class="skh-field">
+                <label class="skh-label" for="selectMagasinFiltre">Magasin</label>
+                <select name="magasin" id="selectMagasinFiltre" class="skh-select">
+                    <option value="">— Tous —</option>
+                    {% for magasin in magasins %}
+                        <option value="{{ magasin.idMagasin }}" {{ filtreIdMagasin == magasin.idMagasin ? 'selected' : '' }}>{{ magasin.nomMagasin }}</option>
+                    {% endfor %}
+                </select>
+            </div>
 
-        <label for="inputNumeroBonCommande">N° de bon de commande</label>
-        <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="form-control" maxlength="50" value="{{ filtreNumeroBonCommande }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputNumeroBonCommande">N° de bon de commande</label>
+                <input type="text" name="numero_bon_commande" id="inputNumeroBonCommande" class="skh-input" maxlength="50" value="{{ filtreNumeroBonCommande }}">
+            </div>
 
-        <label for="inputNumBlOuFacture">N° de BL ou de facture</label>
-        <input type="text" name="num_bl_ou_facture" id="inputNumBlOuFacture" class="form-control" value="{{ filtreNumBlOuFacture }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputNumBlOuFacture">N° de BL ou de facture</label>
+                <input type="text" name="num_bl_ou_facture" id="inputNumBlOuFacture" class="skh-input" value="{{ filtreNumBlOuFacture }}">
+            </div>
 
-        <label for="inputDateDebut">Depuis le</label>
-        <input type="date" name="date_debut" id="inputDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateDebut">Depuis le</label>
+                <input type="date" name="date_debut" id="inputDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+            </div>
 
-        <label for="inputDateFin">Jusqu'au</label>
-        <input type="date" name="date_fin" id="inputDateFin" class="form-control" value="{{ filtreDateFin }}">
+            <div class="skh-field">
+                <label class="skh-label" for="inputDateFin">Jusqu'au</label>
+                <input type="date" name="date_fin" id="inputDateFin" class="skh-input" value="{{ filtreDateFin }}">
+            </div>
+        </div>
 
-        <button class="btn btn-primary" type="submit">Filtrer</button>
-        <a class="btn btn-link" href="{{ path('vente_recherche_liste') }}">Réinitialiser</a>
+        <div class="skh-actions">
+            <button class="skh-btn skh-btn-secondary" type="submit">Filtrer</button>
+            <a class="skh-btn skh-btn-secondary" href="{{ path('vente_recherche_liste') }}">Réinitialiser</a>
+        </div>
     </form>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>N° de bon de commande</th>
@@ -62,7 +78,11 @@
                     <td>{{ commande.type }}</td>
                     <td>{{ ligneResultat.axeLivraison }}</td>
                     <td>{{ ligneResultat.axeRegularisation }}</td>
-                    <td><a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}">Détail</a></td>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" title="Détail" aria-label="Détail">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </a>
+                    </td>
                 </tr>
             {% else %}
                 <tr>
@@ -77,9 +97,9 @@
        docblock de RechercheVenteController::liste()). Les filtres actifs sont
        reportés tels quels sur chaque lien pour ne pas les perdre en changeant
        de page. #}
-    <nav>
+    <nav class="skh-pagination">
         {% if page > 1 %}
-            <a class="btn btn-link" href="{{ path('vente_recherche_liste', {
+            <a href="{{ path('vente_recherche_liste', {
                 client: filtreIdClient,
                 magasin: filtreIdMagasin,
                 numero_bon_commande: filtreNumeroBonCommande,
@@ -90,10 +110,10 @@
             }) }}">&laquo; Page précédente</a>
         {% endif %}
 
-        <span>Page {{ page }}</span>
+        <span class="skh-pagination__courante">Page {{ page }}</span>
 
         {% if pageSuivanteExiste %}
-            <a class="btn btn-link" href="{{ path('vente_recherche_liste', {
+            <a href="{{ path('vente_recherche_liste', {
                 client: filtreIdClient,
                 magasin: filtreIdMagasin,
                 numero_bon_commande: filtreNumeroBonCommande,

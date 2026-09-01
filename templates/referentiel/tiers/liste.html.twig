@@ -13,9 +13,11 @@
 
     <h2>Clients</h2>
 
-    <p><a class="btn btn-primary" href="{{ path('tiers_client_nouveau') }}">Nouveau client</a></p>
+    <div class="skh-toolbar">
+        <a class="skh-btn skh-btn-secondary" href="{{ path('tiers_client_nouveau') }}">Nouveau client</a>
+    </div>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Nom</th>
@@ -34,8 +36,10 @@
                     <td>{{ client.telephone }}</td>
                     <td>{{ client.email }}</td>
                     <td>{{ client.codeClient }}</td>
-                    <td>
-                        <a href="{{ path('tiers_client_modifier', { id: client.idClient }) }}">Modifier</a>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('tiers_client_modifier', { id: client.idClient }) }}" title="Modifier" aria-label="Modifier">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </a>
                     </td>
                 </tr>
             {% else %}
@@ -48,9 +52,11 @@
 
     <h2>Fournisseurs</h2>
 
-    <p><a class="btn btn-primary" href="{{ path('tiers_fournisseur_nouveau') }}">Nouveau fournisseur</a></p>
+    <div class="skh-toolbar">
+        <a class="skh-btn skh-btn-secondary" href="{{ path('tiers_fournisseur_nouveau') }}">Nouveau fournisseur</a>
+    </div>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Nom</th>
@@ -67,8 +73,10 @@
                     <td>{{ fournisseur.numeroIfu }}</td>
                     <td>{{ fournisseur.telephone }}</td>
                     <td>{{ fournisseur.observations }}</td>
-                    <td>
-                        <a href="{{ path('tiers_fournisseur_modifier', { id: fournisseur.idFournisseur }) }}">Modifier</a>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('tiers_fournisseur_modifier', { id: fournisseur.idFournisseur }) }}" title="Modifier" aria-label="Modifier">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </a>
                     </td>
                 </tr>
             {% else %}

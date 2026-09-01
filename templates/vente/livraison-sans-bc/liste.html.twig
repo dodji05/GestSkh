@@ -3,14 +3,7 @@
 {% block title %}Livraisons sans bon de commande{% endblock %}
 
 {% block body %}
-    <div class="d-flex justify-content-between align-items-center">
-        <h1>Livraisons sans bon de commande</h1>
-        {% if is_granted('LIVRAISON_SANS_BC') %}
-            <a href="{{ path('livraison_sans_bc_nouveau') }}" class="btn btn-primary">
-                <i class="bi bi-plus-lg"></i> Nouveau
-            </a>
-        {% endif %}
-    </div>
+    <h1>Livraisons sans bon de commande</h1>
 
     {% for type, messages in app.flashes %}
         {% for message in messages %}
@@ -18,7 +11,13 @@
         {% endfor %}
     {% endfor %}
 
-    <table class="table">
+    {% if is_granted('LIVRAISON_SANS_BC') %}
+        <div class="skh-toolbar">
+            <a href="{{ path('livraison_sans_bc_nouveau') }}" class="skh-btn skh-btn-primary">Nouveau</a>
+        </div>
+    {% endif %}
+
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>N° de BC</th>
@@ -33,16 +32,16 @@
                     <td>{{ commande.numeroBonCommande ?? '—' }}</td>
                     <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
                     <td>{{ commande.client ? commande.client.nom : '—' }}</td>
-                    <td>
+                    <td class="skh-table-actions">
                         {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Voir détails">
-                                <i class="bi bi-eye"></i>
+                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Voir détails" aria-label="Voir détails">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
                             </a>
                         {% endif %}
 
                         {% if commande.estEnAttenteDeRegularisation() and is_granted('REGULARISER_COMMANDE') %}
-                            <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}" class="btn btn-sm btn-outline-secondary" title="Régulariser">
-                                <i class="bi bi-check2-circle"></i>
+                            <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Régulariser" aria-label="Régulariser">
+                                <i class="bi bi-check2-circle" aria-hidden="true"></i>
                             </a>
                         {% endif %}
                     </td>
@@ -57,15 +56,15 @@
 
     {# Pagination (demande du porteur de projet, 2026-08-27) — même patron
        que templates/vente/recherche/liste.html.twig. #}
-    <nav>
+    <nav class="skh-pagination">
         {% if page > 1 %}
-            <a class="btn btn-link" href="{{ path('livraison_sans_bc_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
+            <a href="{{ path('livraison_sans_bc_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
         {% endif %}
 
-        <span>Page {{ page }}</span>
+        <span class="skh-pagination__courante">Page {{ page }}</span>
 
         {% if pageSuivanteExiste %}
-            <a class="btn btn-link" href="{{ path('livraison_sans_bc_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
+            <a href="{{ path('livraison_sans_bc_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
         {% endif %}
     </nav>
 {% endblock %}

@@ -13,7 +13,7 @@
 
     <h2>Magasins</h2>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Nom</th>
@@ -28,8 +28,10 @@
                     <td>{{ magasin.nomMagasin }}</td>
                     <td>{{ magasin.estActive ? 'Oui' : 'Non' }}</td>
                     <td>{{ magasin.magasinier ? magasin.magasinier.nom ~ ' ' ~ magasin.magasinier.prenom : '—' }}</td>
-                    <td>
-                        <a href="{{ path('magasin_modifier', { id: magasin.idMagasin }) }}">Modifier</a>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('magasin_modifier', { id: magasin.idMagasin }) }}" title="Modifier" aria-label="Modifier">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </a>
                     </td>
                 </tr>
             {% else %}
@@ -42,7 +44,7 @@
 
     <h2>Magasiniers</h2>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Nom</th>
@@ -61,8 +63,10 @@
                     <td>{{ magasinier.telephone }}</td>
                     <td>{{ magasinier.type }}</td>
                     <td>{{ magasinier.estActive ? 'Oui' : 'Non' }}</td>
-                    <td>
-                        <a href="{{ path('magasinier_modifier', { id: magasinier.idMagasinier }) }}">Modifier</a>
+                    <td class="skh-table-actions">
+                        <a class="skh-icon-btn" href="{{ path('magasinier_modifier', { id: magasinier.idMagasinier }) }}" title="Modifier" aria-label="Modifier">
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </a>
                     </td>
                 </tr>
             {% else %}

@@ -11,9 +11,11 @@
         {% endfor %}
     {% endfor %}
 
-    <p><a href="{{ path('inventaire_nouveau') }}" class="btn btn-primary">Nouvel inventaire</a></p>
+    <div class="skh-toolbar">
+        <a href="{{ path('inventaire_nouveau') }}" class="skh-btn skh-btn-primary">Nouvel inventaire</a>
+    </div>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>N° d'inventaire</th>
@@ -32,17 +34,25 @@
                     <td>{{ inventaire.statut }}</td>
                     <td>{{ inventaire.dateInventaire ? inventaire.dateInventaire|date('d/m/Y') : '—' }}</td>
                     <td>{{ inventaire.saisiPar }}</td>
-                    <td>
+                    <td class="skh-table-actions">
                         {% if inventaire.statut == 'EN_COURS' %}
-                            <a href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}">Comptage</a>
+                            <a class="skh-icon-btn" href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}" title="Comptage" aria-label="Comptage">
+                                <i class="bi bi-list-check" aria-hidden="true"></i>
+                            </a>
                             {% if is_granted('VALIDER_INVENTAIRE') %}
-                                · <a href="{{ path('inventaire_valider', { id: inventaire.idInventaire }) }}">Valider</a>
+                                <a class="skh-icon-btn" href="{{ path('inventaire_valider', { id: inventaire.idInventaire }) }}" title="Valider" aria-label="Valider">
+                                    <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                                </a>
                             {% endif %}
                             {% if is_granted('ANNULER_INVENTAIRE') %}
-                                · <a href="{{ path('inventaire_annuler', { id: inventaire.idInventaire }) }}">Annuler</a>
+                                <a class="skh-icon-btn skh-icon-btn--danger" href="{{ path('inventaire_annuler', { id: inventaire.idInventaire }) }}" title="Annuler" aria-label="Annuler">
+                                    <i class="bi bi-x-circle" aria-hidden="true"></i>
+                                </a>
                             {% endif %}
                         {% else %}
-                            <a href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}">Consulter</a>
+                            <a class="skh-icon-btn" href="{{ path('inventaire_comptage', { id: inventaire.idInventaire }) }}" title="Consulter" aria-label="Consulter">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </a>
                         {% endif %}
                     </td>
                 </tr>

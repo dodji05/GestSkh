@@ -19,22 +19,25 @@
         {% endfor %}
     {% endfor %}
 
-    <form method="get" class="row g-2 mb-3">
-        <div class="col-auto">
-            <label class="form-label" for="filtreDateDebut">Livré du</label>
-            <input type="date" name="date_debut" id="filtreDateDebut" class="form-control" value="{{ filtreDateDebut }}">
+    <form method="get" class="skh-form skh-form--large">
+        <div class="skh-row">
+            <div class="skh-field">
+                <label class="skh-label" for="filtreDateDebut">Livré du</label>
+                <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+            </div>
+            <div class="skh-field">
+                <label class="skh-label" for="filtreDateFin">Au</label>
+                <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+            </div>
         </div>
-        <div class="col-auto">
-            <label class="form-label" for="filtreDateFin">Au</label>
-            <input type="date" name="date_fin" id="filtreDateFin" class="form-control" value="{{ filtreDateFin }}">
-        </div>
-        <div class="col-auto align-self-end">
-            <button type="submit" class="btn btn-outline-primary">Filtrer</button>
-            <a href="{{ path('bon_livraison_liste') }}" class="btn btn-outline-secondary">Réinitialiser</a>
+
+        <div class="skh-actions">
+            <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
+            <a href="{{ path('bon_livraison_liste') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
         </div>
     </form>
 
-    <table class="table">
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>Date de livraison</th>
@@ -53,30 +56,30 @@
                     <td>{{ bonLivraison.numBonLivraison }}</td>
                     <td>{{ bonLivraison.numFacture ?: '—' }}</td>
                     <td>{{ bonLivraison.commande.client ? bonLivraison.commande.client.nom : '—' }}</td>
-                    <td>
-                        <a href="{{ path('bon_livraison_resume', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Détails">
-                            <i class="bi bi-eye"></i>
+                    <td class="skh-table-actions">
+                        <a href="{{ path('bon_livraison_resume', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
                         </a>
 
                         {% if is_granted('MODIFIER_BL', bonLivraison) and facturesAbsentes[bonLivraison.idBonLivraison] %}
-                            <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Mettre à jour la facture">
-                                <i class="bi bi-receipt"></i>
+                            <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" title="Mettre à jour la facture" aria-label="Mettre à jour la facture">
+                                <i class="bi bi-receipt" aria-hidden="true"></i>
                             </a>
                         {% else %}
-                            <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="Numéro de facture déjà renseigné">
-                                <i class="bi bi-receipt"></i>
+                            <button class="skh-icon-btn" type="button" disabled title="Numéro de facture déjà renseigné" aria-label="Numéro de facture déjà renseigné">
+                                <i class="bi bi-receipt" aria-hidden="true"></i>
                             </button>
                         {% endif %}
 
                         {% if is_granted('MODIFIER_BL', bonLivraison) %}
-                            <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-secondary" title="Modifier">
-                                <i class="bi bi-pencil"></i>
+                            <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
+                                <i class="bi bi-pencil" aria-hidden="true"></i>
                             </a>
                         {% endif %}
 
                         {% if is_granted('ANNULER_BL', bonLivraison) %}
-                            <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="btn btn-sm btn-outline-danger" title="Supprimer">
-                                <i class="bi bi-trash"></i>
+                            <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--danger" title="Supprimer" aria-label="Supprimer">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
                             </a>
                         {% endif %}
                     </td>
@@ -95,15 +98,15 @@
         </tbody>
     </table>
 
-    <nav>
+    <nav class="skh-pagination">
         {% if page > 1 %}
-            <a class="btn btn-link" href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
+            <a href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page - 1 }) }}">&laquo; Page précédente</a>
         {% endif %}
 
-        <span>Page {{ page }}</span>
+        <span class="skh-pagination__courante">Page {{ page }}</span>
 
         {% if pageSuivanteExiste %}
-            <a class="btn btn-link" href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
+            <a href="{{ path('bon_livraison_liste', { date_debut: filtreDateDebut, date_fin: filtreDateFin, page: page + 1 }) }}">Page suivante &raquo;</a>
         {% endif %}
     </nav>
 {% endblock %}
