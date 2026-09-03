@@ -375,7 +375,7 @@ final class LivraisonSansBonCommandeControllerTest extends WebTestCase
         );
         self::assertNotFalse($bonLivraison, 'Le BonLivraison doit avoir été inséré.');
         self::assertSame($numFactureSoumis, $bonLivraison['NumFacture']);
-        self::assertSame($numProformaSoumis, $bonLivraison['NumProforma']);
+        self::assertSame($numProformaSoumis, $bonLivraison['NumFactureProfomat']);
         self::assertSame('2026-02-15', (string) $bonLivraison['DateLivraison'], 'La date de livraison SAISIE doit être persistée, pas la date système.');
 
         $commande = $this->connection->fetchAssociative(

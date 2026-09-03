@@ -43,15 +43,21 @@ class BonLivraison
     private ?string $numFacture = null;
 
     /**
-     * EXCEPTION à CLAUDE.md règle 1 (structure figée) — colonne ajoutée à
-     * la table legacy `BonLivraison` (Dictionnaire A.3), décision explicite
-     * du porteur de projet (2026-08-23, distincte de l'exception
-     * `user.IDMagasin` qui portait sur une table CIBLE Symfony, pas
-     * legacy) — voir docs/00_REVISION_v2.4_Champs_Facture_Proforma_Livraison.md.
-     * L'application WinDev ne remplira jamais cette colonne (NULL de son
-     * côté), aucun impact sur son fonctionnement existant.
+     * CORRECTIF (03/09/2026) : la colonne réelle en base de production
+     * s'appelle `NumFactureProfomat` — elle existe DÉJÀ côté legacy WinDev
+     * (faute figée dans l'orthographe, même patron que `NomFourniseur`/
+     * `DerniereConnexioon`), ce que la décision initiale du
+     * 2026-08-23 (docs/00_REVISION_v2.4_Champs_Facture_Proforma_Livraison.md)
+     * n'avait pas identifié — elle affirmait à tort qu'aucune colonne
+     * équivalente n'existait, et une colonne `NumProforma` séparée avait été
+     * ajoutée par erreur (migrations/Version20260823210028.php). Corrigé
+     * avant tout déploiement en production (la migration erronée n'a jamais
+     * tourné hors environnement de développement) — voir la section
+     * "Correctif" du document cité pour le détail. La propriété PHP
+     * `$numProforma` / `getNumProforma()` / `setNumProforma()` est
+     * inchangée, seul le nom de colonne réel change.
      */
-    #[ORM\Column(name: 'NumProforma', type: 'string', length: 50, nullable: true)]
+    #[ORM\Column(name: 'NumFactureProfomat', type: 'string', length: 50, nullable: true)]
     private ?string $numProforma = null;
 
     // Dictionnaire A.3 : BIGINT déf. 0 (FK logique vers Magasin, sans FK réelle).

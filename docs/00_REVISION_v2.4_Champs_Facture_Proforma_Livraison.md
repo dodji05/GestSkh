@@ -38,6 +38,23 @@ La migration a donc été écrite à la main, en ne reprenant que le changement 
 
 ---
 
-## 3. Questions ouvertes
+## 3. Correctif (03/09/2026) — la colonne existait déjà côté legacy
+
+Le constat initial de la section 1 (« Aucune des 15 tables legacy ne porte de colonne équivalente ») était **erroné**. Le porteur de projet a signalé que la base de production réelle porte déjà une colonne `BonLivraison.NumFactureProfomat` (faute figée dans l'orthographe, même patron que `NomFourniseur`/`DerniereConnexioon` — dictionnaire de données) qui répond exactement au même besoin. Le dump legacy de référence utilisé pour le développement (`docs/skh_db_*.sql`) ne la contenait pas — d'où l'erreur : il est daté du 06/01/2026 et n'a apparemment jamais été resynchronisé avec l'état réel de la production.
+
+**Correction appliquée :**
+- L'entité `BonLivraison` (`src/Domain/Entity/BonLivraison.php`) mappe désormais la propriété `$numProforma` sur la colonne réelle `NumFactureProfomat`, plutôt que sur une colonne `NumProforma` séparée.
+- `migrations/Version20260823210028.php` a été corrigée pour créer `NumFactureProfomat` (utile uniquement aux environnements de dev/test dont le dump legacy est en retard sur la production réelle) au lieu de `NumProforma`.
+- `docs/deploiement_creation_tables_symfony.sql` ne contient plus d'`ALTER TABLE` pour ce champ — rien à ajouter en production, la colonne y existe déjà.
+
+**Conséquence sur la qualification de l'exception (section 1) :** ce n'est donc plus une exception « ajout d'une colonne inédite » à la règle 1 pour la production — la colonne existait déjà côté WinDev. L'exception documentée en section 1 reste pertinente uniquement pour expliquer pourquoi les environnements de développement/test la créent via une migration Doctrine (rattrapage d'un dump legacy obsolète), pas pour justifier une modification réelle du schéma de production.
+
+Cette erreur n'a eu **aucun impact en production** : le déploiement n'a pas encore eu lieu à cette date, la migration erronée n'a donc jamais tourné hors des environnements de développement.
+
+---
+
+## 4. Questions ouvertes
 
 Aucune nouvelle question ouverte par cette révision. Ne bloque pas la suite du développement.
+
+Point de vigilance identifié par ce correctif, hors périmètre de cette révision : le dump legacy de référence (`docs/skh_db_*.sql`) semble désynchronisé de la production réelle — à recaler avant le prochain travail s'appuyant dessus (M9/bascule notamment).

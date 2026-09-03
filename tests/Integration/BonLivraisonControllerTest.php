@@ -528,7 +528,7 @@ final class BonLivraisonControllerTest extends WebTestCase
         $bonLivraisonEnBase = $this->connection->fetchAssociative('SELECT * FROM BonLivraison WHERE NumBonLivraison = ?', [$numBonLivraison]);
         self::assertNotFalse($bonLivraisonEnBase);
         self::assertSame($numFactureSoumis, $bonLivraisonEnBase['NumFacture']);
-        self::assertSame($numProformaSoumis, $bonLivraisonEnBase['NumProforma']);
+        self::assertSame($numProformaSoumis, $bonLivraisonEnBase['NumFactureProfomat']);
         self::assertSame('2026-02-15', (string) $bonLivraisonEnBase['DateLivraison'], 'La date de livraison SAISIE doit être persistée, pas la date système.');
     }
 

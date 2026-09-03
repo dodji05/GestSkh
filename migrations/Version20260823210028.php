@@ -8,52 +8,48 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Ajout de `BonLivraison.NumProforma` (numéro de facture proforma du BL).
+ * Synchronise l'environnement de développement/test avec une colonne qui
+ * EXISTE DÉJÀ en base de production : `BonLivraison.NumFactureProfomat`
+ * (faute figée dans l'orthographe legacy, même patron que
+ * `NomFourniseur`/`DerniereConnexioon` — dictionnaire de données).
  *
- * EXCEPTION À CLAUDE.md RÈGLE #1 (structure figée) : `BonLivraison`
- * (Dictionnaire A.3) est une table LEGACY WinDev, partagée en cohabitation
- * avec l'application WinDev en production (CLAUDE.md règle #7). Cette
- * exception est DISTINCTE de celle de Version20260804141426.php
- * (`user.IDMagasin`), qui portait sur une table CIBLE Symfony et non sur
- * une table legacy. Ici, c'est bien une table figée du schéma legacy qui
- * reçoit une colonne — décision explicite du porteur de projet
- * (2026-08-23), voir
+ * CORRECTIF (03/09/2026) : la décision initiale du 2026-08-23
+ * (docs/00_REVISION_v2.4_Champs_Facture_Proforma_Livraison.md) affirmait à
+ * tort qu'aucune colonne equivalente n'existait côté legacy, et cette
+ * migration créait une colonne séparée `NumProforma`. Le porteur de projet
+ * a signalé que `NumFactureProfomat` existe déjà en production — la
+ * colonne a donc été renommée dans cette même migration plutôt que d'en
+ * garder deux distinctes. Cette migration N'A JAMAIS TOURNÉ en production
+ * (déploiement non encore effectué à cette date) : seuls les
+ * environnements de développement/test, dont le dump legacy de référence
+ * (docs/skh_db_*.sql) ne porte pas cette colonne, en ont besoin. En
+ * production, `NumFactureProfomat` existe déjà nativement — cette
+ * migration n'y sera jamais exécutée (marquée "déjà appliquée" dans
+ * doctrine_migration_versions au moment du déploiement, voir
+ * docs/deploiement_creation_tables_symfony.sql).
+ *
+ * Ce n'est PAS une nouvelle exception à CLAUDE.md règle #1 : on ne modifie
+ * ni n'invente rien côté legacy réel, on fait seulement rattraper à notre
+ * copie de développement une colonne qui existe déjà en production.
+ *
+ * Note d'outillage (inchangée) : `doctrine:migrations:diff` ne détecte PAS
+ * ce changement — cause détaillée dans
  * docs/00_REVISION_v2.4_Champs_Facture_Proforma_Livraison.md.
- *
- * La colonne `NumProforma` est NULLABLE : l'application WinDev ne la
- * remplira jamais (NULL de son côté), donc aucun impact sur son
- * fonctionnement existant.
- *
- * Note d'outillage : `doctrine:migrations:diff` ne détecte PAS ce
- * changement. Cause vérifiée dans le code source de doctrine/migrations
- * 3.9.7 (`Generator\DiffGenerator::createToSchema()`) : le filtre DBAL
- * `schema_filter` de config/packages/doctrine.yaml (via
- * `Configuration::getSchemaAssetsFilter()`) est réappliqué explicitement
- * au schéma « to » (dérivé du mapping ORM), qui DROP toute table ne
- * matchant pas le filtre — dont `BonLivraison` — avant la comparaison.
- * Autrement dit, `migrations:diff` NARROWS les deux côtés de la
- * comparaison au filtre (contrairement au commentaire de doctrine.yaml,
- * qui décrit un réélargissement propre à `Doctrine\ORM\Tools\SchemaTool`,
- * utilisé par `doctrine:schema:update` — pas par `migrations:diff`, qui
- * vient du paquet `doctrine/migrations` et a sa propre logique,
- * indépendante de `SchemaTool`). Ce DDL a donc été écrit à la main, en ne
- * reprenant QUE le changement demandé (aucun autre écart de schéma
- * inclus).
  */
 final class Version20260823210028 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Ajout de BonLivraison.NumProforma (exception validée à la structure figée)';
+        return 'Ajout de BonLivraison.NumFactureProfomat en dev/test (existe déjà en production, dictionnaire A.3)';
     }
 
     public function up(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE `BonLivraison` ADD `NumProforma` VARCHAR(50) DEFAULT NULL');
+        $this->addSql('ALTER TABLE `BonLivraison` ADD `NumFactureProfomat` VARCHAR(50) DEFAULT NULL');
     }
 
     public function down(Schema $schema): void
     {
-        $this->addSql('ALTER TABLE `BonLivraison` DROP COLUMN `NumProforma`');
+        $this->addSql('ALTER TABLE `BonLivraison` DROP COLUMN `NumFactureProfomat`');
     }
 }
