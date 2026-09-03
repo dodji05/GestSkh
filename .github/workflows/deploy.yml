@@ -47,7 +47,13 @@ jobs:
       - name: Suite de tests PHPUnit
         env:
           APP_ENV: test
-          DATABASE_URL: "mysql://root:root@127.0.0.1:3306/skh_db_test?serverVersion=8.0.32&charset=utf8mb4"
+          # config/packages/doctrine.yaml (dbname_suffix: '_test...') ajoute
+          # déjà lui-même le suffixe `_test` en environnement de test — le
+          # nom de base ici doit être SANS suffixe (skh_db), sinon Symfony
+          # cherche `skh_db_test_test`, qui n'existe pas (bug vécu en CI le
+          # 04/09/2026). La base réellement créée par le service `mysql`
+          # ci-dessus s'appelle `skh_db_test` (avec le suffixe déjà inclus).
+          DATABASE_URL: "mysql://root:root@127.0.0.1:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
         run: php bin/phpunit
 
   deploy:
