@@ -34,6 +34,26 @@
 .DS_Store
 /.instance
 
+###> IDE / outils locaux (config personnelle, pas du code projet) ###
+/.idea/
+###< IDE / outils locaux ###
+
+###> fichiers de diagnostic serveur — jamais versionnés (info sensible) ###
+# phpinfo()/scripts de test ponctuels créés pour diagnostiquer l'hébergement
+# (cf. échange sur l'activation PHP côté LWS) : exposent chemins, versions,
+# variables d'environnement — à supprimer du serveur une fois le diagnostic
+# fait, jamais à committer.
+/public/info-serveur.php
+/public/test.php
+/public/phpinfo.php
+###< fichiers de diagnostic serveur ###
+
+###> fichiers ponctuels hors périmètre projet ###
+/index.html
+/Archive.zip
+/public/.claude/
+###< fichiers ponctuels hors périmètre projet ###
+
 ###> claude code runtime (session-local, not project source) ###
 /.claude/state/
 /.claude/logs/
