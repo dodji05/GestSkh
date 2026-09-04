@@ -98,7 +98,13 @@ jobs:
           MYSQL_ROOT_PORT: "3306"
           MYSQL_ROOT_USER: root
           MYSQL_ROOT_PASSWORD: root
-        run: php bin/phpunit
+        # --exclude-group concurrence-reelle : tests de concurrence réelle
+        # (deux vrais sous-processus, timing calibré sur du matériel
+        # prévisible) — un runner CI partagé a un ordonnancement CPU trop
+        # irrégulier pour que ces assertions de recouvrement soient
+        # fiables ; ces tests restent exécutés par défaut en local/avant
+        # merge (`php bin/phpunit`, sans cette exclusion).
+        run: php bin/phpunit --exclude-group concurrence-reelle
 
   deploy:
     name: Déploiement FTP

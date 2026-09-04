@@ -70,7 +70,13 @@ use Symfony\Component\Process\Process;
  * produits TEST-CONC-* supprimées (MouvementStock, AuditLog, Stock, Produit,
  * via une connexion root — `skh_app` n'a ni UPDATE ni DELETE sur
  * MouvementStock) et une exécution saine rejouée.
+ *
+ * Groupe `concurrence-reelle` (voir phpunit.dist.xml) : même patron que
+ * `SupprimerCommandeConcurrenceTest` — timing entre sous-processus calibré
+ * sur un matériel prévisible, exclu de la CI (runner partagé, ordonnancement
+ * trop irrégulier), exécuté par défaut en local/avant merge.
  */
+#[\PHPUnit\Framework\Attributes\Group('concurrence-reelle')]
 final class GestionnaireStockConcurrenceTest extends KernelTestCase
 {
     private const APPLICATION = 'SYMFONY';

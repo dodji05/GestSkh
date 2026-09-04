@@ -45,7 +45,16 @@ use Symfony\Component\Process\Process;
  * `MouvementStock` (CLAUDE.md règle 6), interdit de supprimer un produit
  * une fois approvisionné — en créer un nouveau à chaque exécution
  * laisserait un résidu `Produit`/`Stock`/`MouvementStock` non borné.
+ *
+ * Groupe `concurrence-reelle` (voir phpunit.dist.xml) : le timing entre les
+ * deux sous-processus est calibré empiriquement sur un matériel prévisible
+ * (AVANCE_LIVRAISON ci-dessous) — un runner CI partagé (GitHub Actions) a un
+ * ordonnancement CPU trop irrégulier pour que l'assertion de recouvrement
+ * des fenêtres soit fiable, un échec n'y prouvant ni que le verrou marche
+ * ni qu'il est cassé. Exclu de la CI pour cette raison (04/09/2026), reste
+ * exécuté par défaut en local/avant merge.
  */
+#[\PHPUnit\Framework\Attributes\Group('concurrence-reelle')]
 final class SupprimerCommandeConcurrenceTest extends KernelTestCase
 {
     /**
