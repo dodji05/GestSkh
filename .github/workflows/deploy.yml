@@ -89,6 +89,15 @@ jobs:
           # qu'en local, indispensable pour les tests d'immuabilité de
           # l'audit (Tests/Architecture/AuditImmutabilityTest.php).
           DATABASE_URL: "mysql://skh_app:skh_app_ci_password@127.0.0.1:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
+          # ControleurCoherenceStockTest ouvre EN PLUS une connexion root
+          # séparée (bypass volontaire des privilèges restreints de skh_app,
+          # pour corrompre délibérément une ligne Stock et vérifier que le
+          # contrôleur de cohérence la détecte). Ces 4 variables remplacent
+          # les valeurs MAMP locales codées en dur par défaut.
+          MYSQL_ROOT_HOST: "127.0.0.1"
+          MYSQL_ROOT_PORT: "3306"
+          MYSQL_ROOT_USER: root
+          MYSQL_ROOT_PASSWORD: root
         run: php bin/phpunit
 
   deploy:

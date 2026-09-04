@@ -574,12 +574,18 @@ final class ControleurCoherenceStockTest extends KernelTestCase
     // -----------------------------------------------------------------------
 
     /**
-     * Ouvre une connexion DBAL distincte, authentifiée en root (même instance
-     * MAMP locale, 127.0.0.1:8889 — cf. task-4-report.md pour le précédent),
-     * reconstruit un EntityManager dessus (même Configuration ORM que
-     * l'application, seule la connexion change), puis GestionnaireStock et
+     * Ouvre une connexion DBAL distincte, authentifiée en root, reconstruit
+     * un EntityManager dessus (même Configuration ORM que l'application,
+     * seule la connexion change), puis GestionnaireStock et
      * ControleurCoherenceStock branchés sur cette connexion via un
      * ManagerRegistry minimal. Démarre la transaction root.
+     *
+     * Host/port/utilisateur/mot de passe root lus sur MYSQL_ROOT_HOST/
+     * MYSQL_ROOT_PORT/MYSQL_ROOT_USER/MYSQL_ROOT_PASSWORD (mêmes noms que
+     * bin/provision-skh-app-user.sh), avec les valeurs MAMP locales par
+     * défaut (127.0.0.1:8889:root:root) — jamais codées en dur sans
+     * échappatoire, pour rester utilisable tel quel en CI (GitHub Actions :
+     * MySQL sur le port 3306) sans toucher au code, seulement l'environnement.
      *
      * @return array{connexion: Connection, entityManager: EntityManagerInterface, gestionnaireStock: GestionnaireStock, controleur: ControleurCoherenceStock}
      */
@@ -587,10 +593,10 @@ final class ControleurCoherenceStockTest extends KernelTestCase
     {
         $connexionRoot = DriverManager::getConnection([
             'driver' => 'pdo_mysql',
-            'host' => '127.0.0.1',
-            'port' => 8889,
-            'user' => 'root',
-            'password' => 'root',
+            'host' => (getenv('MYSQL_ROOT_HOST') ?: '127.0.0.1'),
+            'port' => (int) (getenv('MYSQL_ROOT_PORT') ?: 8889),
+            'user' => (getenv('MYSQL_ROOT_USER') ?: 'root'),
+            'password' => (getenv('MYSQL_ROOT_PASSWORD') ?: 'root'),
             // La même base que la connexion applicative du test en cours
             // (suffixe _test, éventuellement +TEST_TOKEN sous paratest) — jamais
             // codée en dur, relue sur la connexion applicative déjà ouverte.
