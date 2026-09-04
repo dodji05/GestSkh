@@ -44,6 +44,38 @@ jobs:
       - name: Dépendances Composer
         run: composer install --prefer-dist --no-progress
 
+      - name: Import du schéma legacy (dump de référence)
+        # Le service mysql ci-dessus ne crée qu'une base VIDE (skh_db_test).
+        # Les tests ont besoin du schéma legacy complet (15 tables WinDev)
+        # avant de pouvoir tourner — importé depuis le dump de référence
+        # versionné dans docs/. Ce dump ne contient PAS les 4 tables
+        # nouvelles ni les 2 colonnes ajoutées (user.IDMagasin,
+        # BonLivraison.NumFactureProfomat) : elles arrivent via les
+        # migrations à l'étape suivante.
+        run: |
+          mysql -h127.0.0.1 -P3306 -uroot -proot skh_db_test < docs/skh_db_06-01-2026_08-59-31.sql
+
+      - name: Migrations Doctrine (4 tables nouvelles + colonnes ajoutées)
+        env:
+          APP_ENV: test
+          DATABASE_URL: "mysql://root:root@127.0.0.1:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
+        run: php bin/console doctrine:migrations:migrate --no-interaction --env=test
+
+      - name: Provisionnement de l'utilisateur applicatif skh_app (privilèges restreints)
+        # bin/provision-skh-app-user.sh octroie les droits table par table,
+        # SANS UPDATE/DELETE sur MouvementStock/AuditLog (immuabilité de
+        # l'audit, M7) — nécessaire pour que
+        # AuditImmutabilityTest::testA06DeleteOnMouvementStockIsDeniedByMysqlGrants
+        # obtienne un vrai refus MySQL 1142, pas juste une connexion root qui
+        # peut tout faire. Voir l'en-tête du script pour le détail (pourquoi
+        # pas de REVOKE).
+        env:
+          MYSQL_PORT: "3306"
+          MYSQL_ROOT_USER: root
+          MYSQL_ROOT_PASSWORD: root
+          SKH_APP_PASSWORD: "skh_app_ci_password"
+        run: bash bin/provision-skh-app-user.sh skh_db_test
+
       - name: Suite de tests PHPUnit
         env:
           APP_ENV: test
@@ -53,7 +85,10 @@ jobs:
           # cherche `skh_db_test_test`, qui n'existe pas (bug vécu en CI le
           # 04/09/2026). La base réellement créée par le service `mysql`
           # ci-dessus s'appelle `skh_db_test` (avec le suffixe déjà inclus).
-          DATABASE_URL: "mysql://root:root@127.0.0.1:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
+          # Utilisateur skh_app (pas root) : mêmes privilèges restreints
+          # qu'en local, indispensable pour les tests d'immuabilité de
+          # l'audit (Tests/Architecture/AuditImmutabilityTest.php).
+          DATABASE_URL: "mysql://skh_app:skh_app_ci_password@127.0.0.1:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
         run: php bin/phpunit
 
   deploy:
