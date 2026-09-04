@@ -10,7 +10,6 @@ use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
-use function array_filter;
 use function array_values;
 
 class BonLivraisonRepository extends ServiceEntityRepository
@@ -34,10 +33,15 @@ class BonLivraisonRepository extends ServiceEntityRepository
      * sur CHAQUE ligne — sans ce join, chaque accès déclenche une requête de
      * chargement paresseux séparée par ligne affichée.
      *
-     * Pagination : `$limite`/`$offset` appliqués AU NIVEAU SQL, AVANT le
-     * filtrage PHP par périmètre — même patron que
-     * `CommandeRepository::listerToutesVisiblesPar()`/
-     * `listerCandidatesEtatLivraisonVisiblesPar()`.
+     * CORRECTIF (04/09/2026) : contrairement à `CommandeRepository::
+     * listerToutesVisiblesPar()` (limite/offset SQL puis filtrage PHP,
+     * compromis documenté et accepté là-bas), le cloisonnement est ici
+     * appliqué EN SQL, dans le `WHERE` — demande explicite du porteur de
+     * projet suite à une pagination incomplète constatée pour un
+     * magasinier (`BonLivraisonController::liste()`). Le cas `commun`
+     * ligne-à-ligne est exprimé via un `EXISTS` sur `LigneBL`/`Produit`,
+     * pas via `estVisiblePar()` (qui reste utilisée ailleurs, pour les
+     * vérifications au cas par cas hors liste paginée — annulation, etc.).
      *
      * @return list<BonLivraison>
      */
@@ -60,6 +64,22 @@ class BonLivraisonRepository extends ServiceEntityRepository
             ->orderBy('b.dateLivraison', 'DESC')
             ->addOrderBy('b.idBonLivraison', 'DESC');
 
+        if (!$perimetre->estAdministrateur) {
+            $qb->andWhere(
+                $qb->expr()->orX(
+                    'b.idMagasin IN (:idsMagasinsVisibles)',
+                    $qb->expr()->andX(
+                        'b.commun = true',
+                        'EXISTS ('
+                            .'SELECT 1 FROM App\Domain\Entity\LigneBL lbl '
+                            .'JOIN lbl.produit p '
+                            .'WHERE lbl.bonLivraison = b AND p.magasin IN (:idsMagasinsVisibles)'
+                            .')',
+                    ),
+                ),
+            )->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
         if (null !== $dateDebut) {
             $qb->andWhere('b.dateLivraison >= :dateDebut')
                 ->setParameter('dateDebut', $dateDebut);
@@ -81,10 +101,7 @@ class BonLivraisonRepository extends ServiceEntityRepository
         /** @var list<BonLivraison> $bonsLivraison */
         $bonsLivraison = $qb->getQuery()->getResult();
 
-        return array_values(array_filter(
-            $bonsLivraison,
-            fn (BonLivraison $bonLivraison): bool => $this->estVisiblePar($bonLivraison, $perimetre),
-        ));
+        return array_values($bonsLivraison);
     }
 
     /**
