@@ -188,6 +188,40 @@ final class ValiderVenteDirecteUseCaseTest extends KernelTestCase
     }
 
     /**
+     * CORRECTIF (04/09/2026, demande du porteur de projet) : numéro de BL
+     * FACULTATIF — généré via `GenerateurNumeroBonLivraisonAuto`
+     * (`BL-{magasin}-VD-{année}-{mois}-{séquence}`) AVANT d'être encapsulé
+     * dans le numéro de BC provisoire par `GenerateurNumeroBonCommandeAuto`.
+     */
+    public function testUnNumeroDeBLAbsentEstGenereAutomatiquementEtEncapsuleDansLeBC(): void
+    {
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 30);
+
+        $donnees = new ValiderVenteDirecteCommande(
+            numFacture: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idClient: $this->client->getIdClient(),
+            commun: false,
+            numBonLivraison: null,
+            lignes: [new LigneVenteDirecteCommande(idProduit: (string) $produit->getIdProduit(), quantite: '12')],
+        );
+
+        $aujourdhui = new \DateTimeImmutable();
+        $resultat = $this->useCase->execute($donnees, 'testeur.uc-m4-02-t3');
+
+        $numeroGenere = $resultat->bonLivraison->getNumBonLivraison();
+        self::assertNotNull($numeroGenere);
+        self::assertMatchesRegularExpression(
+            sprintf('/^BL-%s-VD-\d{4}-\d{2}-\d{3}$/', preg_quote((string) $this->magasin1->getIdMagasin(), '/')),
+            $numeroGenere,
+        );
+
+        $numeroBcAttendu = sprintf('BC-%s-BL-%s', $aujourdhui->format('d/m/Y'), $numeroGenere);
+        self::assertSame($numeroBcAttendu, $resultat->commande->getNumeroBonCommande(), 'Le numéro généré est bien encapsulé dans le BC provisoire.');
+    }
+
+    /**
      * RG-VTE-01 : client absent (idClient null) — refusé, rien écrit.
      */
     public function testUnClientAbsentEstRefuseSansEcriture(): void

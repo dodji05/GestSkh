@@ -17,6 +17,7 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteLivreeExcedentaireException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\DemandeMouvement;
+use App\Domain\Service\GenerateurNumeroBonLivraisonAuto;
 use App\Domain\Service\GestionnaireStock;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
@@ -90,6 +91,7 @@ final class ValiderBonLivraisonUseCase
         private readonly BonLivraisonRepository $bonLivraisonRepository,
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly AuditTrail $auditTrail,
+        private readonly GenerateurNumeroBonLivraisonAuto $generateurNumeroBonLivraisonAuto,
     ) {
     }
 
@@ -172,8 +174,18 @@ final class ValiderBonLivraisonUseCase
             throw LigneRequiseException::pourBonLivraison();
         }
 
+        // Numéro de BL FACULTATIF (correctif 04/09/2026) : généré si absent
+        // — voir docblock de classe et de `ValiderBonLivraisonCommande`.
+        $numBonLivraison = $donnees->numBonLivraison;
+        if (null === $numBonLivraison || '' === trim($numBonLivraison)) {
+            $numBonLivraison = $this->generateurNumeroBonLivraisonAuto->generer(
+                (string) $commande->getIdMagasin(),
+                (string) $commande->getType(),
+                new \DateTimeImmutable(),
+            );
+        }
+
         // RG-VTE-22 : unicité du numéro de bon de livraison.
-        $numBonLivraison = (string) $donnees->numBonLivraison;
         if (null !== $this->bonLivraisonRepository->rechercherParNumero($numBonLivraison)) {
             throw NumeroBonLivraisonExistantException::dejaUtilise();
         }

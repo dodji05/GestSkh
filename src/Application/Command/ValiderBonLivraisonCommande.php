@@ -17,12 +17,12 @@ use Symfony\Component\Validator\Constraints as Assert;
  * routage/IDOR à traiter par le use case (`CommandeIntrouvableException` ou
  * équivalent, hors périmètre de cette tâche), pas une règle RG-VTE.
  *
- * `numBonLivraison` : `Assert\NotBlank` — RG-VTE-22 (unicité) n'a pas
- * d'équivalent « obligatoire » séparé dans la matrice, mais un numéro vide
- * n'a pas de sens fonctionnel ; contrainte de forme simple légitime ici,
- * contrairement à `idClient`/`idMagasin` de `CreerCommandeCommande` qui
- * portent chacun un message RG-VTE dédié levé par le use case (décision
- * brief Tâche 1).
+ * `numBonLivraison` : FACULTATIF (CORRECTIF 04/09/2026, information
+ * communiquée tardivement par le porteur de projet — contredit la décision
+ * antérieure `Assert\NotBlank` de ce DTO). Si absent/vide, le use case
+ * génère un numéro via `GenerateurNumeroBonLivraisonAuto`
+ * (`BL-{magasin}-{type}-{année}-{mois}-{séquence}`). RG-VTE-22 (unicité)
+ * reste vérifiée par le use case dans les deux cas (saisi ou généré).
  *
  * `numBonLivraison` : `Assert\Length(max: 50)` (fix I-2 round 2, revue
  * finale whole-branch) — `BonLivraison.NumBonLivraison` est `VARCHAR(50)`
@@ -57,7 +57,6 @@ final class ValiderBonLivraisonCommande
      */
     public function __construct(
         public readonly ?string $idCommande,
-        #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
         #[Assert\Length(max: 50, maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numBonLivraison,
         #[Assert\Length(max: 50, maxMessage: 'Le numéro de facture ne peut pas dépasser {{ limit }} caractères.')]

@@ -22,6 +22,7 @@ use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\DemandeMouvement;
 use App\Domain\Service\GenerateurNumeroBonCommandeAuto;
+use App\Domain\Service\GenerateurNumeroBonLivraisonAuto;
 use App\Domain\Service\GestionnaireStock;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
@@ -107,6 +108,7 @@ final class ValiderVenteDirecteUseCase
         private readonly GestionnaireStock $gestionnaireStock,
         private readonly GenerateurNumeroBonCommandeAuto $generateurNumeroBonCommandeAuto,
         private readonly AuditTrail $auditTrail,
+        private readonly GenerateurNumeroBonLivraisonAuto $generateurNumeroBonLivraisonAuto,
     ) {
     }
 
@@ -222,13 +224,23 @@ final class ValiderVenteDirecteUseCase
             $lignesResolues[] = ['produit' => $produit, 'quantite' => (int) $ligneVenteDirecte->quantite];
         }
 
-        // (d) RG-VTE-22 : unicité du numéro de bon de livraison.
+        $maintenant = new \DateTimeImmutable();
+
+        // (d) Numéro de BL FACULTATIF (correctif 04/09/2026) : généré si
+        // absent — voir docblock de classe et de `ValiderVenteDirecteCommande`.
         $numBonLivraison = $donnees->numBonLivraison;
+        if (null === $numBonLivraison || '' === trim($numBonLivraison)) {
+            $numBonLivraison = $this->generateurNumeroBonLivraisonAuto->generer(
+                (string) $magasin->getIdMagasin(),
+                'VD',
+                $maintenant,
+            );
+        }
+
+        // RG-VTE-22 : unicité du numéro de bon de livraison.
         if (null !== $this->bonLivraisonRepository->rechercherParNumero($numBonLivraison)) {
             throw NumeroBonLivraisonExistantException::dejaUtilise();
         }
-
-        $maintenant = new \DateTimeImmutable();
 
         // (e) Génération du numéro de BC auto, à partir du numéro de BL
         // saisi et de la date système (JAMAIS d'une date saisie par

@@ -98,10 +98,10 @@
         </tbody>
     </table>
 
-    {% include '_pagination.html.twig' with {
+    {% include '_pagination_numerotee.html.twig' with {
         nomRoute: 'bon_livraison_liste',
         parametresRoute: { date_debut: filtreDateDebut, date_fin: filtreDateFin },
         page: page,
-        pageSuivanteExiste: pageSuivanteExiste,
+        nombrePages: nombrePages,
     } %}
 {% endblock %}

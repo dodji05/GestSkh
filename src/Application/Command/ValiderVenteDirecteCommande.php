@@ -24,11 +24,14 @@ use Symfony\Component\Validator\Constraints as Assert;
  * aucune valeur par défaut PHP imposée au DTO, le use case décide (colonne
  * nullable en base, `Commande.commun`/`BonLivraison.commun`).
  *
- * `numBonLivraison` : `Assert\NotBlank` — un numéro de BL vide n'a pas de
- * sens fonctionnel ; même décision que `ValiderBonLivraisonCommande::$numBonLivraison`,
- * contrainte de forme simple qui ne remplace pas RG-VTE-22 (unicité,
- * `NumeroBonLivraisonExistantException::dejaUtilise()`, levée par le use
- * case car elle nécessite une lecture base).
+ * `numBonLivraison` : FACULTATIF (CORRECTIF 04/09/2026 — contredit la
+ * décision antérieure `Assert\NotBlank`, voir `ValiderBonLivraisonCommande`
+ * pour le contexte complet). Si absent/vide, le use case génère un numéro
+ * via `GenerateurNumeroBonLivraisonAuto` AVANT de l'encapsuler dans le
+ * numéro de BC provisoire (`GenerateurNumeroBonCommandeAuto::genererDepuisBL()`)
+ * — le format généré (`BL-{magasin}-VD-{année}-{mois}-{séquence}`) reste
+ * largement sous la borne `NUM_BON_LIVRAISON_LONGUEUR_MAX` ci-dessous.
+ * RG-VTE-22 (unicité) reste vérifiée dans les deux cas (saisi ou généré).
  *
  * `numBonLivraison` : `Assert\Length(max: self::NUM_BON_LIVRAISON_LONGUEUR_MAX)`
  * (fix I-2, revue finale whole-branch du sous-lot ②) — `BonLivraison.NumBonLivraison`
@@ -85,12 +88,11 @@ final class ValiderVenteDirecteCommande
     public function __construct(
         public readonly ?string $idClient,
         public readonly ?bool $commun,
-        #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
         #[Assert\Length(
             max: self::NUM_BON_LIVRAISON_LONGUEUR_MAX,
             maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.',
         )]
-        public readonly string $numBonLivraison,
+        public readonly ?string $numBonLivraison,
         #[Assert\Length(max: 50, maxMessage: 'Le numéro de facture ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numFacture,
         #[Assert\NotBlank(message: 'Veuillez indiquer la date de livraison.')]

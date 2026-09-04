@@ -329,6 +329,37 @@ final class ValiderBonLivraisonUseCaseTest extends KernelTestCase
     }
 
     /**
+     * CORRECTIF (04/09/2026, demande du porteur de projet) : le numéro de
+     * BL est FACULTATIF — un `numBonLivraison` null génère un numéro au
+     * format `BL-{magasin}-{type}-{année}-{mois}-{séquence 3 chiffres}`
+     * (`GenerateurNumeroBonLivraisonAuto`).
+     */
+    public function testUnNumeroDeBLAbsentEstGenereAutomatiquement(): void
+    {
+        $produit = $this->creerProduitJetable();
+        $this->approvisionnerJetable($produit, 30);
+        $commande = $this->creerCommandeJetable($produit, 10, 'BC-T4-AUTO-'.substr(uniqid(), -8));
+
+        $donnees = new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: null,
+            lignes: [new LigneBonLivraisonCommande(idProduit: (string) $produit->getIdProduit(), quantite: '5')],
+        );
+
+        $resultat = $this->useCase->execute($commande, $donnees, 'testeur.uc-m4-01-t4');
+
+        $numeroGenere = $resultat->bonLivraison->getNumBonLivraison();
+        self::assertNotNull($numeroGenere);
+        self::assertMatchesRegularExpression(
+            sprintf('/^BL-%s-ALC-\d{4}-\d{2}-\d{3}$/', preg_quote((string) $this->magasin1->getIdMagasin(), '/')),
+            $numeroGenere,
+        );
+    }
+
+    /**
      * Livraison PARTIELLE suivie d'une SECONDE livraison sur la même
      * commande (Cas 1, CLAUDE.md « livraisons multiples possibles ») :
      * cumul contrôlé aux DEUX étapes — la seconde livraison passe tant que

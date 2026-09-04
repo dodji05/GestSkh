@@ -28,7 +28,17 @@ final class ValiderLivraisonSansBonCommandeCommandeTest extends TestCase
             ->getValidator();
     }
 
-    public function testNumBonLivraisonVideEstRefuse(): void
+    /**
+     * CORRECTIF (04/09/2026, information communiquée tardivement par le
+     * porteur de projet) : le numéro de BL est FACULTATIF — une valeur
+     * vide/null n'est PLUS un motif de refus au niveau de la validation de
+     * forme du DTO (`Assert\NotBlank` retiré). Le use case
+     * (`ValiderLivraisonSansBonCommandeUseCase`) génère un numéro via
+     * `GenerateurNumeroBonLivraisonAuto` quand absent — comportement
+     * couvert par `ValiderLivraisonSansBonCommandeUseCaseTest`, pas ici
+     * (ce test-ci ne couvre que la validation de FORME, sans kernel).
+     */
+    public function testNumBonLivraisonVideEstAccepte(): void
     {
         $commande = new ValiderLivraisonSansBonCommandeCommande(
             idClient: '1',
@@ -36,13 +46,30 @@ final class ValiderLivraisonSansBonCommandeCommandeTest extends TestCase
             numBonLivraison: '',
             numFacture: null,
             numProforma: null,
-            dateLivraison: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
             lignes: [],
         );
 
         $violations = $this->validator->validate($commande);
 
-        self::assertGreaterThan(0, $violations->count());
+        self::assertCount(0, $violations, (string) $violations);
+    }
+
+    public function testNumBonLivraisonNullEstAccepte(): void
+    {
+        $commande = new ValiderLivraisonSansBonCommandeCommande(
+            idClient: '1',
+            commun: null,
+            numBonLivraison: null,
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: new \DateTimeImmutable('2026-02-01'),
+            lignes: [],
+        );
+
+        $violations = $this->validator->validate($commande);
+
+        self::assertCount(0, $violations, (string) $violations);
     }
 
     public function testNumBonLivraisonDeTrenteTroisCaracteresEstAccepte(): void

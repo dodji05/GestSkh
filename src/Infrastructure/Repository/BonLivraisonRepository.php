@@ -64,21 +64,7 @@ class BonLivraisonRepository extends ServiceEntityRepository
             ->orderBy('b.dateLivraison', 'DESC')
             ->addOrderBy('b.idBonLivraison', 'DESC');
 
-        if (!$perimetre->estAdministrateur) {
-            $qb->andWhere(
-                $qb->expr()->orX(
-                    'b.idMagasin IN (:idsMagasinsVisibles)',
-                    $qb->expr()->andX(
-                        'b.commun = true',
-                        'EXISTS ('
-                            .'SELECT 1 FROM App\Domain\Entity\LigneBL lbl '
-                            .'JOIN lbl.produit p '
-                            .'WHERE lbl.bonLivraison = b AND p.magasin IN (:idsMagasinsVisibles)'
-                            .')',
-                    ),
-                ),
-            )->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
-        }
+        $this->appliquerCloisonnementSql($qb, $perimetre);
 
         if (null !== $dateDebut) {
             $qb->andWhere('b.dateLivraison >= :dateDebut')
@@ -102,6 +88,65 @@ class BonLivraisonRepository extends ServiceEntityRepository
         $bonsLivraison = $qb->getQuery()->getResult();
 
         return array_values($bonsLivraison);
+    }
+
+    /**
+     * Nombre total de BL visibles par le périmètre, MÊME filtre (dates,
+     * cloisonnement) que `listerTousVisiblesPar()` — pagination numérotée
+     * (`BonLivraisonController::liste()`).
+     */
+    public function compterVisiblesPar(
+        PerimetreMagasin $perimetre,
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+    ): int {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return 0;
+        }
+
+        $qb = $this->createQueryBuilder('b')
+            ->select('COUNT(DISTINCT b.idBonLivraison)');
+
+        $this->appliquerCloisonnementSql($qb, $perimetre);
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('b.dateLivraison >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('b.dateLivraison <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
+
+        return (int) $qb->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * Fragment WHERE de cloisonnement partagé par `listerTousVisiblesPar()`/
+     * `compterVisiblesPar()` — magasin d'en-tête OU document `commun` avec
+     * au moins une ligne du périmètre (`EXISTS` sur `LigneBL`/`Produit`).
+     * N'ajoute rien si administrateur (voit tout).
+     */
+    private function appliquerCloisonnementSql(\Doctrine\ORM\QueryBuilder $qb, PerimetreMagasin $perimetre): void
+    {
+        if ($perimetre->estAdministrateur) {
+            return;
+        }
+
+        $qb->andWhere(
+            $qb->expr()->orX(
+                'b.idMagasin IN (:idsMagasinsVisibles)',
+                $qb->expr()->andX(
+                    'b.commun = true',
+                    'EXISTS ('
+                        .'SELECT 1 FROM App\Domain\Entity\LigneBL lbl '
+                        .'JOIN lbl.produit p '
+                        .'WHERE lbl.bonLivraison = b AND p.magasin IN (:idsMagasinsVisibles)'
+                        .')',
+                ),
+            ),
+        )->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
     }
 
     /**
@@ -216,6 +261,35 @@ class BonLivraisonRepository extends ServiceEntityRepository
             ->select('COUNT(b.idBonLivraison)')
             ->andWhere('b.commande = :commande')
             ->setParameter('commande', $commande)
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
+
+    /**
+     * Compteur pour `GenerateurNumeroBonLivraisonAuto` (04/09/2026, demande
+     * du porteur de projet) — nombre de BL déjà créés pour ce magasin, sur
+     * cette année/ce mois, TOUS TYPES confondus (ALC/SBC/VD partagent le
+     * même compteur, décision confirmée). Comptage sur `SaisiLe` (date de
+     * création réelle du BL), pas `DateLivraison` (pouvant être antidatée
+     * par l'utilisateur) — même principe que `GenerateurNumeroBonCommandeAuto`,
+     * qui utilise toujours la date système, jamais une date saisie.
+     */
+    public function compterPourMagasinEtMois(string $idMagasin, int $annee, int $mois): int
+    {
+        // `YEAR()`/`MONTH()` ne sont pas des fonctions DQL enregistrées dans
+        // cette configuration ORM — bornes de date explicites à la place
+        // (portable, pas de dépendance à une extension DQL tierce).
+        $debut = new \DateTimeImmutable(sprintf('%04d-%02d-01 00:00:00', $annee, $mois));
+        $fin = $debut->modify('first day of next month');
+
+        return (int) $this->createQueryBuilder('b')
+            ->select('COUNT(b.idBonLivraison)')
+            ->andWhere('b.idMagasin = :idMagasin')
+            ->andWhere('b.saisiLe >= :debut')
+            ->andWhere('b.saisiLe < :fin')
+            ->setParameter('idMagasin', $idMagasin)
+            ->setParameter('debut', $debut)
+            ->setParameter('fin', $fin)
             ->getQuery()
             ->getSingleScalarResult();
     }

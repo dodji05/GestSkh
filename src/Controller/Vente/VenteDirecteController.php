@@ -201,7 +201,7 @@ final class VenteDirecteController extends AbstractController
             $donnees = new ValiderVenteDirecteCommande(
                 idClient: $this->valeurOuNull($request, 'id_client'),
                 commun: $commun,
-                numBonLivraison: (string) $this->valeurOuNull($request, 'num_bon_livraison'),
+                numBonLivraison: $this->valeurOuNull($request, 'num_bon_livraison'),
                 numFacture: $this->valeurOuNull($request, 'num_facture'),
                 dateLivraison: $this->dateOuNull($request, 'date_livraison'),
                 lignes: $lignes,

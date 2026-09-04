@@ -96,21 +96,21 @@ final class BonLivraisonController extends AbstractController
 
         $filtreDateDebut = (string) $request->query->get('date_debut', '');
         $filtreDateFin = (string) $request->query->get('date_fin', '');
-        $page = max(1, (int) $request->query->get('page', '1'));
+        $dateDebutParsee = $this->parseDateDebutDeJournee($filtreDateDebut);
+        $dateFinParsee = $this->parseFinDeJournee($filtreDateFin);
+
+        $nombreTotal = $bonLivraisonRepository->compterVisiblesPar($perimetre, $dateDebutParsee, $dateFinParsee);
+        $nombrePages = max(1, (int) ceil($nombreTotal / self::TAILLE_PAGE));
+        $page = min($nombrePages, max(1, (int) $request->query->get('page', '1')));
         $offset = ($page - 1) * self::TAILLE_PAGE;
 
         $bonsLivraison = $bonLivraisonRepository->listerTousVisiblesPar(
             $perimetre,
-            $this->parseDateDebutDeJournee($filtreDateDebut),
-            $this->parseFinDeJournee($filtreDateFin),
-            limite: self::TAILLE_PAGE + 1,
+            $dateDebutParsee,
+            $dateFinParsee,
+            limite: self::TAILLE_PAGE,
             offset: $offset,
         );
-
-        $pageSuivanteExiste = \count($bonsLivraison) > self::TAILLE_PAGE;
-        if ($pageSuivanteExiste) {
-            $bonsLivraison = \array_slice($bonsLivraison, 0, self::TAILLE_PAGE);
-        }
 
         // Bouton "Mettre à jour la facture" actif uniquement si NumFacture
         // absent — `null` ET chaîne vide/blanche traités identiquement
@@ -124,7 +124,7 @@ final class BonLivraisonController extends AbstractController
             'bonsLivraison' => $bonsLivraison,
             'facturesAbsentes' => $facturesAbsentes,
             'page' => $page,
-            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'nombrePages' => $nombrePages,
             'filtreDateDebut' => $filtreDateDebut,
             'filtreDateFin' => $filtreDateFin,
         ]);

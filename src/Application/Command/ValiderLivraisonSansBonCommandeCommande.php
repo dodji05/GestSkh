@@ -29,8 +29,10 @@ use Symfony\Component\Validator\Constraints as Assert;
  * `commun` : nullable, même patron que `ValiderVenteDirecteCommande::$commun`
  * — aucune valeur par défaut PHP imposée au DTO, le use case décide.
  *
- * `numBonLivraison` : `Assert\NotBlank` — un numéro de BL vide n'a pas de
- * sens fonctionnel, même décision que `ValiderVenteDirecteCommande::$numBonLivraison`.
+ * `numBonLivraison` : FACULTATIF (CORRECTIF 04/09/2026 — contredit la
+ * décision antérieure `Assert\NotBlank`, voir `ValiderBonLivraisonCommande`
+ * pour le contexte complet). Si absent/vide, le use case génère un numéro
+ * via `GenerateurNumeroBonLivraisonAuto` (format `BL-{magasin}-SBC-{année}-{mois}-{séquence}`).
  *
  * `numBonLivraison` : `Assert\Length(max: self::NUM_BON_LIVRAISON_LONGUEUR_MAX)`
  * posée ICI DÈS LA CRÉATION de ce DTO — et non comme correctif après coup —
@@ -77,12 +79,11 @@ final class ValiderLivraisonSansBonCommandeCommande
     public function __construct(
         public readonly ?string $idClient,
         public readonly ?bool $commun,
-        #[Assert\NotBlank(message: 'Veuillez saisir un numéro de bon de livraison.')]
         #[Assert\Length(
             max: self::NUM_BON_LIVRAISON_LONGUEUR_MAX,
             maxMessage: 'Le numéro de bon de livraison ne peut pas dépasser {{ limit }} caractères.',
         )]
-        public readonly string $numBonLivraison,
+        public readonly ?string $numBonLivraison,
         #[Assert\Length(max: 50, maxMessage: 'Le numéro de facture ne peut pas dépasser {{ limit }} caractères.')]
         public readonly ?string $numFacture,
         #[Assert\Length(max: 50, maxMessage: 'Le numéro proforma ne peut pas dépasser {{ limit }} caractères.')]

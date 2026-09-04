@@ -74,8 +74,8 @@
 
         <div class="skh-row">
             <div class="skh-field">
-                <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison</label>
-                <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}" required>
+                <label class="skh-label" for="inputNumBonLivraison">N° de bon de livraison <span class="skh-label__optional">(optionnel — généré automatiquement si vide)</span></label>
+                <input type="text" name="num_bon_livraison" id="inputNumBonLivraison" class="skh-input" maxlength="50" value="{{ donnees ? donnees.numBonLivraison : '' }}">
             </div>
 
             {# Tâche 5 : PAS de champ « N° proforma » ici — absent du Cas 3
