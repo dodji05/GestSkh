@@ -93,11 +93,15 @@ class CommandeRepository extends ServiceEntityRepository
      * `setFirstResult()`), AVANT le filtrage PHP par `estVisiblePar()` —
      * borne le nombre de lignes chargées, et donc le nombre de requêtes N+1
      * exécutées ensuite par l'appelant (`EtatCommandeCalculateur::etatLivraison()`,
-     * une par commande `ALC` affichée). Même limite connue que
-     * `rechercherDocumentsVente()` : pour un non-administrateur, un document
-     * `commun` filtré a posteriori par `estVisiblePar()` peut faire
-     * apparaître moins de `$limite` lignes visibles qu'attendu sur une page
-     * — acceptée telle quelle, cohérente avec le patron déjà revu.
+     * une par commande `ALC` affichée).
+     *
+     * CORRECTIF (04/09/2026, demande du porteur de projet) : le cloisonnement
+     * est appliqué EN SQL (`WHERE`), pas en PHP après coup — nécessaire pour
+     * une pagination numérotée fiable (`compterVisiblesPar()` ci-dessous
+     * doit compter exactement ce que `LIMIT`/`OFFSET` pagine). Même patron
+     * que `BonLivraisonRepository::listerTousVisiblesPar()`. `estVisiblePar()`
+     * reste utilisée ailleurs (vérifications au cas par cas hors liste
+     * paginée), mais n'intervient plus dans ce chemin.
      *
      * @param list<string> $typesInclus
      *
@@ -129,6 +133,8 @@ class CommandeRepository extends ServiceEntityRepository
             ->orderBy('c.dateCommande', 'DESC')
             ->addOrderBy('c.idCommande', 'DESC');
 
+        $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
+
         if (null !== $limite) {
             $qb->setMaxResults($limite);
         }
@@ -140,29 +146,83 @@ class CommandeRepository extends ServiceEntityRepository
         /** @var list<Commande> $commandes */
         $commandes = $qb->getQuery()->getResult();
 
-        return array_values(array_filter(
-            $commandes,
-            fn (Commande $commande): bool => $this->estVisiblePar($commande, $perimetre),
-        ));
+        return array_values($commandes);
+    }
+
+    /**
+     * Nombre total de commandes visibles par le périmètre, MÊME filtre que
+     * `listerToutesVisiblesPar()` (types, cloisonnement) — pagination
+     * numérotée (`CommandeController::liste()`).
+     *
+     * @param list<string> $typesInclus
+     */
+    public function compterVisiblesPar(PerimetreMagasin $perimetre, array $typesInclus = ['ALC', 'SBC']): int
+    {
+        if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return 0;
+        }
+
+        $qb = $this->createQueryBuilder('c')
+            ->select('COUNT(DISTINCT c.idCommande)')
+            ->andWhere('c.type IN (:types)')
+            ->setParameter('types', $typesInclus);
+
+        $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
+
+        return (int) $qb->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * Fragment WHERE de cloisonnement partagé par `listerToutesVisiblesPar()`/
+     * `compterVisiblesPar()`/`listerCandidatesEtatLivraisonVisiblesPar()`/
+     * `compterCandidatesEtatLivraisonVisiblesPar()` — magasin d'en-tête OU
+     * document `commun` avec au moins une ligne du périmètre (`EXISTS` sur
+     * `LigneCde`/`Produit`). N'ajoute rien si administrateur (voit tout).
+     */
+    private function appliquerCloisonnementSql(
+        \Doctrine\ORM\QueryBuilder $qb,
+        PerimetreMagasin $perimetre,
+        string $alias,
+    ): void {
+        if ($perimetre->estAdministrateur) {
+            return;
+        }
+
+        $qb->andWhere(
+            $qb->expr()->orX(
+                sprintf('%s.idMagasin IN (:idsMagasinsVisibles)', $alias),
+                $qb->expr()->andX(
+                    sprintf('%s.commun = true', $alias),
+                    sprintf(
+                        'EXISTS ('
+                            .'SELECT 1 FROM App\Domain\Entity\LigneCde lc '
+                            .'JOIN lc.produit p '
+                            .'WHERE lc.commande = %s AND p.magasin IN (:idsMagasinsVisibles)'
+                            .')',
+                        $alias,
+                    ),
+                ),
+            ),
+        )->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
     }
 
     /**
      * Sous-menus "Bons de commande" par état de livraison (Cas 1 `ALC`
      * uniquement — spec 2026-08-28-sous-menus-commandes-par-etat-livraison-design.md
-     * §1). Charge les commandes ALC candidates (`type='ALC'`), filtrées par
-     * date et paginées via `$limite`/`$offset` — le filtre par état de
-     * livraison n'est PAS appliqué ici : l'état est un CALCUL
-     * (`EtatCommandeCalculateur::etatLivraison()`), pas une colonne
-     * filtrable en SQL, et `$limite`/`$offset` bornent donc le nombre de
-     * commandes ALC candidates chargées AVANT ce filtre — même limite connue
-     * que `listerToutesVisiblesPar()`/`rechercherDocumentsVente()` pour un
-     * non-administrateur sur un document `commun`.
+     * §1). Charge TOUTES les commandes ALC candidates visibles (`type='ALC'`),
+     * filtrées par date et cloisonnement SQL — SANS pagination ici.
      *
-     * `EtatCommandeCalculateur` n'est PAS injecté ici (CLAUDE.md règle 3,
-     * Domain\Service, pas Infrastructure\Repository) — c'est l'APPELANT
-     * (`CommandeController`) qui calcule l'état de chaque commande retournée
-     * et applique le filtre `$etat` s'il est fourni. Cette méthode ne fait
-     * QUE charger/paginer/trier les commandes ALC candidates.
+     * CORRECTIF (04/09/2026, demande du porteur de projet — pagination
+     * numérotée) : l'état de livraison n'est PAS une colonne, c'est un
+     * CALCUL (`EtatCommandeCalculateur::etatLivraison()`) — compter/paginer
+     * PAR état exige donc de connaître l'état de TOUTES les candidates, pas
+     * seulement d'une page bornée par `LIMIT`. Le calcul reste néanmoins
+     * O(1) requêtes (`etatsLivraisonPour()`, batché), donc PAS de N+1
+     * réintroduit — seul le nombre de lignes chargées/hydratées augmente
+     * (accepté : volumes réalistes de commandes, pas de millions de lignes).
+     * C'est l'APPELANT (`CommandeController::listeParEtat()`) qui calcule
+     * l'état de chaque commande, filtre par `$etat`, compte le total et
+     * découpe la page à afficher.
      *
      * @return list<Commande>
      */
@@ -170,8 +230,6 @@ class CommandeRepository extends ServiceEntityRepository
         PerimetreMagasin $perimetre,
         ?\DateTimeImmutable $dateDebut,
         ?\DateTimeImmutable $dateFin,
-        ?int $limite = null,
-        ?int $offset = null,
     ): array {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return [];
@@ -195,21 +253,12 @@ class CommandeRepository extends ServiceEntityRepository
                 ->setParameter('dateFin', $dateFin);
         }
 
-        if (null !== $limite) {
-            $qb->setMaxResults($limite);
-        }
-
-        if (null !== $offset) {
-            $qb->setFirstResult($offset);
-        }
+        $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
 
         /** @var list<Commande> $commandes */
         $commandes = $qb->getQuery()->getResult();
 
-        return array_values(array_filter(
-            $commandes,
-            fn (Commande $commande): bool => $this->estVisiblePar($commande, $perimetre),
-        ));
+        return array_values($commandes);
     }
 
     /**

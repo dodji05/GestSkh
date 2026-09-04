@@ -138,6 +138,56 @@
     font-family: 'IBM Plex Mono', ui-monospace, monospace;
 }
 
+/* --- Pagination numérotée (Première/Précédente/1 2 3 …/Suivante/Dernière) --- */
+.skh-pagination--numerotee {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.skh-pagination__lien,
+.skh-pagination__numero {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    height: 1.75rem;
+    padding: 0 0.5rem;
+    border-radius: 6px;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.8rem;
+}
+
+.skh-pagination__lien {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.skh-pagination__lien--desactive {
+    pointer-events: none;
+    color: var(--skh-line);
+}
+
+.skh-pagination__numero {
+    color: var(--skh-ink);
+    border: 1.5px solid transparent;
+}
+
+.skh-pagination__numero:hover {
+    border-color: var(--skh-line);
+    text-decoration: none;
+}
+
+.skh-pagination__numero--courant {
+    border-color: var(--skh-ink);
+    background: var(--skh-signal);
+    font-weight: 700;
+}
+
+.skh-pagination__ellipse {
+    color: var(--skh-line);
+    padding: 0 0.15rem;
+}
+
 /* --- Barre d'outils au-dessus d'un tableau (sélection, impression...) --- */
 .skh-toolbar {
     display: flex;

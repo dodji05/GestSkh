@@ -115,21 +115,22 @@
             {% else %}
                 <tr>
                     <td colspan="{{ etatFiltre is null ? 5 : 4 }}">
-                        {% if pageSuivanteExiste %}
-                            Aucune commande dans cet état sur cette page — essayez la page suivante.
-                        {% else %}
-                            Aucun bon de commande.
-                        {% endif %}
+                        {# CORRECTIF (04/09/2026) : depuis que le filtre par état est
+                           appliqué AVANT la pagination (CommandeController::listeParEtat()),
+                           une page valide (1..nombrePages) ne peut plus être vide alors
+                           qu'une page suivante contient des résultats du même état —
+                           ce cas n'existe donc plus, un seul message suffit. #}
+                        Aucun bon de commande.
                     </td>
                 </tr>
             {% endfor %}
         </tbody>
     </table>
 
-    {% include '_pagination.html.twig' with {
+    {% include '_pagination_numerotee.html.twig' with {
         nomRoute: nomRoute,
         parametresRoute: { date_debut: filtreDateDebut, date_fin: filtreDateFin },
         page: page,
-        pageSuivanteExiste: pageSuivanteExiste,
+        nombrePages: nombrePages,
     } %}
 {% endblock %}

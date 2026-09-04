@@ -540,19 +540,16 @@ final class CommandeController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $page = max(1, (int) $request->query->get('page', '1'));
+        $nombreTotal = $commandeRepository->compterVisiblesPar($perimetre);
+        $nombrePages = max(1, (int) ceil($nombreTotal / self::TAILLE_PAGE));
+        $page = min($nombrePages, max(1, (int) $request->query->get('page', '1')));
         $offset = ($page - 1) * self::TAILLE_PAGE;
 
         $commandes = $commandeRepository->listerToutesVisiblesPar(
             $perimetre,
-            limite: self::TAILLE_PAGE + 1,
+            limite: self::TAILLE_PAGE,
             offset: $offset,
         );
-
-        $pageSuivanteExiste = \count($commandes) > self::TAILLE_PAGE;
-        if ($pageSuivanteExiste) {
-            $commandes = \array_slice($commandes, 0, self::TAILLE_PAGE);
-        }
 
         // Fix N-1 (revue finale) : `etatLivraison()` n'est utilisé par le
         // template QUE dans la branche `commande.type == 'ALC'`
@@ -576,7 +573,7 @@ final class CommandeController extends AbstractController
             'commandes' => $commandes,
             'etatsLivraison' => $etatsLivraison,
             'page' => $page,
-            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'nombrePages' => $nombrePages,
         ]);
     }
 
@@ -635,29 +632,23 @@ final class CommandeController extends AbstractController
 
         $filtreDateDebut = (string) $request->query->get('date_debut', '');
         $filtreDateFin = (string) $request->query->get('date_fin', '');
-        $page = max(1, (int) $request->query->get('page', '1'));
-        $offset = ($page - 1) * self::TAILLE_PAGE;
 
+        // Pagination numérotée (04/09/2026, demande du porteur de projet) :
+        // l'état de livraison n'étant pas une colonne, il faut connaître
+        // l'état de TOUTES les candidates visibles (filtre date + périmètre
+        // déjà appliqués en SQL) pour compter/paginer PAR état — voir le
+        // docblock de `listerCandidatesEtatLivraisonVisiblesPar()`. Le calcul
+        // d'état reste batché (`etatsLivraisonPour()`, O(1) requêtes), donc
+        // pas de N+1 réintroduit — seul le nombre de lignes chargées augmente.
         $candidates = $commandeRepository->listerCandidatesEtatLivraisonVisiblesPar(
             $perimetre,
             $this->parseDateDebutDeJournee($filtreDateDebut),
             $this->parseFinDeJournee($filtreDateFin),
-            limite: self::TAILLE_PAGE + 1,
-            offset: $offset,
         );
 
-        $pageSuivanteExiste = \count($candidates) > self::TAILLE_PAGE;
-        if ($pageSuivanteExiste) {
-            $candidates = \array_slice($candidates, 0, self::TAILLE_PAGE);
-        }
-
-        // Fix N+1 : `etatLivraison()` appelée une fois par commande candidate
-        // (2 à 2+2k requêtes chacune, k = produits distincts commandés) —
-        // remplacée par `etatsLivraisonPour()`, batch en 3 requêtes fixes
-        // pour toute la page affichée (même correctif que `liste()`).
         $etatsLivraison = $etatCommandeCalculateur->etatsLivraisonPour($candidates);
 
-        $lignesResultat = [];
+        $lignesResultatCompletes = [];
         foreach ($candidates as $commande) {
             $etatCourant = $etatsLivraison[(string) $commande->getIdCommande()];
 
@@ -665,18 +656,22 @@ final class CommandeController extends AbstractController
                 continue;
             }
 
-            $lignesResultat[] = [
+            $lignesResultatCompletes[] = [
                 'commande' => $commande,
                 'etatLivraison' => $etatCourant,
             ];
         }
+
+        $nombrePages = max(1, (int) ceil(\count($lignesResultatCompletes) / self::TAILLE_PAGE));
+        $page = min($nombrePages, max(1, (int) $request->query->get('page', '1')));
+        $lignesResultat = \array_slice($lignesResultatCompletes, ($page - 1) * self::TAILLE_PAGE, self::TAILLE_PAGE);
 
         return $this->render('vente/commandes/liste-par-etat.html.twig', [
             'lignesResultat' => $lignesResultat,
             'etatFiltre' => $etat,
             'nomRoute' => $nomRoute,
             'page' => $page,
-            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'nombrePages' => $nombrePages,
             'filtreDateDebut' => $filtreDateDebut,
             'filtreDateFin' => $filtreDateFin,
         ]);

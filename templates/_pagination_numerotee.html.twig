@@ -1,0 +1,52 @@
+{# Paramètres : `nomRoute` (string), `page` (int, 1-indexé), `nombrePages` (int,
+   ≥ 1), `parametresRoute` (dict, optionnel) — filtres actifs à reporter sur
+   chaque lien (`page` y est ajouté automatiquement, ne pas l'y inclure).
+
+   Pagination numérotée complète : première/précédente, fenêtre de pages
+   autour de la page courante (± 2, avec « … » si besoin), suivante/dernière.
+   Demande explicite du porteur de projet (04/09/2026), remplace le simple
+   précédent/suivant de _pagination.html.twig sur les écrans qui peuvent se
+   permettre un COUNT() (voir CommandeController::liste()/listeParEtat()). #}
+{% set base = parametresRoute is defined ? parametresRoute : {} %}
+{% if nombrePages > 1 %}
+    <nav class="skh-pagination skh-pagination--numerotee">
+        <a href="{{ path(nomRoute, base|merge({ page: 1 })) }}"
+           class="skh-pagination__lien{{ page <= 1 ? ' skh-pagination__lien--desactive' : '' }}"
+           aria-disabled="{{ page <= 1 ? 'true' : 'false' }}">&laquo; Première</a>
+        <a href="{{ path(nomRoute, base|merge({ page: max(1, page - 1) })) }}"
+           class="skh-pagination__lien{{ page <= 1 ? ' skh-pagination__lien--desactive' : '' }}"
+           aria-disabled="{{ page <= 1 ? 'true' : 'false' }}">&lsaquo; Précédente</a>
+
+        {% set debut = max(1, page - 2) %}
+        {% set fin = min(nombrePages, page + 2) %}
+
+        {% if debut > 1 %}
+            <a href="{{ path(nomRoute, base|merge({ page: 1 })) }}" class="skh-pagination__numero">1</a>
+            {% if debut > 2 %}
+                <span class="skh-pagination__ellipse">…</span>
+            {% endif %}
+        {% endif %}
+
+        {% for numero in range(debut, fin) %}
+            {% if numero == page %}
+                <span class="skh-pagination__numero skh-pagination__numero--courant" aria-current="page">{{ numero }}</span>
+            {% else %}
+                <a href="{{ path(nomRoute, base|merge({ page: numero })) }}" class="skh-pagination__numero">{{ numero }}</a>
+            {% endif %}
+        {% endfor %}
+
+        {% if fin < nombrePages %}
+            {% if fin < nombrePages - 1 %}
+                <span class="skh-pagination__ellipse">…</span>
+            {% endif %}
+            <a href="{{ path(nomRoute, base|merge({ page: nombrePages })) }}" class="skh-pagination__numero">{{ nombrePages }}</a>
+        {% endif %}
+
+        <a href="{{ path(nomRoute, base|merge({ page: min(nombrePages, page + 1) })) }}"
+           class="skh-pagination__lien{{ page >= nombrePages ? ' skh-pagination__lien--desactive' : '' }}"
+           aria-disabled="{{ page >= nombrePages ? 'true' : 'false' }}">Suivante &rsaquo;</a>
+        <a href="{{ path(nomRoute, base|merge({ page: nombrePages })) }}"
+           class="skh-pagination__lien{{ page >= nombrePages ? ' skh-pagination__lien--desactive' : '' }}"
+           aria-disabled="{{ page >= nombrePages ? 'true' : 'false' }}">Dernière &raquo;</a>
+    </nav>
+{% endif %}

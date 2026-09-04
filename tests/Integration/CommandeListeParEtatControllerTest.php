@@ -202,7 +202,19 @@ final class CommandeListeParEtatControllerTest extends WebTestCase
      * dans ce cas doit être différent de "Aucun bon de commande." (qui
      * laisserait croire qu'aucune commande livrée n'existe).
      */
-    public function testPageVideAvecPageSuivanteAfficheUnMessageDifferentDAucunBonDeCommande(): void
+    /**
+     * CORRECTIF (04/09/2026, demande du porteur de projet — pagination
+     * numérotée) : avant, `$limite`/`$offset` étaient appliqués aux
+     * candidates AVANT le filtre par état — une commande livrée pouvait
+     * donc se retrouver reléguée sur une "page suivante" fictive alors que
+     * la page 1 affichait 0 résultat pour l'état demandé (voir l'historique
+     * git de ce test, qui documentait ce symptôme comme comportement
+     * attendu). Depuis le correctif, le filtre par état est appliqué AVANT
+     * la pagination : une seule commande livrée, même entourée de 50
+     * commandes en cours plus récentes, apparaît désormais directement en
+     * page 1 de "commandes livrées".
+     */
+    public function testUneSeuleCommandeDansLEtatDemandeApparaitEnPage1MemeEntoureeDeBeaucoupDAutresEtats(): void
     {
         $magasinier = $this->creerUtilisateurJetable('etl-pagevide', ['ROLE_MAGASINIER']);
         $magasinier->setMagasin($this->magasin1);
@@ -213,8 +225,8 @@ final class CommandeListeParEtatControllerTest extends WebTestCase
         $this->approvisionnerJetable($produit, 100);
 
         // Commande livrée, datée AVANT les 50 commandes en cours ci-dessous
-        // (tri par date décroissante : elle tombera donc après elles, sur
-        // la page 2).
+        // (tri par date décroissante : elle apparaît donc APRÈS elles dans
+        // l'ordre du tri, sur les 51 candidates chargées).
         $commandeLivree = $this->creerCommandeAlcJetableADate($produit, new \DateTimeImmutable('2020-06-01'), 'BC-ETL-PAGEVIDE-LIVREE', 1);
         $this->validerBLJetable($commandeLivree, $produit, 1);
 
@@ -227,20 +239,10 @@ final class CommandeListeParEtatControllerTest extends WebTestCase
         // partagées avec d'autres tests d'intégration).
         $fenetre = 'date_debut=2020-06-01&date_fin=2020-06-15';
 
-        // Page 1 : les 50 commandes en cours occupent toute la page —
-        // aucune commande livrée visible, mais il en existe (page 2).
         $crawlerPage1 = $this->client->request('GET', '/commandes/livrees?'.$fenetre);
         self::assertResponseIsSuccessful();
-        $textePage1 = $crawlerPage1->text();
 
-        self::assertStringNotContainsString('BC-ETL-PAGEVIDE-LIVREE', $textePage1);
-        self::assertStringContainsString('Aucune commande dans cet état sur cette page', $textePage1);
-        self::assertStringNotContainsString('Aucun bon de commande.', $textePage1);
-
-        // Page 2 : la commande livrée y apparaît bien.
-        $crawlerPage2 = $this->client->request('GET', '/commandes/livrees?'.$fenetre.'&page=2');
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('BC-ETL-PAGEVIDE-LIVREE', $crawlerPage2->text());
+        self::assertStringContainsString('BC-ETL-PAGEVIDE-LIVREE', $crawlerPage1->text());
     }
 
     private function creerProduitJetable(): Produit

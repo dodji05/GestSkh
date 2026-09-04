@@ -84,19 +84,9 @@
         </tbody>
     </table>
 
-    {# Pagination (demande du porteur de projet, 2026-08-27) — même patron
-       que templates/vente/recherche/liste.html.twig : liens précédent/suivant
-       uniquement, pas de numérotation totale (pas de COUNT() séparé, voir
-       docblock de CommandeController::liste()). #}
-    <nav>
-        {% if page > 1 %}
-            <a class="btn btn-link" href="{{ path('commande_liste', { page: page - 1 }) }}">&laquo; Page précédente</a>
-        {% endif %}
-
-        <span>Page {{ page }}</span>
-
-        {% if pageSuivanteExiste %}
-            <a class="btn btn-link" href="{{ path('commande_liste', { page: page + 1 }) }}">Page suivante &raquo;</a>
-        {% endif %}
-    </nav>
+    {% include '_pagination_numerotee.html.twig' with {
+        nomRoute: 'commande_liste',
+        page: page,
+        nombrePages: nombrePages,
+    } %}
 {% endblock %}

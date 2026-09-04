@@ -179,7 +179,14 @@ final class CommandeRepositoryEtatLivraisonTest extends KernelTestCase
         self::assertNotContains($commandeApres->getIdCommande(), $idsObtenus);
     }
 
-    public function testLimiteEtOffsetPaginentEtLeClientEstChargeEnEager(): void
+    /**
+     * CORRECTIF (04/09/2026, pagination numérotée) : `listerCandidatesEtatLivraisonVisiblesPar()`
+     * ne pagine plus elle-même (`$limite`/`$offset` retirés — l'appelant a
+     * besoin de TOUTES les candidates pour compter/paginer par état, voir
+     * son docblock) — ce test vérifie désormais uniquement le tri DESC et le
+     * chargement eager du client, la pagination étant testée côté contrôleur.
+     */
+    public function testTrieParDateDescendanteEtChargeLeClientEnEager(): void
     {
         $produit = $this->creerProduitJetable();
         $c1 = $this->creerCommandeAlcJetableADate($produit, new \DateTimeImmutable('2099-03-01'));
@@ -188,12 +195,12 @@ final class CommandeRepositoryEtatLivraisonTest extends KernelTestCase
         $this->entityManager->clear();
 
         $perimetre = new PerimetreMagasin(estAdministrateur: true, idsMagasinsVisibles: []);
-        $page1 = $this->commandeRepository->listerCandidatesEtatLivraisonVisiblesPar($perimetre, null, null, limite: 1, offset: 0);
+        $resultat = $this->commandeRepository->listerCandidatesEtatLivraisonVisiblesPar($perimetre, null, null);
 
-        self::assertCount(1, $page1);
-        self::assertSame($c2->getIdCommande(), $page1[0]->getIdCommande(), 'DESC : la plus récente (2099-03-02) en premier.');
-        self::assertNotNull($page1[0]->getClient());
-        self::assertSame($this->client->getNom(), $page1[0]->getClient()->getNom());
+        self::assertSame($c2->getIdCommande(), $resultat[0]->getIdCommande(), 'DESC : la plus récente (2099-03-02) en premier.');
+        self::assertSame($c1->getIdCommande(), $resultat[1]->getIdCommande());
+        self::assertNotNull($resultat[0]->getClient());
+        self::assertSame($this->client->getNom(), $resultat[0]->getClient()->getNom());
     }
 
     private function creerProduitJetable(): Produit
