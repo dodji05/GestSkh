@@ -130,8 +130,8 @@ final class CommandeControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/commandes/toutes');
         self::assertResponseIsSuccessful();
 
-        $bouton = $crawler->filter('a:contains("Ajouter une commande")');
-        self::assertGreaterThan(0, $bouton->count(), 'Le bouton "Ajouter une commande" doit être présent sur "Toutes les commandes".');
+        $bouton = $crawler->filter('a:contains("Nouvelle commande")');
+        self::assertGreaterThan(0, $bouton->count(), 'Le bouton "Nouvelle commande" doit être présent sur "Toutes les commandes".');
         self::assertSame('/commandes/nouveau', $bouton->attr('href'), 'Le bouton doit pointer vers le formulaire réel de saisie de commande.');
     }
 
@@ -150,7 +150,7 @@ final class CommandeControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/commandes/en-cours');
         self::assertResponseIsSuccessful();
 
-        self::assertSame(0, $crawler->filter('a:contains("Ajouter une commande")')->count(), 'Le bouton ne doit apparaître que sur "Toutes les commandes".');
+        self::assertSame(0, $crawler->filter('a:contains("Nouvelle commande")')->count(), 'Le bouton ne doit apparaître que sur "Toutes les commandes".');
     }
 
     /**
@@ -169,7 +169,7 @@ final class CommandeControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/commandes/toutes');
         self::assertResponseIsSuccessful();
 
-        self::assertSame(0, $crawler->filter('a:contains("Ajouter une commande")')->count(), 'Une secrétaire n\'a pas CREER_COMMANDE : le bouton ne doit pas apparaître.');
+        self::assertSame(0, $crawler->filter('a:contains("Nouvelle commande")')->count(), 'Une secrétaire n\'a pas CREER_COMMANDE : le bouton ne doit pas apparaître.');
     }
 
     /**

@@ -222,9 +222,64 @@
     background: #fdf3f2;
 }
 
+/* Action de livraison (Créer un BL / Compléter la livraison) — teintée dès
+   le repos (retour porteur de projet 04/09/2026 : distinguer visuellement
+   ces icônes des actions neutres Détails/Modifier), remplie au survol
+   comme --danger. */
+.skh-icon-btn--accent {
+    color: var(--skh-success);
+    border-color: var(--skh-success);
+}
+
+.skh-icon-btn--accent:hover {
+    color: #ffffff;
+    background: var(--skh-success);
+}
+
 .skh-icon-btn:focus-visible {
     outline: 2px solid var(--skh-ink);
     outline-offset: 2px;
+}
+
+/* --- Infobulle rapide (CSS pur) --- */
+/* Remplace le `title` natif du navigateur (délai fixe ~1,5s, non
+   configurable) — retour porteur de projet 04/09/2026, jugé trop lent.
+   Usage : `data-tooltip="texte"` à la place de `title` sur l'élément (garder
+   `aria-label` pour l'accessibilité) — jamais les deux `title`+`data-tooltip`
+   en même temps, ça afficherait deux infobulles superposées. */
+[data-tooltip] {
+    position: relative;
+}
+
+[data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 0.4rem);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--skh-ink);
+    color: #ffffff;
+    padding: 0.3rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 100ms ease;
+    z-index: 20;
+}
+
+[data-tooltip]:hover::after,
+[data-tooltip]:focus-visible::after {
+    opacity: 1;
+    transition-delay: 80ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-tooltip]::after {
+        transition: none;
+    }
 }
 
 /* --- Menu de suggestions (autocomplete client/produit) --- */

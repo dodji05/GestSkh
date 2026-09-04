@@ -197,6 +197,47 @@
     margin-bottom: 0.85rem;
 }
 
+/* --- En-tête de page avec action alignée à droite du titre --- */
+/* Demande explicite du porteur de projet (04/09/2026) : le bouton d'action
+   principal reste sur la MÊME ligne que le <h1>, plutôt que dans un
+   toolbar séparé en dessous — pour cet écran précis. */
+.skh-page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-top: 0.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.skh-page-header h1 {
+    margin-bottom: 0;
+}
+
+/* --- Filtre de dates compact, en une ligne --- */
+/* Remplace le patron skh-form/skh-row (pensé pour des formulaires de
+   saisie) sur les écrans où le filtre n'est qu'un accessoire léger
+   au-dessus d'un tableau — trop d'espace/de mise en page pour deux champs
+   date + deux boutons (retour porteur de projet, 04/09/2026). */
+.skh-filtre-compact {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1.75rem;
+}
+
+.skh-filtre-compact label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--skh-ink);
+}
+
+.skh-filtre-compact .skh-input {
+    width: auto;
+}
+
 /* --- Résumé libellé/valeur (ex. écran de confirmation, fiche document) --- */
 /* Remplace un `<table><tr><th>Label</th><td>Valeur</td></tr>` pour une
    fiche à UN SEUL enregistrement — sémantiquement une liste de

@@ -148,8 +148,12 @@ final class CommandeListeParEtatControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('BC-ETL-PARTIEL', $crawler->text());
 
-        self::assertGreaterThan(0, $crawler->selectLink('Compléter la livraison')->count(), 'Le lien "Compléter la livraison" doit être présent.');
-        self::assertSame(0, $crawler->selectLink('Modifier')->count(), 'Aucun lien "Modifier" pour une commande partiellement livrée.');
+        self::assertGreaterThan(
+            0,
+            $crawler->filter('a.skh-icon-btn[data-tooltip="Compléter la livraison"]')->count(),
+            'Le lien "Compléter la livraison" doit être présent.',
+        );
+        self::assertSame(0, $crawler->filter('a.skh-icon-btn[data-tooltip="Modifier"]')->count(), 'Aucun lien "Modifier" pour une commande partiellement livrée.');
     }
 
     public function testCommandeEntierementLivreeNeProposeNiCreerBlNiModifier(): void
@@ -169,9 +173,9 @@ final class CommandeListeParEtatControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('BC-ETL-COMPLETE', $crawler->text());
 
-        self::assertSame(0, $crawler->selectLink('Créer un BL')->count());
-        self::assertSame(0, $crawler->selectLink('Compléter la livraison')->count());
-        self::assertSame(0, $crawler->selectLink('Modifier')->count());
+        self::assertSame(0, $crawler->filter('a.skh-icon-btn[data-tooltip="Créer un BL"]')->count());
+        self::assertSame(0, $crawler->filter('a.skh-icon-btn[data-tooltip="Compléter la livraison"]')->count());
+        self::assertSame(0, $crawler->filter('a.skh-icon-btn[data-tooltip="Modifier"]')->count());
     }
 
     public function testFiltreDateExclutLesCommandesHorsPeriode(): void

@@ -21,7 +21,12 @@
 #}
 
 {% block body %}
-    <h1>{{ titresParRoute[nomRoute] }}</h1>
+    <div class="skh-page-header">
+        <h1>{{ titresParRoute[nomRoute] }}</h1>
+        {% if etatFiltre is null and is_granted('CREER_COMMANDE') %}
+            <a class="skh-btn skh-btn-primary" href="{{ path('commande_nouveau') }}">Nouvelle commande</a>
+        {% endif %}
+    </div>
 
     {% for type, messages in app.flashes %}
         {% for message in messages %}
@@ -29,28 +34,13 @@
         {% endfor %}
     {% endfor %}
 
-    <div class="skh-toolbar">
-        {% if etatFiltre is null and is_granted('CREER_COMMANDE') %}
-            <a class="skh-btn skh-btn-primary" href="{{ path('commande_nouveau') }}">Ajouter une commande</a>
-        {% endif %}
-    </div>
-
-    <form method="get" class="skh-form skh-form--large">
-        <div class="skh-row">
-            <div class="skh-field">
-                <label class="skh-label" for="filtreDateDebut">Du</label>
-                <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
-            </div>
-            <div class="skh-field">
-                <label class="skh-label" for="filtreDateFin">Au</label>
-                <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
-            </div>
-        </div>
-
-        <div class="skh-actions">
-            <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
-            <a href="{{ path(nomRoute) }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
-        </div>
+    <form method="get" class="skh-filtre-compact">
+        <label for="filtreDateDebut">Du</label>
+        <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        <label for="filtreDateFin">Au</label>
+        <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
+        <a href="{{ path(nomRoute) }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
     </form>
 
     <table class="skh-table">
@@ -87,25 +77,25 @@
                     <td>
                         <div class="skh-table-actions">
                             {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-                                <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
+                                <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" data-tooltip="Détails" aria-label="Détails">
                                     <i class="bi bi-eye" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
 
                             {% if etat == 'ENREGISTREE' and is_granted('VALIDER_BL') %}
-                                <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-btn skh-btn-secondary" title="Créer un BL">
-                                    <i class="bi bi-truck" aria-hidden="true"></i> Créer un BL
+                                <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-icon-btn skh-icon-btn--accent" data-tooltip="Créer un BL" aria-label="Créer un BL">
+                                    <i class="bi bi-truck" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
 
                             {% if etat == 'PARTIELLEMENT_LIVREE' and is_granted('VALIDER_BL') %}
-                                <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-btn skh-btn-secondary" title="Compléter la livraison">
-                                    <i class="bi bi-truck" aria-hidden="true"></i> Compléter la livraison
+                                <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-icon-btn skh-icon-btn--accent" data-tooltip="Compléter la livraison" aria-label="Compléter la livraison">
+                                    <i class="bi bi-truck" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
 
                             {% if etat == 'ENREGISTREE' and is_granted('CREER_COMMANDE') %}
-                                <a href="{{ path('commande_modifier', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
+                                <a href="{{ path('commande_modifier', { id: commande.idCommande }) }}" class="skh-icon-btn" data-tooltip="Modifier" aria-label="Modifier">
                                     <i class="bi bi-pencil" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
