@@ -55,16 +55,17 @@
    un pastille sobre dans le vocabulaire --skh-* : contour fin + pastille
    colorée, pas un aplat de couleur plein comme Bootstrap. */
 .skh-badge {
-    /* Couleur du texte TOUJOURS ink (jamais colorée) — seule la pastille
-       (`--skh-badge-couleur`) porte la couleur sémantique, pour rester
-       sobre et lisible plutôt qu'un aplat Bootstrap plein. */
+    /* CORRECTIF (04/09/2026, demande du porteur de projet) : le texte
+       porte maintenant la MÊME couleur sémantique que la pastille (plus
+       lisible d'un coup d'œil) — avant, le texte restait toujours en
+       `--skh-ink`, seule la pastille était colorée. */
     --skh-badge-couleur: var(--skh-steel);
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--skh-ink);
+    color: var(--skh-badge-couleur);
     border: 1.5px solid var(--skh-line);
     border-radius: 999px;
     padding: 0.2rem 0.65rem 0.2rem 0.5rem;
