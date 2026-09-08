@@ -67,9 +67,10 @@
         </tbody>
     </table>
 
-    <div class="skh-actions">
+    <div class="skh-actions skh-actions--droite">
         <a class="skh-btn skh-btn-primary" href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}">Modifier</a>
         <a class="skh-btn skh-btn-danger" href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}">Supprimer</a>
+        <a class="skh-btn skh-btn-secondary" href="{{ path('edition_imprimer_bon_livraison', { id: bonLivraison.idBonLivraison }) }}" target="_blank">Imprimer</a>
         {% if bonLivraison.commande.type == 'SBC' %}
             <a class="skh-btn skh-btn-secondary" href="{{ path('livraison_sans_bc_nouveau') }}">Nouveau</a>
         {% elseif bonLivraison.commande.type == 'VD' %}
