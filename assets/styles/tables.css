@@ -339,3 +339,101 @@
     max-width: 24rem;
     margin-bottom: 1.25rem;
 }
+
+/* --- Grille de statistiques (ex. fiche produit) --- */
+/* Refonte (08/09/2026, demande du porteur de projet, inspirée d'un
+   dashboard existant) : remplace les `.card`/`.card-body` Bootstrap bruts
+   par le vocabulaire --skh-*. Liseré supérieur fin (pas latéral — un
+   liseré latéral épais a été explicitement écarté ailleurs dans ce projet,
+   trop proche d'un motif générique d'UI générée) en `--skh-ink`, une seule
+   teinte pour les 4 cartes : ce sont des indicateurs neutres, sans urgence
+   distincte à coder par couleur. */
+.skh-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.75rem;
+}
+
+.skh-stat-card {
+    position: relative;
+    border: 1.5px solid var(--skh-line);
+    border-radius: 9px;
+    background: var(--skh-card);
+    padding: 1.1rem 1.25rem;
+    overflow: hidden;
+}
+
+/* Liseré supérieur porté par un pseudo-élément (pas un `border-top` d'une
+   autre couleur/épaisseur) : un bord de couleur différente sur un côté
+   d'une carte arrondie crée un angle mal raccordé au border-radius — signalé
+   par le hook de revue design. Ici la bordure du contour reste uniforme
+   sur les 4 côtés, l'accent est un bandeau interne suivant le rayon via
+   `overflow: hidden` sur la carte. */
+.skh-stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--skh-ink);
+}
+
+.skh-stat-card__label {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--skh-steel);
+    margin-bottom: 0.5rem;
+}
+
+.skh-stat-card__valeur {
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--skh-ink);
+    line-height: 1;
+}
+
+/* --- Onglets (ex. fiche produit : Mouvements/Entrées/Sorties) --- */
+/* Comportement de bascule délégué au plugin Tab de Bootstrap déjà chargé
+   globalement (`data-bs-toggle="tab"`, qui bascule lui-même les classes
+   `.active`/`.show` sans dépendre du nom des classes `.nav-tabs`/`.nav-link`
+   d'origine) — seul l'habillage visuel est repris ici, pas de JS
+   supplémentaire écrit. */
+.skh-tabs {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1.5px solid var(--skh-line);
+}
+
+.skh-tab {
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--skh-steel);
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 0.65rem 1rem;
+    margin-bottom: -1.5px;
+    cursor: pointer;
+}
+
+.skh-tab:hover {
+    color: var(--skh-ink);
+}
+
+.skh-tab.active {
+    color: var(--skh-ink);
+    border-bottom-color: var(--skh-ink);
+}
+
+.skh-tab-content {
+    border: 1.5px solid var(--skh-line);
+    border-top: none;
+    border-radius: 0 0 9px 9px;
+    padding: 1.25rem;
+}

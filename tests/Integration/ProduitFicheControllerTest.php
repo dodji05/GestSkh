@@ -150,10 +150,10 @@ final class ProduitFicheControllerTest extends WebTestCase
         // stat elles-mêmes (id ajoutés au template), pas au texte de toute
         // la page — trop faible, ces chiffres peuvent apparaître ailleurs
         // (dates, références, pagination).
-        self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .fs-4')->text()), 'Total approvisionné doit valoir exactement 20.');
-        self::assertSame('12', trim($crawler->filter('#carte-total-sorti .fs-4')->text()), 'Total sorti doit valoir exactement 12.');
-        self::assertSame('8', trim($crawler->filter('#carte-stock-virtuel .fs-4')->text()), 'Stock virtuel (20-12=8) doit valoir exactement 8.');
-        self::assertSame('8', trim($crawler->filter('#carte-stock-actuel .fs-4')->text()), 'Stock actuel doit valoir exactement 8.');
+        self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .skh-stat-card__valeur')->text()), 'Total approvisionné doit valoir exactement 20.');
+        self::assertSame('12', trim($crawler->filter('#carte-total-sorti .skh-stat-card__valeur')->text()), 'Total sorti doit valoir exactement 12.');
+        self::assertSame('8', trim($crawler->filter('#carte-stock-virtuel .skh-stat-card__valeur')->text()), 'Stock virtuel (20-12=8) doit valoir exactement 8.');
+        self::assertSame('8', trim($crawler->filter('#carte-stock-actuel .skh-stat-card__valeur')->text()), 'Stock actuel doit valoir exactement 8.');
 
         // Les 3 onglets existent dans le DOM (même si seul le premier est
         // visible par défaut côté CSS/JS — non testable en WebTestCase).
@@ -208,8 +208,8 @@ final class ProduitFicheControllerTest extends WebTestCase
             $crawler = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
             self::assertResponseIsSuccessful();
 
-            self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .fs-4')->text()), "$role : total approvisionné inchangé (20).");
-            self::assertSame('14', trim($crawler->filter('#carte-stock-virtuel .fs-4')->text()), "$role : stock virtuel = 20 - 6 (version en vigueur) = 14.");
+            self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .skh-stat-card__valeur')->text()), "$role : total approvisionné inchangé (20).");
+            self::assertSame('14', trim($crawler->filter('#carte-stock-virtuel .skh-stat-card__valeur')->text()), "$role : stock virtuel = 20 - 6 (version en vigueur) = 14.");
             self::assertCount(1, $crawler->filter('#onglet-sorties tbody tr'), "$role : une seule ligne dans Sorties (LigneBL ne garde que l'état actuel).");
             self::assertStringContainsString('6', trim($crawler->filter('#onglet-sorties tbody tr')->text()), "$role : la ligne visible porte la quantité en vigueur (6).");
         }
@@ -245,8 +245,8 @@ final class ProduitFicheControllerTest extends WebTestCase
             $crawler = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
             self::assertResponseIsSuccessful();
 
-            self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .fs-4')->text()), "$role : total approvisionné = version en vigueur seulement (20, pas 15+20=35).");
-            self::assertSame('0', trim($crawler->filter('#carte-total-sorti .fs-4')->text()), "$role : aucune \"sortie\" fantôme (0) — LigneBL n'a rien pour ce produit.");
+            self::assertSame('20', trim($crawler->filter('#carte-total-approvisionne .skh-stat-card__valeur')->text()), "$role : total approvisionné = version en vigueur seulement (20, pas 15+20=35).");
+            self::assertSame('0', trim($crawler->filter('#carte-total-sorti .skh-stat-card__valeur')->text()), "$role : aucune \"sortie\" fantôme (0) — LigneBL n'a rien pour ce produit.");
             self::assertCount(1, $crawler->filter('#onglet-entrees tbody tr'), "$role : une seule ligne dans Entrées pour cette entrée modifiée.");
         }
     }
@@ -285,8 +285,8 @@ final class ProduitFicheControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', sprintf('/produits/%s/fiche', $produit->getIdProduit()));
         self::assertResponseIsSuccessful();
 
-        self::assertSame((string) $totalApprovisionneSql, trim($crawler->filter('#carte-total-approvisionne .fs-4')->text()));
-        self::assertSame((string) $totalSortiSql, trim($crawler->filter('#carte-total-sorti .fs-4')->text()));
+        self::assertSame((string) $totalApprovisionneSql, trim($crawler->filter('#carte-total-approvisionne .skh-stat-card__valeur')->text()));
+        self::assertSame((string) $totalSortiSql, trim($crawler->filter('#carte-total-sorti .skh-stat-card__valeur')->text()));
     }
 
     public function testUnProduitHorsPerimetreDonne404(): void
