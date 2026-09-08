@@ -164,7 +164,8 @@ class CommandeRepository extends ServiceEntityRepository
     /**
      * Nombre total de commandes visibles par le périmètre, MÊME filtre que
      * `listerToutesVisiblesPar()` (types, cloisonnement) — pagination
-     * numérotée (`CommandeController::liste()`).
+     * numérotée (`CommandeController::liste()`/`VenteDirecteController::liste()`/
+     * `LivraisonSansBonCommandeController::liste()`).
      *
      * @param list<string> $typesInclus
      */

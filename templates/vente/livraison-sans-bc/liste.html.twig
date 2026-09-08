@@ -3,7 +3,12 @@
 {% block title %}Livraisons sans bon de commande{% endblock %}
 
 {% block body %}
-    <h1>Livraisons sans bon de commande</h1>
+    <div class="skh-page-header">
+        <h1>Livraisons sans bon de commande</h1>
+        {% if is_granted('LIVRAISON_SANS_BC') %}
+            <a href="{{ path('livraison_sans_bc_nouveau') }}" class="skh-btn skh-btn-primary">Nouveau</a>
+        {% endif %}
+    </div>
 
     {% for type, messages in app.flashes %}
         {% for message in messages %}
@@ -11,11 +16,17 @@
         {% endfor %}
     {% endfor %}
 
-    {% if is_granted('LIVRAISON_SANS_BC') %}
-        <div class="skh-toolbar">
-            <a href="{{ path('livraison_sans_bc_nouveau') }}" class="skh-btn skh-btn-primary">Nouveau</a>
-        </div>
-    {% endif %}
+    {# Filtre compact — même gabarit que vente/commandes/liste-par-etat.html.twig
+       et vente/vente-directe/liste.html.twig (08/09/2026, demande du porteur
+       de projet). #}
+    <form method="get" class="skh-filtre-compact">
+        <label for="filtreDateDebut">Du</label>
+        <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        <label for="filtreDateFin">Au</label>
+        <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
+        <a href="{{ path('livraison_sans_bc_liste') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+    </form>
 
     <table class="skh-table">
         <thead>
@@ -34,13 +45,13 @@
                     <td>{{ commande.client ? commande.client.nom : '—' }}</td>
                     <td class="skh-table-actions">
                         {% if is_granted('CONSULTER_DOCUMENTS_VENTE') %}
-                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Voir détails" aria-label="Voir détails">
+                            <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" data-tooltip="Voir détails" aria-label="Voir détails">
                                 <i class="bi bi-eye" aria-hidden="true"></i>
                             </a>
                         {% endif %}
 
                         {% if commande.estEnAttenteDeRegularisation() and is_granted('REGULARISER_COMMANDE') %}
-                            <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}" class="skh-icon-btn" title="Régulariser" aria-label="Régulariser">
+                            <a href="{{ path('regularisation_formulaire', { id: commande.idCommande }) }}" class="skh-icon-btn skh-icon-btn--accent" data-tooltip="Régulariser" aria-label="Régulariser">
                                 <i class="bi bi-check2-circle" aria-hidden="true"></i>
                             </a>
                         {% endif %}
@@ -48,15 +59,16 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="4">Aucune livraison sans bon de commande.</td>
+                    <td colspan="4">Aucune livraison sans bon de commande{{ (filtreDateDebut or filtreDateFin) ? ' pour ces filtres' : '' }}.</td>
                 </tr>
             {% endfor %}
         </tbody>
     </table>
 
-    {% include '_pagination.html.twig' with {
+    {% include '_pagination_numerotee.html.twig' with {
         nomRoute: 'livraison_sans_bc_liste',
+        parametresRoute: { date_debut: filtreDateDebut, date_fin: filtreDateFin },
         page: page,
-        pageSuivanteExiste: pageSuivanteExiste,
+        nombrePages: nombrePages,
     } %}
 {% endblock %}
