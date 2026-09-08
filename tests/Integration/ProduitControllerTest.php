@@ -546,4 +546,52 @@ final class ProduitControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('Page 2', $crawler2->text());
     }
+
+    /**
+     * Recherche (04/09/2026, demande du porteur de projet) : à partir de 3
+     * caractères, filtre référence/libellé — un produit hors résultat ne
+     * doit plus apparaître, quelle que soit la page où il se trouverait
+     * normalement dans la liste complète.
+     */
+    public function testLaRechercheAPartirDeTroisCaracteresFiltreLesResultats(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('recherche-3c', ['ROLE_ADMIN']);
+        $this->client->loginUser($utilisateur);
+
+        $produit = $this->creerProduitViaFormulaire('recherche-3c');
+        $reference = $produit['Référence'];
+
+        $crawler = $this->client->request('GET', '/produits', ['q' => $reference]);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString($reference, $crawler->text());
+
+        // Une sous-chaîne clairement absente de ce produit ne doit rien
+        // retrounver (contrôle négatif — prouve que le filtre est appliqué,
+        // pas juste ignoré).
+        $crawlerAutre = $this->client->request('GET', '/produits', ['q' => 'INTROUVABLEXYZ']);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString($reference, $crawlerAutre->text());
+    }
+
+    /**
+     * En dessous de 3 caractères, le filtre est IGNORÉ (pas de recherche
+     * exécutée) — la liste complète reste affichée, pas un résultat vide.
+     */
+    public function testUneRechercheDeMoinsDeTroisCaracteresEstIgnoree(): void
+    {
+        $utilisateur = $this->creerUtilisateurJetable('recherche-2c', ['ROLE_ADMIN']);
+        $this->client->loginUser($utilisateur);
+
+        $produit = $this->creerProduitViaFormulaire('recherche-2c');
+
+        // Deux caractères qui ne matchent PAS la référence jetable — si le
+        // filtre était appliqué, ce produit disparaîtrait de la page 1.
+        $crawler = $this->client->request('GET', '/produits', ['q' => 'zz']);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString(
+            'Aucun produit',
+            $crawler->text(),
+            'Une recherche de moins de 3 caractères ne doit pas filtrer la liste.',
+        );
+    }
 }

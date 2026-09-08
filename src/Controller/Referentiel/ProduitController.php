@@ -80,10 +80,11 @@ final class ProduitController extends AbstractController
 
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
+        $recherche = (string) $request->query->get('q', '');
         $page = max(1, (int) $request->query->get('page', '1'));
         $offset = ($page - 1) * self::TAILLE_PAGE;
 
-        $produits = $produitRepository->listerVisiblesPar($perimetre, limite: self::TAILLE_PAGE + 1, offset: $offset);
+        $produits = $produitRepository->listerVisiblesPar($perimetre, $recherche, limite: self::TAILLE_PAGE + 1, offset: $offset);
 
         $pageSuivanteExiste = count($produits) > self::TAILLE_PAGE;
         if ($pageSuivanteExiste) {
@@ -97,6 +98,7 @@ final class ProduitController extends AbstractController
             'stocks' => $stocks,
             'page' => $page,
             'pageSuivanteExiste' => $pageSuivanteExiste,
+            'recherche' => $recherche,
         ]);
     }
 

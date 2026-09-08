@@ -26,79 +26,136 @@
         {% endif %}
     </div>
 
-    {# Sélection multiple + impression (demande du porteur de projet,
-       2026-08-28) : les cases à cocher utilisent l'attribut HTML5 `form="..."`
-       pour être associées au formulaire d'impression SANS être son
-       descendant DOM direct — ce qui évite d'imbriquer ce formulaire dans le
-       tableau, où chaque ligne porte déjà son PROPRE petit formulaire pour
-       "Supprimer" (imbriquer des <form> est invalide en HTML). #}
-    <div data-controller="selection-multiple">
-        <form id="formulaireImpressionProduits" method="post" action="{{ path('edition_imprimer_produits') }}" target="_blank">
+    {#
+        Recherche (dès 3 caractères) + sélection multiple PERSISTANTE
+        (survit à une recherche/pagination) + onglet "Produits sélectionnés"
+        (demande du porteur de projet, 04/09/2026). Toute la logique est
+        dans produits_selection_controller.js — voir son docblock pour le
+        détail du choix `localStorage` (pas de session serveur : cette page
+        ne fait que des rechargements complets, jamais d'AJAX).
+    #}
+    <div data-controller="produits-selection">
+        <form id="formulaireImpressionProduits" method="post" action="{{ path('edition_imprimer_produits') }}" target="_blank"
+              data-action="submit->produits-selection#completerFormulaireImpression">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('produits-imprimer') }}">
         </form>
 
-        <div class="skh-toolbar">
-            <button type="button" class="skh-btn skh-btn-secondary" data-action="selection-multiple#toutCocher">Tout sélectionner</button>
-            <button type="button" class="skh-btn skh-btn-secondary" data-action="selection-multiple#toutDecocher">Tout désélectionner</button>
-            <button type="submit" form="formulaireImpressionProduits" class="skh-btn skh-btn-secondary" data-selection-multiple-target="boutonImprimer" disabled="disabled">Imprimer</button>
+        {# --- Onglet "Tous les produits" --- #}
+        <div data-produits-selection-target="panneauTous">
+            <div class="skh-toolbar">
+                <button type="button" class="skh-btn skh-btn-secondary" data-action="produits-selection#toutCocher">Tout sélectionner</button>
+                <button type="button" class="skh-btn skh-btn-secondary" data-action="produits-selection#toutDecocher">Tout désélectionner</button>
+                <button type="button" class="skh-btn skh-btn-secondary" disabled data-produits-selection-target="boutonCoches" data-action="produits-selection#afficherCoches">
+                    Produits sélectionnés (<span data-produits-selection-target="compteur">0</span>)
+                </button>
+                <button type="submit" form="formulaireImpressionProduits" class="skh-btn skh-btn-secondary" data-produits-selection-target="boutonImprimer" disabled="disabled">Imprimer</button>
+            </div>
+
+            <form method="get" class="skh-recherche-liste">
+                <label class="skh-label" for="rechercheProduits">Rechercher un produit</label>
+                <input type="search" name="q" id="rechercheProduits" class="skh-input" maxlength="100"
+                       placeholder="Référence ou libellé (3 caractères min.)" value="{{ recherche }}"
+                       data-produits-selection-target="recherche" data-action="input->produits-selection#saisieRecherche">
+            </form>
+
+            <table class="skh-table">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" data-produits-selection-target="caseGlobale" data-action="change->produits-selection#basculerTout"></th>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Stock disponible</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for produit in produits %}
+                        <tr>
+                            <td>
+                                <input type="checkbox" name="ids_produits[{{ produit.idProduit }}]" value="1"
+                                       form="formulaireImpressionProduits"
+                                       data-id-produit="{{ produit.idProduit }}"
+                                       data-reference="{{ produit.reference }}"
+                                       data-libelle="{{ produit.libelle }}"
+                                       data-stock="{{ stocks[produit.idProduit] ?? 0 }}"
+                                       data-produits-selection-target="caseLigne" data-action="change->produits-selection#uneCaseChangee">
+                            </td>
+                            <td>{{ produit.reference }}</td>
+                            <td>{{ produit.libelle }}</td>
+                            <td>{{ stocks[produit.idProduit] ?? 0 }}</td>
+                            <td>
+                                <div class="skh-table-actions">
+                                    <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
+                                        <i class="bi bi-eye" aria-hidden="true"></i>
+                                    </a>
+                                    {% if is_granted('CREER_MODIFIER_PRODUIT') %}
+                                        <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
+                                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                                        </a>
+                                    {% endif %}
+                                    {% if is_granted('SUPPRIMER_PRODUIT') %}
+                                        <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}"
+                                              data-controller="confirmation" data-confirmation-message-value="Supprimer ce produit ?"
+                                              data-action="submit->confirmation#confirmer">
+                                            <input type="hidden" name="_csrf_token" value="{{ csrf_token('supprimer-produit') }}">
+                                            <button type="submit" class="skh-icon-btn skh-icon-btn--danger" title="Supprimer ce produit" aria-label="Supprimer ce produit">
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </form>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="5">Aucun produit{{ recherche ? ' pour cette recherche' : '' }}.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            {% include '_pagination.html.twig' with {
+                nomRoute: 'produit_liste',
+                parametresRoute: { q: recherche },
+                page: page,
+                pageSuivanteExiste: pageSuivanteExiste,
+            } %}
         </div>
 
-        <table class="skh-table">
-            <thead>
-                <tr>
-                    <th><input type="checkbox" data-selection-multiple-target="caseGlobale" data-action="change->selection-multiple#basculerTout"></th>
-                    <th>Référence</th>
-                    <th>Libellé</th>
-                    <th>Stock disponible</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for produit in produits %}
-                    <tr>
-                        <td>
-                            <input type="checkbox" name="ids_produits[{{ produit.idProduit }}]" value="1"
-                                   form="formulaireImpressionProduits"
-                                   data-selection-multiple-target="caseLigne" data-action="change->selection-multiple#uneCaseChangee">
-                        </td>
-                        <td>{{ produit.reference }}</td>
-                        <td>{{ produit.libelle }}</td>
-                        <td>{{ stocks[produit.idProduit] ?? 0 }}</td>
-                        <td>
-                            <div class="skh-table-actions">
-                                <a href="{{ path('produit_fiche', { id: produit.idProduit }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
-                                    <i class="bi bi-eye" aria-hidden="true"></i>
-                                </a>
-                                {% if is_granted('CREER_MODIFIER_PRODUIT') %}
-                                    <a href="{{ path('produit_modifier', { id: produit.idProduit }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
-                                        <i class="bi bi-pencil" aria-hidden="true"></i>
-                                    </a>
-                                {% endif %}
-                                {% if is_granted('SUPPRIMER_PRODUIT') %}
-                                    <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}"
-                                          data-controller="confirmation" data-confirmation-message-value="Supprimer ce produit ?"
-                                          data-action="submit->confirmation#confirmer">
-                                        <input type="hidden" name="_csrf_token" value="{{ csrf_token('supprimer-produit') }}">
-                                        <button type="submit" class="skh-icon-btn skh-icon-btn--danger" title="Supprimer ce produit" aria-label="Supprimer ce produit">
-                                            <i class="bi bi-trash" aria-hidden="true"></i>
-                                        </button>
-                                    </form>
-                                {% endif %}
-                            </div>
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr>
-                        <td colspan="5">Aucun produit.</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+        {# --- Onglet "Produits sélectionnés" (rendu entièrement en JS
+           depuis localStorage — aucune donnée serveur, voir le
+           contrôleur) --- #}
+        <div data-produits-selection-target="panneauCoches" hidden>
+            <div class="skh-toolbar">
+                <button type="button" class="skh-btn skh-btn-secondary" data-action="produits-selection#afficherTous">&laquo; Retour à la liste</button>
+                <button type="submit" form="formulaireImpressionProduits" class="skh-btn skh-btn-secondary" data-produits-selection-target="boutonImprimer" disabled="disabled">Imprimer</button>
+            </div>
 
-    {% include '_pagination.html.twig' with {
-        nomRoute: 'produit_liste',
-        page: page,
-        pageSuivanteExiste: pageSuivanteExiste,
-    } %}
+            <table class="skh-table">
+                <thead>
+                    <tr>
+                        <th>Référence</th>
+                        <th>Libellé</th>
+                        <th>Stock disponible</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody data-produits-selection-target="corpsCoches"></tbody>
+            </table>
+
+            <template data-produits-selection-target="gabaritLigneCochee">
+                <tr>
+                    <td data-role="reference"></td>
+                    <td data-role="libelle"></td>
+                    <td data-role="stock"></td>
+                    <td>
+                        <button type="button" class="skh-icon-btn skh-icon-btn--danger" data-role="decocher"
+                                data-action="produits-selection#decocherDepuisOnglet" title="Désélectionner" aria-label="Désélectionner">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
+                    </td>
+                </tr>
+            </template>
+        </div>
+    </div>
 {% endblock %}

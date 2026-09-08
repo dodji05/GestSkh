@@ -333,3 +333,9 @@
     color: var(--skh-ink);
     margin: 2rem 0 1rem;
 }
+
+/* --- Champ de recherche compact au-dessus d'un tableau --- */
+.skh-recherche-liste {
+    max-width: 24rem;
+    margin-bottom: 1.25rem;
+}

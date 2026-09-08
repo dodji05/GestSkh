@@ -31,8 +31,19 @@ class ProduitRepository extends ServiceEntityRepository
      * Rétro-compatible : tous les appels existants sans ces paramètres
      * gardent le comportement inchangé (liste complète).
      */
+    /**
+     * `$recherche` (04/09/2026, demande du porteur de projet — écran
+     * `ProduitController::liste()`) : filtre référence/libellé, seulement
+     * appliqué à partir de 3 caractères (après `trim()`) — en dessous, le
+     * filtre est simplement IGNORÉ (liste complète non filtrée), pas de
+     * requête vide ni de recherche exécutée pour rien. Même seuil que
+     * `rechercherParReferenceOuLibelle()` (autocomplete), mais méthode
+     * distincte : celle-ci reste paginée (`$limite`/`$offset`), l'autre est
+     * plafonnée à 20 résultats sans pagination — usages différents.
+     */
     public function listerVisiblesPar(
         PerimetreMagasin $perimetre,
+        ?string $recherche = null,
         ?int $limite = null,
         ?int $offset = null,
     ): array {
@@ -48,6 +59,12 @@ class ProduitRepository extends ServiceEntityRepository
         if (!$perimetre->estAdministrateur) {
             $qb->andWhere('p.magasin IN (:idsMagasinsVisibles)')
                 ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
+        $rechercheNettoyee = null !== $recherche ? trim($recherche) : '';
+        if (mb_strlen($rechercheNettoyee) >= 3) {
+            $qb->andWhere('p.reference LIKE :recherche OR p.libelle LIKE :recherche')
+                ->setParameter('recherche', '%'.$rechercheNettoyee.'%');
         }
 
         if (null !== $limite) {
