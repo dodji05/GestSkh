@@ -112,6 +112,8 @@ class CommandeRepository extends ServiceEntityRepository
         array $typesInclus = ['ALC', 'SBC'],
         ?int $limite = null,
         ?int $offset = null,
+        ?\DateTimeImmutable $dateDebut = null,
+        ?\DateTimeImmutable $dateFin = null,
     ): array {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return [];
@@ -132,6 +134,16 @@ class CommandeRepository extends ServiceEntityRepository
             ->setParameter('types', $typesInclus)
             ->orderBy('c.dateCommande', 'DESC')
             ->addOrderBy('c.idCommande', 'DESC');
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('c.dateCommande >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('c.dateCommande <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
 
         $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
 
@@ -156,8 +168,12 @@ class CommandeRepository extends ServiceEntityRepository
      *
      * @param list<string> $typesInclus
      */
-    public function compterVisiblesPar(PerimetreMagasin $perimetre, array $typesInclus = ['ALC', 'SBC']): int
-    {
+    public function compterVisiblesPar(
+        PerimetreMagasin $perimetre,
+        array $typesInclus = ['ALC', 'SBC'],
+        ?\DateTimeImmutable $dateDebut = null,
+        ?\DateTimeImmutable $dateFin = null,
+    ): int {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return 0;
         }
@@ -166,6 +182,16 @@ class CommandeRepository extends ServiceEntityRepository
             ->select('COUNT(DISTINCT c.idCommande)')
             ->andWhere('c.type IN (:types)')
             ->setParameter('types', $typesInclus);
+
+        if (null !== $dateDebut) {
+            $qb->andWhere('c.dateCommande >= :dateDebut')
+                ->setParameter('dateDebut', $dateDebut);
+        }
+
+        if (null !== $dateFin) {
+            $qb->andWhere('c.dateCommande <= :dateFin')
+                ->setParameter('dateFin', $dateFin);
+        }
 
         $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
 

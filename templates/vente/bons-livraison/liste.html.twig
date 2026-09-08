@@ -11,7 +11,12 @@
 #}
 
 {% block body %}
-    <h1>Bons de livraison</h1>
+    <div class="skh-page-header">
+        <h1>Bons de livraison</h1>
+        {% if is_granted('LIVRAISON_SANS_BC') %}
+            <a class="skh-btn skh-btn-primary" href="{{ path('livraison_sans_bc_nouveau') }}">Nouvelle livraison</a>
+        {% endif %}
+    </div>
 
     {% for type, messages in app.flashes %}
         {% for message in messages %}
@@ -57,28 +62,28 @@
                     <td>{{ bonLivraison.numFacture ?: '—' }}</td>
                     <td>{{ bonLivraison.commande.client ? bonLivraison.commande.client.nom : '—' }}</td>
                     <td class="skh-table-actions">
-                        <a href="{{ path('bon_livraison_resume', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" title="Détails" aria-label="Détails">
+                        <a href="{{ path('bon_livraison_resume', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" data-tooltip="Voir le bon de livraison" aria-label="Voir le bon de livraison">
                             <i class="bi bi-eye" aria-hidden="true"></i>
                         </a>
 
                         {% if is_granted('MODIFIER_BL', bonLivraison) and facturesAbsentes[bonLivraison.idBonLivraison] %}
-                            <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" title="Mettre à jour la facture" aria-label="Mettre à jour la facture">
+                            <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--edit" data-tooltip="Renseigner le numéro de facture du bon de livraison" aria-label="Renseigner le numéro de facture du bon de livraison">
                                 <i class="bi bi-receipt" aria-hidden="true"></i>
                             </a>
                         {% else %}
-                            <button class="skh-icon-btn" type="button" disabled title="Numéro de facture déjà renseigné" aria-label="Numéro de facture déjà renseigné">
+                            <button class="skh-icon-btn" type="button" disabled data-tooltip="Numéro de facture déjà renseigné" aria-label="Numéro de facture déjà renseigné">
                                 <i class="bi bi-receipt" aria-hidden="true"></i>
                             </button>
                         {% endif %}
 
                         {% if is_granted('MODIFIER_BL', bonLivraison) %}
-                            <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" title="Modifier" aria-label="Modifier">
+                            <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--edit" data-tooltip="Modifier le bon de livraison" aria-label="Modifier le bon de livraison">
                                 <i class="bi bi-pencil" aria-hidden="true"></i>
                             </a>
                         {% endif %}
 
                         {% if is_granted('ANNULER_BL', bonLivraison) %}
-                            <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--danger" title="Supprimer" aria-label="Supprimer">
+                            <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--danger" data-tooltip="Supprimer le bon de livraison" aria-label="Supprimer le bon de livraison">
                                 <i class="bi bi-trash" aria-hidden="true"></i>
                             </a>
                         {% endif %}
@@ -86,13 +91,7 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="6">
-                        {% if pageSuivanteExiste %}
-                            Aucun bon de livraison sur cette page — essayez la page suivante.
-                        {% else %}
-                            Aucun bon de livraison.
-                        {% endif %}
-                    </td>
+                    <td colspan="6">Aucun bon de livraison{{ (filtreDateDebut or filtreDateFin) ? ' pour ces filtres' : '' }}.</td>
                 </tr>
             {% endfor %}
         </tbody>

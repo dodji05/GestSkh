@@ -114,26 +114,64 @@ final class VenteDirecteController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $page = max(1, (int) $request->query->get('page', '1'));
+        $filtreDateDebut = (string) $request->query->get('date_debut', '');
+        $filtreDateFin = (string) $request->query->get('date_fin', '');
+        $dateDebut = $this->parseDateDebutDeJournee($filtreDateDebut);
+        $dateFin = $this->parseFinDeJournee($filtreDateFin);
+
+        $nombreTotal = $commandeRepository->compterVisiblesPar($perimetre, ['VD'], $dateDebut, $dateFin);
+        $nombrePages = max(1, (int) ceil($nombreTotal / self::TAILLE_PAGE));
+        $page = min($nombrePages, max(1, (int) $request->query->get('page', '1')));
         $offset = ($page - 1) * self::TAILLE_PAGE;
 
         $commandes = $commandeRepository->listerToutesVisiblesPar(
             $perimetre,
             ['VD'],
-            limite: self::TAILLE_PAGE + 1,
+            limite: self::TAILLE_PAGE,
             offset: $offset,
+            dateDebut: $dateDebut,
+            dateFin: $dateFin,
         );
-
-        $pageSuivanteExiste = \count($commandes) > self::TAILLE_PAGE;
-        if ($pageSuivanteExiste) {
-            $commandes = \array_slice($commandes, 0, self::TAILLE_PAGE);
-        }
 
         return $this->render('vente/vente-directe/liste.html.twig', [
             'commandes' => $commandes,
             'page' => $page,
-            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'nombrePages' => $nombrePages,
+            'filtreDateDebut' => $filtreDateDebut,
+            'filtreDateFin' => $filtreDateFin,
         ]);
+    }
+
+    /**
+     * Même patron que `CommandeController::parseDateDebutDeJournee()`.
+     */
+    private function parseDateDebutDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 00:00:00');
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    /**
+     * Même patron que `CommandeController::parseFinDeJournee()`.
+     */
+    private function parseFinDeJournee(string $valeur): ?\DateTimeImmutable
+    {
+        if ('' === $valeur) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($valeur.' 23:59:59');
+        } catch (\Exception) {
+            return null;
+        }
     }
 
     #[Route('/vente-directe/nouveau', name: 'vente_directe_nouveau', methods: ['GET', 'POST'])]

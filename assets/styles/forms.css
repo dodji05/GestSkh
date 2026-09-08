@@ -267,6 +267,21 @@
     background: var(--skh-success);
 }
 
+/* Action de MODIFICATION (distincte de la consultation neutre et de la
+   suppression) — demande du porteur de projet, 08/09/2026, écran
+   `BonLivraisonController::liste()` : même patron que `--accent`/`--danger`,
+   teinte `--skh-warning` (déjà définie dans app.css, pas de couleur
+   arbitraire introduite). */
+.skh-icon-btn--edit {
+    color: var(--skh-warning);
+    border-color: var(--skh-warning);
+}
+
+.skh-icon-btn--edit:hover {
+    color: #ffffff;
+    background: var(--skh-warning);
+}
+
 .skh-icon-btn:focus-visible {
     outline: 2px solid var(--skh-ink);
     outline-offset: 2px;
