@@ -142,6 +142,26 @@
     min-height: 9rem;
 }
 
+/* `min-height` pensé pour un formulaire de saisie qui grandit dynamiquement
+   (lignes ajoutées en JS) — sur un écran de LECTURE SEULE (ex. détail d'un
+   document de vente), un contenu court laisse un vide inutile. */
+.skh-form-section__body--doc {
+    min-height: 0;
+}
+
+/* Distingue visuellement le bloc "Commande" de chaque bloc "Bon de
+   livraison" qui lui est rattaché (demande du porteur de projet,
+   08/09/2026, RechercheVenteController::detail — écran jugé peu lisible) :
+   en-tête teinté, même motif que .skh-badge (couleur sémantique portée par
+   le texte, pas par une barre latérale) — vert = livré, rouge = annulé. */
+.skh-form-section--bl .skh-form-section__header {
+    color: var(--skh-success);
+}
+
+.skh-form-section--bl.skh-form-section--annule .skh-form-section__header {
+    color: var(--skh-danger);
+}
+
 /* Champ de recherche produit, juste avant le tableau de lignes — pas de
    marge Bootstrap `mb-3` : un écart resserré, cohérent avec le système
    --skh-*, pas une gouttière Bootstrap générique. */
