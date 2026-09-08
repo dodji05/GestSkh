@@ -34,6 +34,9 @@
 
     {% if resultat.estVide %}
         <div class="alert alert-info">Cette commande n'a plus rien à livrer.</div>
+        <div class="skh-actions skh-actions--droite">
+            <a class="skh-btn skh-btn-secondary" href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a>
+        </div>
     {% else %}
         {#
             UC-M4-01, étapes 4-7 (Tâche 4) : préparation (préremplissage,
@@ -111,11 +114,10 @@
 
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('valider-bl') }}">
 
-            <div class="skh-actions">
+            <div class="skh-actions skh-actions--droite">
+                <a class="skh-btn skh-btn-secondary" href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a>
                 <button class="skh-btn skh-btn-primary" type="submit">Valider le bon de livraison</button>
             </div>
         </form>
     {% endif %}
-
-    <p><a class="skh-btn skh-btn-secondary" href="{{ path('commande_livrables') }}">Retour à la liste des commandes à livrer</a></p>
 {% endblock %}

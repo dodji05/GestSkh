@@ -562,6 +562,13 @@
     margin-top: 1.75rem;
 }
 
+/* Actions alignées à droite (ex. formulaire de validation d'un document,
+   demande du porteur de projet, 08/09/2026 — bouton "Retour" et action
+   principale regroupés dans le même bloc plutôt que dispersés). */
+.skh-actions--droite {
+    justify-content: flex-end;
+}
+
 .skh-btn {
     display: inline-flex;
     align-items: center;
