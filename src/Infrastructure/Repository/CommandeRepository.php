@@ -466,9 +466,78 @@ class CommandeRepository extends ServiceEntityRepository
 
         $qb = $this->createQueryBuilder('c')
             ->distinct()
+            ->leftJoin('c.client', 'cl')
+            ->addSelect('cl')
             ->orderBy('c.dateCommande', 'DESC')
             ->addOrderBy('c.idCommande', 'DESC');
 
+        $this->appliquerFiltresRechercheVente($qb, $client, $magasin, $dateDebut, $dateFin, $numeroBonCommande, $numBonLivraisonOuFacture);
+
+        if (null !== $perimetre) {
+            $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
+        }
+
+        if (null !== $limite) {
+            $qb->setMaxResults($limite);
+        }
+
+        if (null !== $offset) {
+            $qb->setFirstResult($offset);
+        }
+
+        /** @var list<Commande> */
+        return $qb->getQuery()->getResult();
+    }
+
+    /**
+     * Compte total de documents visibles pour les MÊMES filtres que
+     * `rechercherDocumentsVente()` (nécessaire pour une pagination
+     * numérotée précise — CORRECTIF 08/09/2026, demande du porteur de
+     * projet : l'ancien mécanisme "limite+1" ne permettait qu'un
+     * précédent/suivant, pas un nombre total de pages). Cloisonnement
+     * appliqué en SQL (`appliquerCloisonnementSql()`), pas en PHP après
+     * coup, pour que ce COUNT() reste exact.
+     */
+    public function compterDocumentsVente(
+        ?Client $client,
+        ?Magasin $magasin,
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+        ?string $numeroBonCommande,
+        ?string $numBonLivraisonOuFacture,
+        ?PerimetreMagasin $perimetre = null,
+    ): int {
+        if (null !== $perimetre && !$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
+            return 0;
+        }
+
+        $qb = $this->createQueryBuilder('c')
+            ->select('COUNT(DISTINCT c.idCommande)');
+
+        $this->appliquerFiltresRechercheVente($qb, $client, $magasin, $dateDebut, $dateFin, $numeroBonCommande, $numBonLivraisonOuFacture);
+
+        if (null !== $perimetre) {
+            $this->appliquerCloisonnementSql($qb, $perimetre, 'c');
+        }
+
+        return (int) $qb->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * Fragment de filtres partagé par `rechercherDocumentsVente()` et
+     * `compterDocumentsVente()` — les deux DOIVENT appliquer exactement les
+     * mêmes critères, sous peine d'un total de pages incohérent avec les
+     * lignes réellement affichées.
+     */
+    private function appliquerFiltresRechercheVente(
+        \Doctrine\ORM\QueryBuilder $qb,
+        ?Client $client,
+        ?Magasin $magasin,
+        ?\DateTimeImmutable $dateDebut,
+        ?\DateTimeImmutable $dateFin,
+        ?string $numeroBonCommande,
+        ?string $numBonLivraisonOuFacture,
+    ): void {
         if (null !== $client) {
             $qb->andWhere('c.client = :client')
                 ->setParameter('client', $client);
@@ -499,30 +568,6 @@ class CommandeRepository extends ServiceEntityRepository
                 ->andWhere('b.numBonLivraison = :numBonLivraisonOuFacture OR b.numFacture = :numBonLivraisonOuFacture')
                 ->setParameter('numBonLivraisonOuFacture', $numBonLivraisonOuFacture);
         }
-
-        if (null !== $limite) {
-            $qb->setMaxResults($limite);
-        }
-
-        if (null !== $offset) {
-            $qb->setFirstResult($offset);
-        }
-
-        /** @var list<Commande> $commandes */
-        $commandes = $qb->getQuery()->getResult();
-
-        if (null === $perimetre || $perimetre->estAdministrateur) {
-            return $commandes;
-        }
-
-        $visibles = [];
-        foreach ($commandes as $commande) {
-            if ($this->estVisiblePar($commande, $perimetre)) {
-                $visibles[] = $commande;
-            }
-        }
-
-        return $visibles;
     }
 
     private function estNonSoldee(Commande $commande): bool

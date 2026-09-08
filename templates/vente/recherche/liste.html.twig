@@ -5,8 +5,13 @@
 {% block body %}
     <h1>Recherche des documents de vente</h1>
 
-    <form method="get" class="skh-form skh-form--large">
-        <div class="skh-row">
+    {# Formulaire de filtre compact (08/09/2026, demande du porteur de
+       projet) : `.skh-form--compact`/`.skh-row--compact` resserrent le
+       gabarit `.skh-form`/`.skh-row` existant (moins de marge, colonnes
+       plus étroites) sans changer sa structure — 6 champs restent
+       lisibles et accessibles sans occuper autant d'espace vertical. #}
+    <form method="get" class="skh-form skh-form--large skh-form--compact">
+        <div class="skh-row skh-row--compact">
             <div class="skh-field">
                 <label class="skh-label" for="selectClientFiltre">Client</label>
                 <select name="client" id="selectClientFiltre" class="skh-select">
@@ -48,7 +53,7 @@
             </div>
         </div>
 
-        <div class="skh-actions">
+        <div class="skh-actions skh-actions--compact">
             <button class="skh-btn skh-btn-secondary" type="submit">Filtrer</button>
             <a class="skh-btn skh-btn-secondary" href="{{ path('vente_recherche_liste') }}">Réinitialiser</a>
         </div>
@@ -60,10 +65,7 @@
                 <th>N° de bon de commande</th>
                 <th>Date</th>
                 <th>Client</th>
-                <th>Magasin</th>
-                <th>Type</th>
                 <th>Livraison</th>
-                <th>Régularisation</th>
                 <th></th>
             </tr>
         </thead>
@@ -74,10 +76,7 @@
                     <td>{{ commande.numeroBonCommande ?: '—' }}</td>
                     <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
                     <td>{{ commande.client ? commande.client.nom : '—' }}</td>
-                    <td>{{ magasinsParId[commande.idMagasin] is defined ? magasinsParId[commande.idMagasin].nomMagasin : commande.idMagasin }}</td>
-                    <td>{{ commande.type }}</td>
                     <td>{{ ligneResultat.axeLivraison }}</td>
-                    <td>{{ ligneResultat.axeRegularisation }}</td>
                     <td class="skh-table-actions">
                         <a class="skh-icon-btn" href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" title="Détail" aria-label="Détail">
                             <i class="bi bi-eye" aria-hidden="true"></i>
@@ -86,18 +85,18 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="8">Aucun document de vente trouvé{{ (filtreIdClient or filtreIdMagasin or filtreNumeroBonCommande or filtreNumBlOuFacture or filtreDateDebut or filtreDateFin) ? ' pour ces filtres' : '' }}.</td>
+                    <td colspan="5">Aucun document de vente trouvé{{ (filtreIdClient or filtreIdMagasin or filtreNumeroBonCommande or filtreNumBlOuFacture or filtreDateDebut or filtreDateFin) ? ' pour ces filtres' : '' }}.</td>
                 </tr>
             {% endfor %}
         </tbody>
     </table>
 
-    {# Fix I-2 : pagination simple (page/taille fixe), liens précédent/suivant
-       uniquement — pas de numérotation totale (pas de COUNT() séparé, voir
-       docblock de RechercheVenteController::liste()). Les filtres actifs sont
-       reportés tels quels sur chaque lien pour ne pas les perdre en changeant
-       de page. #}
-    {% include '_pagination.html.twig' with {
+    {# Pagination numérotée (08/09/2026, demande du porteur de projet) —
+       remplace le précédent/suivant simple : `CommandeRepository::compterDocumentsVente()`
+       applique EXACTEMENT les mêmes filtres que `rechercherDocumentsVente()`
+       (cloisonnement SQL inclus), le total de pages est donc fiable. Tous
+       les filtres actifs sont reportés sur chaque lien de page. #}
+    {% include '_pagination_numerotee.html.twig' with {
         nomRoute: 'vente_recherche_liste',
         parametresRoute: {
             client: filtreIdClient,
@@ -108,6 +107,6 @@
             date_fin: filtreDateFin,
         },
         page: page,
-        pageSuivanteExiste: pageSuivanteExiste,
+        nombrePages: nombrePages,
     } %}
 {% endblock %}

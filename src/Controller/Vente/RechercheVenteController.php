@@ -114,44 +114,50 @@ final class RechercheVenteController extends AbstractController
         $client = null !== $idClientFiltre ? $clientRepository->find($idClientFiltre) : null;
         $magasin = null !== $idMagasinFiltre ? $magasinRepository->find($idMagasinFiltre) : null;
 
+        $dateDebut = $this->parseDateDebutDeJournee($filtreDateDebut);
+        $dateFin = $this->parseFinDeJournee($filtreDateFin);
+
         $commandes = $commandeRepository->rechercherDocumentsVente(
             client: $client,
             magasin: $magasin,
-            dateDebut: $this->parseDateDebutDeJournee($filtreDateDebut),
-            dateFin: $this->parseFinDeJournee($filtreDateFin),
+            dateDebut: $dateDebut,
+            dateFin: $dateFin,
             numeroBonCommande: $numeroBonCommandeFiltre,
             numBonLivraisonOuFacture: $numBlOuFactureFiltre,
             perimetre: $perimetre,
-            limite: self::TAILLE_PAGE + 1,
+            limite: self::TAILLE_PAGE,
             offset: $offset,
         );
 
-        $pageSuivanteExiste = \count($commandes) > self::TAILLE_PAGE;
-        if ($pageSuivanteExiste) {
-            $commandes = \array_slice($commandes, 0, self::TAILLE_PAGE);
-        }
+        $total = $commandeRepository->compterDocumentsVente(
+            client: $client,
+            magasin: $magasin,
+            dateDebut: $dateDebut,
+            dateFin: $dateFin,
+            numeroBonCommande: $numeroBonCommandeFiltre,
+            numBonLivraisonOuFacture: $numBlOuFactureFiltre,
+            perimetre: $perimetre,
+        );
+        $nombrePages = max(1, (int) ceil($total / self::TAILLE_PAGE));
+
+        // Fix N+1 (08/09/2026, demande du porteur de projet) : un seul appel
+        // batché (`etatsLivraisonPour()`, 3 requêtes fixes au total) au lieu
+        // d'un `etatLivraison()` par commande affichée (2+ requêtes par
+        // appel) — même patron que `CommandeController::liste()`.
+        $etatsLivraison = $etatCommandeCalculateur->etatsLivraisonPour($commandes);
 
         $lignesResultat = [];
         foreach ($commandes as $commande) {
             $lignesResultat[] = [
                 'commande' => $commande,
-                'axeLivraison' => $etatCommandeCalculateur->etatLivraison($commande),
-                'axeRegularisation' => $this->axeRegularisation($commande),
+                'axeLivraison' => $etatsLivraison[(string) $commande->getIdCommande()],
             ];
-        }
-
-        $magasinsVisibles = $this->magasinsVisiblesPar($perimetre, $magasinRepository);
-
-        $magasinsParId = [];
-        foreach ($magasinsVisibles as $magasinVisible) {
-            $magasinsParId[(string) $magasinVisible->getIdMagasin()] = $magasinVisible;
         }
 
         return $this->render('vente/recherche/liste.html.twig', [
             'lignesResultat' => $lignesResultat,
             'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
-            'magasins' => $magasinsVisibles,
-            'magasinsParId' => $magasinsParId,
+            'magasins' => $this->magasinsVisiblesPar($perimetre, $magasinRepository),
             'filtreIdClient' => $idClientFiltre,
             'filtreIdMagasin' => $idMagasinFiltre,
             'filtreNumeroBonCommande' => $numeroBonCommandeFiltre,
@@ -159,7 +165,7 @@ final class RechercheVenteController extends AbstractController
             'filtreDateDebut' => $filtreDateDebut,
             'filtreDateFin' => $filtreDateFin,
             'page' => $page,
-            'pageSuivanteExiste' => $pageSuivanteExiste,
+            'nombrePages' => $nombrePages,
         ]);
     }
 

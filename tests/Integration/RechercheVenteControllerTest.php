@@ -374,16 +374,15 @@ final class RechercheVenteControllerTest extends WebTestCase
         $texteListe = $crawlerListe->filter('table')->text();
         self::assertStringContainsString($numeroBonCommande, $texteListe, 'Le résultat filtré doit contenir le numéro de BC du document créé.');
         self::assertStringContainsString('TOTALEMENT_LIVREE', $texteListe, 'Axe LIVRAISON attendu pour une vente directe (toujours totalement livrée dès sa création).');
-        self::assertStringContainsString('REGULARISEE', $texteListe, 'Axe RÉGULARISATION attendu pour une vente directe (auto-régularisée immédiatement).');
 
-        // Les deux axes sont bien affichés séparément (pas fusionnés en une
-        // seule case/valeur) : recherche des deux libellés distincts, chacun
-        // dans sa propre colonne du tableau.
+        // Colonnes Magasin/Type/Régularisation retirées de la LISTE (demande
+        // du porteur de projet, 08/09/2026 — l'axe régularisation reste
+        // affiché sur l'écran de DÉTAIL, vérifié plus bas). La ligne ne
+        // comporte donc plus que BC, date, client, livraison, action.
         $ligneResultat = $crawlerListe->filter('table tbody tr')->first();
         $cellules = $ligneResultat->filter('td');
-        self::assertGreaterThanOrEqual(7, $cellules->count(), 'La ligne de résultat doit comporter au moins les 7 colonnes attendues (BC, date, client, magasin, type, livraison, régularisation).');
-        self::assertSame('TOTALEMENT_LIVREE', trim($cellules->eq(5)->text()), 'Colonne "Livraison" : valeur exacte, distincte de la colonne régularisation.');
-        self::assertSame('REGULARISEE', trim($cellules->eq(6)->text()), 'Colonne "Régularisation" : valeur exacte, distincte de la colonne livraison.');
+        self::assertSame(5, $cellules->count(), 'La ligne de résultat doit comporter exactement 5 colonnes (BC, date, client, livraison, action).');
+        self::assertSame('TOTALEMENT_LIVREE', trim($cellules->eq(3)->text()), 'Colonne "Livraison" : valeur exacte.');
 
         // --- Vérité terrain SQL, préparée avant la comparaison au détail. ---
         $ligneCdeSql = $this->connection->fetchAllAssociative(
