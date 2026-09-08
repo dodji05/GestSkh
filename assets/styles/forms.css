@@ -589,6 +589,14 @@
     justify-content: flex-end;
 }
 
+/* Espace sous le bloc d'actions quand un autre bloc (ex. .skh-summary) le
+   suit immédiatement (demande du porteur de projet, 08/09/2026 —
+   vente/recherche/detail.html.twig : le bouton "Imprimer" était collé au
+   bloc suivant, .skh-actions n'ayant qu'un margin-top). */
+.skh-actions--espace-bas {
+    margin-bottom: 1.25rem;
+}
+
 .skh-btn {
     display: inline-flex;
     align-items: center;

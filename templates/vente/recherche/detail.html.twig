@@ -94,9 +94,9 @@
         {% set bonLivraison = blAvecDetails.bonLivraison %}
         <div class="skh-form-section skh-form-section--bl{{ bonLivraison ? '' : ' skh-form-section--annule' }}">
             {% if bonLivraison %}
-                <div class="skh-form-section__header">BL {{ bonLivraison.numBonLivraison }}</div>
+                <div class="skh-form-section__header">BL {{ bonLivraison.numBonLivraison }} — Commande <strong>{{ commande.numeroBonCommande ?: '—' }}</strong></div>
                 <div class="skh-form-section__body skh-form-section__body--doc">
-                    <div class="skh-actions">
+                    <div class="skh-actions skh-actions--espace-bas">
                         <a class="skh-btn skh-btn-secondary" href="{{ path('edition_imprimer_bon_livraison', { id: bonLivraison.idBonLivraison }) }}" target="_blank">Imprimer ce bon de livraison</a>
                     </div>
                     <div class="skh-summary">
