@@ -124,6 +124,16 @@ jobs:
           coverage: none
 
       - name: Dépendances de production (avec vendor/, pas de Composer sur l'hébergeur)
+        env:
+          # Sans APP_ENV=prod, le script post-install `cache:clear`
+          # (déclenché automatiquement par Composer via auto-scripts) boote
+          # Symfony dans l'environnement par défaut de .env (dev), qui exige
+          # DebugBundle (config/bundles.php, 'dev' => true) — paquet
+          # require-dev, absent ici puisque `--no-dev` l'exclut sciemment.
+          # Même raison que la DATABASE_URL bidon de l'étape suivante :
+          # Symfony doit pouvoir booter le kernel sans base réelle.
+          APP_ENV: prod
+          DATABASE_URL: "mysql://user:pass@127.0.0.1:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
         run: composer install --no-dev --optimize-autoloader --prefer-dist --no-progress
 
       - name: Compilation des assets (AssetMapper)
