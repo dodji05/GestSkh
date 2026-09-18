@@ -16,6 +16,7 @@ use App\Domain\Exception\ProduitMagasinIncompatibleException;
 use App\Domain\Exception\QuantiteInvalideException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Domain\Service\PerimetreMagasinResolver;
+use App\Infrastructure\Repository\BonLivraisonRepository;
 use App\Infrastructure\Repository\ClientRepository;
 use App\Infrastructure\Repository\CommandeRepository;
 use App\Infrastructure\Repository\ProduitRepository;
@@ -106,6 +107,7 @@ final class VenteDirecteController extends AbstractController
     public function liste(
         Request $request,
         CommandeRepository $commandeRepository,
+        BonLivraisonRepository $bonLivraisonRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::VENTE_DIRECTE);
@@ -133,8 +135,16 @@ final class VenteDirecteController extends AbstractController
             dateFin: $dateFin,
         );
 
+        // Modifier/Supprimer le BL directement depuis cette liste (demande
+        // du porteur de projet, 18/09/2026) : chaque commande VD a AU PLUS
+        // UN bon de livraison vivant (annuler un BL VD supprime son BC en
+        // cascade, voir BonLivraisonRepository::trouverParCommandes()) — 1
+        // requête batchée pour toute la page, pas de N+1.
+        $bonsLivraisonParCommande = $bonLivraisonRepository->trouverParCommandes($commandes);
+
         return $this->render('vente/vente-directe/liste.html.twig', [
             'commandes' => $commandes,
+            'bonsLivraisonParCommande' => $bonsLivraisonParCommande,
             'page' => $page,
             'nombrePages' => $nombrePages,
             'filtreDateDebut' => $filtreDateDebut,

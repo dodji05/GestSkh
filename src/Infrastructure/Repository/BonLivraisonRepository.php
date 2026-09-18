@@ -238,6 +238,47 @@ class BonLivraisonRepository extends ServiceEntityRepository
      * la même date sans ordre garanti) : tri par identifiant DESC, même
      * raisonnement que `GestionnaireStockConcurrenceTest` sur `IDMouvement`.
      */
+    /**
+     * Fix N+1 (18/09/2026, demande du porteur de projet) : équivalent
+     * batché de `trouverLePlusRecentPourCommande()` pour un ÉCRAN DE LISTE
+     * (`VenteDirecteController::liste()`) — 1 requête au lieu d'une par
+     * commande affichée.
+     *
+     * ATTENTION — n'utiliser que pour des commandes garanties à AU PLUS UN
+     * bon de livraison chacune (Cas 3 `VD`, seul appelant actuel : un BL
+     * annulé supprime en cascade son BC auto-généré, `Commande::estAutoGenereeModifiable()`,
+     * donc jamais plus d'un BL vivant par commande `VD`). Pour une commande
+     * pouvant avoir plusieurs BL (Cas 1 `ALC`), cette méthode ne garantit
+     * PAS de ne garder que le plus récent — utiliser
+     * `trouverLePlusRecentPourCommande()` au cas par cas dans ce cas-là.
+     *
+     * @param list<Commande> $commandes
+     *
+     * @return array<string, BonLivraison> [idCommande => BonLivraison]
+     */
+    public function trouverParCommandes(array $commandes): array
+    {
+        if ([] === $commandes) {
+            return [];
+        }
+
+        $bonsLivraison = $this->createQueryBuilder('b')
+            ->andWhere('b.commande IN (:commandes)')
+            ->setParameter('commandes', $commandes)
+            ->getQuery()
+            ->getResult();
+
+        $parCommande = [];
+        foreach ($bonsLivraison as $bonLivraison) {
+            $commande = $bonLivraison->getCommande();
+            if (null !== $commande) {
+                $parCommande[(string) $commande->getIdCommande()] = $bonLivraison;
+            }
+        }
+
+        return $parCommande;
+    }
+
     public function trouverLePlusRecentPourCommande(Commande $commande): ?BonLivraison
     {
         return $this->createQueryBuilder('b')

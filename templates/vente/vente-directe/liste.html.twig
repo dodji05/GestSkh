@@ -40,6 +40,7 @@
         </thead>
         <tbody>
             {% for commande in commandes %}
+                {% set bonLivraison = bonsLivraisonParCommande[commande.idCommande] ?? null %}
                 <tr>
                     <td>{{ commande.numeroBonCommande ?? '—' }}</td>
                     <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
@@ -49,6 +50,20 @@
                             <a href="{{ path('vente_recherche_detail', { id: commande.idCommande }) }}" class="skh-icon-btn" data-tooltip="Voir détails" aria-label="Voir détails">
                                 <i class="bi bi-eye" aria-hidden="true"></i>
                             </a>
+                        {% endif %}
+
+                        {% if bonLivraison %}
+                            {% if is_granted('MODIFIER_BL', bonLivraison) %}
+                                <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--edit" data-tooltip="Modifier le bon de livraison" aria-label="Modifier le bon de livraison">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                                </a>
+                            {% endif %}
+
+                            {% if is_granted('ANNULER_BL', bonLivraison) %}
+                                <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--danger" data-tooltip="Supprimer le bon de livraison" aria-label="Supprimer le bon de livraison">
+                                    <i class="bi bi-trash" aria-hidden="true"></i>
+                                </a>
+                            {% endif %}
                         {% endif %}
                     </td>
                 </tr>
