@@ -151,6 +151,14 @@ jobs:
       # déploiement. Voir README-deploiement.md.
 
       - name: Déploiement FTP
+        # `vendor/**` exclu du transfert (18/09/2026, demande du porteur de
+        # projet) : plusieurs milliers de fichiers, l'hébergeur mutualisé
+        # ferme la connexion FTP après 3600s (1h) de session — un premier
+        # sync complet de vendor/ ne peut structurellement pas y tenir.
+        # `vendor/` a été envoyé UNE FOIS à la main (FileZilla) et doit
+        # être RENVOYÉ À LA MAIN à chaque changement de composer.lock — ce
+        # workflow ne le fera plus jamais automatiquement. Voir
+        # README-deploiement.md.
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -165,6 +173,7 @@ jobs:
             **/tests/**
             **/var/cache/**
             **/var/log/**
+            **/vendor/**
             **/.env.local
             **/.env.test.local
             **/docs/**

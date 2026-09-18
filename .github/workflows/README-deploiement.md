@@ -33,6 +33,16 @@ Dans le dépôt GitHub : **Settings → Secrets and variables → Actions → Ne
 
 C'est le point le plus souvent mal réglé sur du mutualisé : le dossier FTP racine n'est pas toujours le dossier servi par le domaine. Connecte-toi une fois avec un client FTP classique (FileZilla, etc.) et repère le dossier qui contient déjà `public/` une fois un premier upload manuel fait, ou demande confirmation à l'hébergeur. `FTP_SERVER_DIR` doit pointer sur la racine du **projet complet** (celle qui contient `composer.json`), pas sur `public/` — le document root HTTP, lui, doit être configuré côté panel LWS pour pointer sur le sous-dossier `public/` de cette racine (voir échange précédent sur le déploiement mutualisé).
 
+## `vendor/` n'est PAS envoyé par ce workflow
+
+Décision explicite du porteur de projet (18/09/2026), suite à un premier déploiement bloqué : `vendor/` d'un projet Symfony contient plusieurs milliers de fichiers, et l'hébergement mutualisé ferme la connexion FTP après 3600s (1h) de session — un sync complet de `vendor/` ne peut structurellement pas tenir dans ce délai.
+
+`vendor/` est donc exclu du transfert FTP (`exclude: **/vendor/**` dans `deploy.yml`) et doit être géré **à la main** :
+
+1. **Premier déploiement** : générer localement `composer install --no-dev --optimize-autoloader` (et `php bin/console asset-map:compile --env=prod` pour les assets), puis envoyer `vendor/` (et le reste du projet) via FileZilla — voir aussi le contournement "un seul fichier zip" utilisé la première fois si le nombre de fichiers pose encore problème.
+2. **À chaque changement de `composer.lock`** (nouvelle dépendance, mise à jour de version) : recommencer l'étape 1 pour `vendor/` uniquement — ce workflow ne le fera **jamais** automatiquement.
+3. Le `deploy` du workflow continue de gérer le reste (code applicatif, `public/assets/` compilés) normalement, sans ce blocage.
+
 ## Les migrations Doctrine ne sont PAS automatisées
 
 Décision explicite du porteur de projet : ce workflow ne touche jamais à la base de données. Quand une migration doit être appliquée en production, elle se fait à la main (ex. le SQL généré dans `docs/deploiement_creation_tables_symfony.sql`), séparément et consciemment — jamais comme effet de bord d'un déploiement de fichiers.
