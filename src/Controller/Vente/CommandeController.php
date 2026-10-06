@@ -769,9 +769,24 @@ final class CommandeController extends AbstractController
      * `EtatCommandeCalculateur::commandesNonSoldeesVisiblesPar()` →
      * `CommandeRepository::listerNonSolderesVisiblesPar()` (Tâche 1) : rien
      * à filtrer ici, même patron que `ProduitController::liste()`.
+     *
+     * Pagination numérotée (18/09/2026, demande du porteur de projet) :
+     * `listerNonSolderesVisiblesPar()` charge TOUTES les candidates (aucun
+     * filtre SQL de type ni `LIMIT`/`OFFSET` — seul `estNonSoldee()`, calcul
+     * par agrégation de lignes, décide qui reste), la pagination reste donc
+     * un découpage PHP après coup, même patron déjà accepté pour
+     * `listerCandidatesEtatLivraisonVisiblesPar()`/`listeParEtat()` (« volumes
+     * réalistes de commandes, pas de millions de lignes »). Ne PAS basculer
+     * vers `listerCandidatesEtatLivraisonVisiblesPar()` (ALC uniquement,
+     * cloisonnement SQL) : cette méthode-ci est directement couverte par des
+     * tests qui vérifient son comportement (ex.
+     * `ValiderVenteDirecteUseCaseTest`/`ValiderLivraisonSansBonCommandeUseCaseTest`),
+     * changer de requête changerait la définition métier de « livrable » —
+     * hors périmètre de cette demande (UI/pagination uniquement).
      */
     #[Route('/commandes/livrables', name: 'commande_livrables', methods: ['GET'])]
     public function listerLivrables(
+        Request $request,
         EtatCommandeCalculateur $etatCommandeCalculateur,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
@@ -781,10 +796,16 @@ final class CommandeController extends AbstractController
         $utilisateur = $this->getUser();
         $perimetre = $perimetreMagasinResolver->pour($utilisateur);
 
-        $commandes = $etatCommandeCalculateur->commandesNonSoldeesVisiblesPar($perimetre);
+        $commandesLivrables = $etatCommandeCalculateur->commandesNonSoldeesVisiblesPar($perimetre);
+
+        $nombrePages = max(1, (int) ceil(\count($commandesLivrables) / self::TAILLE_PAGE));
+        $page = min($nombrePages, max(1, (int) $request->query->get('page', '1')));
+        $commandes = \array_slice($commandesLivrables, ($page - 1) * self::TAILLE_PAGE, self::TAILLE_PAGE);
 
         return $this->render('vente/commandes/liste.html.twig', [
             'commandes' => $commandes,
+            'page' => $page,
+            'nombrePages' => $nombrePages,
         ]);
     }
 

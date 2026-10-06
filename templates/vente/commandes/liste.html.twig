@@ -11,13 +11,17 @@
         {% endfor %}
     {% endfor %}
 
-    <table class="table">
+    {# Colonne Magasin retirée (demande du porteur de projet, 18/09/2026) —
+       cet écran n'est qu'un point d'entrée vers "Préparer le BL", le
+       magasin d'une commande n'y a pas d'usage pour l'action attendue. #}
+    <p>Bons de commande non entièrement livrés (livraison partielle ou pas encore commencée), pour lesquels un bon de livraison reste à préparer.</p>
+
+    <table class="skh-table">
         <thead>
             <tr>
                 <th>N° de bon de commande</th>
                 <th>Date</th>
                 <th>Client</th>
-                <th>Magasin</th>
                 <th></th>
             </tr>
         </thead>
@@ -27,16 +31,23 @@
                     <td>{{ commande.numeroBonCommande ?? '—' }}</td>
                     <td>{{ commande.dateCommande ? commande.dateCommande|date('d/m/Y') : '—' }}</td>
                     <td>{{ commande.client ? commande.client.nom : '—' }}</td>
-                    <td>{{ commande.idMagasin }}{{ commande.commun ? ' (commun)' : '' }}</td>
-                    <td>
-                        <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}">Préparer le BL</a>
+                    <td class="skh-table-actions">
+                        <a href="{{ path('bon_livraison_preparer', { id: commande.idCommande }) }}" class="skh-icon-btn skh-icon-btn--accent" data-tooltip="Préparer le bon de livraison" aria-label="Préparer le bon de livraison">
+                            <i class="bi bi-truck" aria-hidden="true"></i>
+                        </a>
                     </td>
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="5">Aucune commande à livrer.</td>
+                    <td colspan="4">Aucune commande à livrer.</td>
                 </tr>
             {% endfor %}
         </tbody>
     </table>
+
+    {% include '_pagination_numerotee.html.twig' with {
+        nomRoute: 'commande_livrables',
+        page: page,
+        nombrePages: nombrePages,
+    } %}
 {% endblock %}
