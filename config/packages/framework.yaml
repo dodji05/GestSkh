@@ -4,8 +4,23 @@ framework:
 
     # Note that the session will be started ONLY if you read or write from it.
     # gc_maxlifetime : approximation de l'expiration de session à 60 min (décision de conception #6).
+    #
+    # CORRECTIF (06/10/2026, bug de connexion confirmé en production) :
+    # `save_path` explicite — sans lui, Symfony dépend du `session.save_path`
+    # PHP par défaut de l'hébergeur. Sur l'hébergement mutualisé (Hostinger),
+    # ce chemin par défaut n'était pas accessible en écriture au process PHP
+    # (ou bloqué par `open_basedir`) : la session ne persistait JAMAIS entre
+    # deux requêtes — ni le message d'erreur de connexion (stocké en session
+    # entre le POST et le réaffichage de /login), ni la connexion réussie
+    # elle-même (le cookie PHPSESSID était invalidé à la requête suivante).
+    # Diagnostiqué par test HTTP direct (curl) le 06/10/2026 : la réponse au
+    # GET /login juste après un POST échoué renvoyait `Set-Cookie:
+    # PHPSESSID=deleted`. Ce chemin, dans NOTRE arborescence, doit exister et
+    # être accessible en écriture sur le serveur — voir
+    # .github/workflows/README-deploiement.md.
     session:
         gc_maxlifetime: 3600
+        save_path: '%kernel.project_dir%/var/sessions'
 
     #esi: true
     #fragments: true

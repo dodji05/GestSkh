@@ -28,6 +28,7 @@ Dans le dépôt GitHub : **Settings → Secrets and variables → Actions → Ne
    DATABASE_URL="mysql://user:motdepasse@host:3306/skh_db?serverVersion=8.0.32&charset=utf8mb4"
    ```
 3. **`var/` doit être accessible en écriture** par le process PHP côté serveur (permissions FTP/CHMOD 775), pour que le cache prod se régénère tout seul à la première requête après chaque déploiement (le workflow n'uploade jamais `var/cache/`, volontairement — les chemins absolus compilés en local ne correspondent pas à ceux du serveur).
+4. **`var/sessions/` doit être accessible en écriture — bloqueur confirmé en production le 06/10/2026.** Sans `session.save_path` explicite (`config/packages/framework.yaml`), Symfony dépendait du chemin de session PHP par défaut de l'hébergeur, pas accessible en écriture sur cet hébergement mutualisé (Hostinger) : la session ne persistait JAMAIS entre deux requêtes, donc ni le message d'erreur de connexion, ni la connexion elle-même (cookie `PHPSESSID` invalidé immédiatement) ne fonctionnaient — en silence, sans aucune erreur visible. Diagnostiqué par test HTTP direct (`curl`), voir l'historique de session de debug. Le workflow crée désormais `var/sessions/` et l'inclut dans l'upload FTP (il n'est **pas** exclu, contrairement à `var/cache/`/`var/log/`) — si les permissions FTP ne donnent pas l'écriture au process PHP après upload, les corriger manuellement via le gestionnaire de fichiers de l'hébergeur (CHMOD 775 sur `var/` et `var/sessions/`).
 
 ## Vérifier le `FTP_SERVER_DIR`
 

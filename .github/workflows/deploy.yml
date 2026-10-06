@@ -145,6 +145,18 @@ jobs:
           APP_ENV: prod
         run: php bin/console asset-map:compile --env=prod
 
+      - name: Créer var/sessions/ (nécessaire au nouveau save_path explicite)
+        # CORRECTIF (06/10/2026, bug de connexion confirmé en prod) :
+        # config/packages/framework.yaml pointe désormais session.save_path
+        # vers var/sessions/ — ce dossier doit exister sur le serveur, PHP ne
+        # le crée jamais lui-même. var/ est entièrement gitignoré, donc ce
+        # dossier n'existe nulle part tant qu'on ne le crée pas ici, avant
+        # l'upload FTP (qui ne l'exclut pas, contrairement à var/cache et
+        # var/log). Permissions CHMOD à vérifier côté hébergeur après le
+        # premier déploiement si l'upload FTP ne les préserve pas — voir
+        # README-deploiement.md.
+        run: mkdir -p var/sessions && touch var/sessions/.gitkeep
+
       # Pas d'étape migrations ici, volontairement (décision du porteur de
       # projet) : les migrations Doctrine sont appliquées à la main, à part,
       # avec le SQL fourni au moment où c'est nécessaire — pas à chaque
