@@ -50,7 +50,7 @@ services:
       - skh_var:/var/www/skh/var
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "80:80"
+      - "8080:80"
     depends_on:
       - app
     restart: unless-stopped
