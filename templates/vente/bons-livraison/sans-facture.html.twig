@@ -3,11 +3,13 @@
 {% block title %}BL sans facture{% endblock %}
 
 {#
-    Écran de gestion des bons de livraison (spec
-    2026-08-29-ecran-gestion-bons-livraison-design.md) — les 3 cas de vente
-    (ALC/SBC/VD) confondus. `facturesAbsentes[idBonLivraison]` (bool) pilote
-    l'état actif/inactif du bouton "Mettre à jour la facture" — calculé
-    côté contrôleur, jamais recalculé ici (null/vide déjà normalisés).
+    Écran "BL sans facture" (spec
+    docs/superpowers/specs/2026-12-02-bl-sans-facture-design.md) : liste
+    uniquement les bons de livraison sans NumFacture (null, vide ou blanc ;
+    le NumProforma est ignoré), filtrables par période, client et produit.
+    `facturesAbsentes[idBonLivraison]` (bool) est calculé côté contrôleur,
+    jamais recalculé ici ; le lien "Renseigner le numéro de facture" n'est
+    affiché que si MODIFIER_BL est accordé.
 #}
 
 {% block body %}
@@ -71,10 +73,6 @@
                             <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--edit" data-tooltip="Renseigner le numéro de facture du bon de livraison" aria-label="Renseigner le numéro de facture du bon de livraison">
                                 <i class="bi bi-receipt" aria-hidden="true"></i>
                             </a>
-                        {% else %}
-                            <button class="skh-icon-btn" type="button" disabled data-tooltip="Numéro de facture déjà renseigné" aria-label="Numéro de facture déjà renseigné">
-                                <i class="bi bi-receipt" aria-hidden="true"></i>
-                            </button>
                         {% endif %}
 
                         {% if is_granted('MODIFIER_BL', bonLivraison) %}

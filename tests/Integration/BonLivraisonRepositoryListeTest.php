@@ -376,6 +376,64 @@ final class BonLivraisonRepositoryListeTest extends KernelTestCase
         self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($magasinier1, $debut, $fin, client: $this->client, sansFacture: true));
     }
 
+    public function testFiltreProduitCombineAuCloisonnementCommunVoitLeDocumentEntierMaisPasUnBlNonCommunAutreMagasin(): void
+    {
+        $date = new \DateTimeImmutable('2020-06-15');
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $produit3 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 10);
+        $this->approvisionnerJetable($produit2, 10);
+        $this->approvisionnerJetable($produit3, 10);
+
+        // (a) BL commun : lignes magasin 1 + magasin 2, rattaché au magasin 1.
+        $commande = $this->creerCommandeUseCase->execute(new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: true,
+            dateCommande: $date,
+            numeroBonCommande: sprintf('BC-LBL-FPC-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '2'),
+                new LigneCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '2'),
+            ],
+        ), 'testeur.liste-bl')->commande;
+        $blCommun = $this->validerBonLivraisonUseCase->execute($commande, new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: $date,
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: sprintf('BL-LBL-FPC-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '2'),
+                new LigneBonLivraisonCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '2'),
+            ],
+        ), 'testeur.liste-bl')->bonLivraison;
+        self::assertTrue($blCommun->isCommun());
+
+        // (b) BL non commun du magasin 2 dont le produit correspond au filtre.
+        $blAutreMagasin = $this->creerBlAlcJetableADate($produit3, $date, 2);
+        self::assertFalse($blAutreMagasin->isCommun());
+
+        $magasinier1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+
+        // (a) Le filtre vise le produit magasin 2 de la ligne du document commun : visible.
+        $filtreCommun = (string) $produit2->getReference();
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($magasinier1, $debut, $fin, produit: $filtreCommun, sansFacture: true);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+        self::assertContains($blCommun->getIdBonLivraison(), $ids, 'Le BL commun est visible en entier, y compris via la ligne du magasin 2.');
+        self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($magasinier1, $debut, $fin, produit: $filtreCommun, sansFacture: true));
+
+        // (b) Le filtre vise un produit d'un BL non commun du magasin 2 : invisible.
+        $filtreAutre = (string) $produit3->getReference();
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($magasinier1, $debut, $fin, produit: $filtreAutre, sansFacture: true);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+        self::assertNotContains($blAutreMagasin->getIdBonLivraison(), $ids);
+        self::assertSame(0, $this->bonLivraisonRepository->compterVisiblesPar($magasinier1, $debut, $fin, produit: $filtreAutre, sansFacture: true));
+    }
+
     public function testSansParametresOptionnelsLeComportementActuelEstInchange(): void
     {
         $date = new \DateTimeImmutable('2098-05-10');
