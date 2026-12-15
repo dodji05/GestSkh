@@ -62,45 +62,48 @@
     </div>
 
     {% if produitSelectionne %}
-        <form method="post" action="{{ path('stock_regularisation_formulaire') }}" class="skh-form skh-form--large" style="margin-top: 1.5rem;">
+        <div class="skh-stat-grid" style="margin-top: 1.5rem;">
+            <div class="skh-stat-card">
+                <div class="skh-stat-card__label">Référence</div>
+                <div class="skh-stat-card__valeur">{{ produitSelectionne.reference }}</div>
+            </div>
+            <div class="skh-stat-card">
+                <div class="skh-stat-card__label">Libellé</div>
+                <div class="skh-stat-card__valeur">{{ produitSelectionne.libelle }}</div>
+            </div>
+            <div class="skh-stat-card" id="carte-quantite-actuelle">
+                <div class="skh-stat-card__label">Quantité actuelle (théorique)</div>
+                <div class="skh-stat-card__valeur">{{ quantiteActuelle }}</div>
+            </div>
+        </div>
+
+        <form method="post" action="{{ path('stock_regularisation_formulaire') }}" class="skh-form skh-form--large" style="margin-top: 1rem;">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('stock-regularisation') }}">
             <input type="hidden" name="id_produit" value="{{ produitSelectionne.idProduit }}">
 
-            <table class="table" style="max-width: 600px;">
-                <tbody>
-                    <tr>
-                        <th>Référence</th>
-                        <td>{{ produitSelectionne.reference }}</td>
-                    </tr>
-                    <tr>
-                        <th>Libellé</th>
-                        <td>{{ produitSelectionne.libelle }}</td>
-                    </tr>
-                    <tr>
-                        <th>Quantité actuelle (théorique)</th>
-                        <td><strong>{{ quantiteActuelle }}</strong></td>
-                    </tr>
-                </tbody>
-            </table>
+            <div class="skh-form-section">
+                <div class="skh-form-section__header">Nouvelle quantité</div>
+                <div class="skh-form-section__body">
+                    <div class="skh-row">
+                        <div class="skh-field">
+                            <label class="skh-label" for="inputNouvelleQuantite">Nouvelle quantité en stock</label>
+                            <input type="number" min="0" step="1" name="nouvelle_quantite" id="inputNouvelleQuantite" class="skh-input" required autofocus
+                                   data-quantite-actuelle="{{ quantiteActuelle }}"
+                                   oninput="document.getElementById('affichageEcart').textContent = (this.value !== '' ? (parseInt(this.value, 10) - {{ quantiteActuelle }}) : '—');">
+                        </div>
+                        <div class="skh-field">
+                            <label class="skh-label">Écart</label>
+                            {# Affichage indicatif uniquement (recalculé côté serveur à la validation, jamais saisi — CLAUDE.md) #}
+                            <div class="skh-input" id="affichageEcart" style="background: #f8f9fa; font-weight: 600; text-align: center;">—</div>
+                        </div>
+                    </div>
 
-            <div class="skh-row">
-                <div class="skh-field">
-                    <label class="skh-label" for="inputNouvelleQuantite">Nouvelle quantité en stock</label>
-                    <input type="number" min="0" step="1" name="nouvelle_quantite" id="inputNouvelleQuantite" class="skh-input" required
-                           data-quantite-actuelle="{{ quantiteActuelle }}"
-                           oninput="document.getElementById('affichageEcart').textContent = (this.value !== '' ? (parseInt(this.value, 10) - {{ quantiteActuelle }}) : '—');">
-                </div>
-                <div class="skh-field">
-                    <label class="skh-label">Écart</label>
-                    {# Affichage indicatif uniquement (recalculé côté serveur à la validation, jamais saisi — CLAUDE.md) #}
-                    <div class="skh-input" id="affichageEcart" style="background: #f8f9fa;">—</div>
-                </div>
-            </div>
-
-            <div class="skh-row">
-                <div class="skh-field skh-field--large">
-                    <label class="skh-label" for="inputMotif">Motif</label>
-                    <textarea name="motif" id="inputMotif" class="skh-input" rows="3" required placeholder="Pourquoi cette régularisation (comptage physique, erreur constatée...)"></textarea>
+                    <div class="skh-row">
+                        <div class="skh-field skh-field--large">
+                            <label class="skh-label" for="inputMotif">Motif</label>
+                            <textarea name="motif" id="inputMotif" class="skh-input" rows="3" required placeholder="Pourquoi cette régularisation (comptage physique, erreur constatée...)"></textarea>
+                        </div>
+                    </div>
                 </div>
             </div>
 

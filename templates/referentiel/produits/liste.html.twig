@@ -34,7 +34,8 @@
         détail du choix `localStorage` (pas de session serveur : cette page
         ne fait que des rechargements complets, jamais d'AJAX).
     #}
-    <div data-controller="produits-selection">
+    <div data-controller="produits-selection"
+         {% if is_granted('REGULARISER_STOCK') %}data-produits-selection-url-regularisation-value="{{ path('stock_regularisation_formulaire') }}"{% endif %}>
         <form id="formulaireImpressionProduits" method="post" action="{{ path('edition_imprimer_produits') }}" target="_blank"
               data-action="submit->produits-selection#completerFormulaireImpression">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('produits-imprimer') }}">
@@ -154,10 +155,15 @@
                     <td data-role="libelle"></td>
                     <td data-role="stock"></td>
                     <td>
-                        <button type="button" class="skh-icon-btn skh-icon-btn--danger" data-role="decocher"
+                        <div class="skh-table-actions">
+                            <a data-role="regulariser" class="skh-icon-btn" hidden title="Régulariser le stock" aria-label="Régulariser le stock">
+                                <i class="bi bi-sliders" aria-hidden="true"></i>
+                            </a>
+                            <button type="button" class="skh-icon-btn skh-icon-btn--danger" data-role="decocher"
                                 data-action="produits-selection#decocherDepuisOnglet" title="Désélectionner" aria-label="Désélectionner">
-                            <i class="bi bi-x-lg" aria-hidden="true"></i>
-                        </button>
+                                <i class="bi bi-x-lg" aria-hidden="true"></i>
+                            </button>
+                        </div>
                     </td>
                 </tr>
             </template>

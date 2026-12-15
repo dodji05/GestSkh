@@ -37,7 +37,10 @@ export default class extends Controller {
         'gabaritLigneCochee',
     ];
 
-    static values = { cleStockage: { type: String, default: 'skh-produits-selection' } };
+    static values = {
+        cleStockage: { type: String, default: 'skh-produits-selection' },
+        urlRegularisation: { type: String, default: '' },
+    };
 
     connect() {
         this.minuteurRecherche = null;
@@ -258,6 +261,12 @@ export default class extends Controller {
 
             const boutonDecocher = ligne.querySelector('[data-role="decocher"]');
             boutonDecocher.dataset.idProduit = idProduit;
+
+            const lienRegulariser = ligne.querySelector('[data-role="regulariser"]');
+            if (lienRegulariser && this.urlRegularisationValue) {
+                lienRegulariser.href = this.urlRegularisationValue + '?id_produit=' + encodeURIComponent(idProduit);
+                lienRegulariser.hidden = false;
+            }
 
             this.corpsCochesTarget.appendChild(ligne);
         });
