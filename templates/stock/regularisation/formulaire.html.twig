@@ -112,4 +112,43 @@
             </div>
         </form>
     {% endif %}
+
+    <div class="skh-form-section" style="margin-top: 2rem;">
+        <div class="skh-form-section__header">
+            {{ produitSelectionne ? 'Historique des régularisations — ' ~ produitSelectionne.reference : 'Dernières régularisations' }}
+        </div>
+        <div class="skh-form-section__body">
+            <table class="skh-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Produit</th>
+                        <th>Stock avant</th>
+                        <th>Stock après</th>
+                        <th>Écart</th>
+                        <th>Motif</th>
+                        <th>Saisi par</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for mouvement in regularisationsRecentes %}
+                        <tr>
+                            <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
+                            <td>{{ mouvement.produit ? mouvement.produit.reference ~ ' — ' ~ mouvement.produit.libelle : '—' }}</td>
+                            <td>{{ mouvement.stockAvant }}</td>
+                            <td>{{ mouvement.stockApres }}</td>
+                            <td class="{{ mouvement.sens == 'E' ? 'text-success' : 'text-danger' }}">{{ mouvement.sens == 'E' ? '+' : '-' }}{{ mouvement.quantite }}</td>
+                            <td>{{ mouvement.commentaire }}</td>
+                            <td>{{ mouvement.saisiPar }}</td>
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td colspan="7">Aucune régularisation enregistrée{{ produitSelectionne ? ' pour ce produit' : '' }}.</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <a href="{{ path('stock_regularisation_historique') }}" class="skh-btn skh-btn-secondary">Voir l'historique complet (filtres par période)</a>
+        </div>
+    </div>
 {% endblock %}
