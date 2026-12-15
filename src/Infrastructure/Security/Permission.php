@@ -35,6 +35,13 @@ enum Permission: string
     case GERER_UTILISATEURS = 'GERER_UTILISATEURS';
 
     /**
+     * Régularisation manuelle du stock d'un produit (saisie d'une nouvelle
+     * quantité, écart calculé et journalisé) — réservée à l'administrateur
+     * (demande explicite du porteur de projet, 2026-12-15).
+     */
+    case REGULARISER_STOCK = 'REGULARISER_STOCK';
+
+    /**
      * UC-M2-05 : transfert d'un ou plusieurs produits entre magasins —
      * ouverte à la secrétaire et à l'administrateur (docs/00_REVISION_v2.5_Permission_Transfert_Produit.md).
      * L'implémentation initiale avait retenu « admin seul » par défaut ; la

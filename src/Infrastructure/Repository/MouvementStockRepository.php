@@ -141,6 +141,7 @@ class MouvementStockRepository extends ServiceEntityRepository
         ?\DateTimeImmutable $dateFin,
         array $magasinsVisibles,
         ?Produit $produit = null,
+        ?string $typeMouvement = null,
     ): array {
         if ([] === $magasinsVisibles) {
             return [];
@@ -169,6 +170,15 @@ class MouvementStockRepository extends ServiceEntityRepository
         if (null !== $produit) {
             $qb->andWhere('m.produit = :produit')
                 ->setParameter('produit', $produit);
+        }
+
+        // Écran de régularisation de stock (demande du porteur de projet,
+        // 2026-12-15) : seul moyen de ne remonter QUE les mouvements de
+        // régularisation (`TypeMouvement='REGULARISATION_STOCK'`), pas
+        // l'ensemble des mouvements de la période.
+        if (null !== $typeMouvement) {
+            $qb->andWhere('m.typeMouvement = :typeMouvement')
+                ->setParameter('typeMouvement', $typeMouvement);
         }
 
         $resultats = $qb->getQuery()->getResult();

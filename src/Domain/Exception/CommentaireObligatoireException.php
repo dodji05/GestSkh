@@ -29,4 +29,15 @@ final class CommentaireObligatoireException extends \DomainException
             $ecart,
         ));
     }
+
+    /**
+     * Même principe que `pourCompensation()` : une régularisation de stock
+     * (demande du porteur de projet, 2026-12-15) est une correction
+     * manuelle de `Stock.QtéEnStock` — le motif en est le « pourquoi »,
+     * indispensable à la piste d'audit (04_Specification §3.1).
+     */
+    public static function pourRegularisationStock(): self
+    {
+        return new self('Un motif est obligatoire pour une régularisation de stock.');
+    }
 }
