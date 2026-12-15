@@ -131,6 +131,78 @@ final class BonLivraisonController extends AbstractController
     }
 
     /**
+     * Liste des BL sans numéro de facture (spec 2026-12-02-bl-sans-facture) :
+     * lecture seule, filtres période/client/produit, même patron que `liste()`.
+     * Le numéro de proforma est ignoré (seul `NumFacture` compte).
+     */
+    #[Route('/bons-livraison/sans-facture', name: 'bon_livraison_sans_facture', methods: ['GET'])]
+    public function sansFacture(
+        Request $request,
+        BonLivraisonRepository $bonLivraisonRepository,
+        ClientRepository $clientRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): Response {
+        $this->denyAccessUnlessGranted(Permission::CONSULTER_DOCUMENTS_VENTE);
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $filtreDateDebut = (string) $request->query->get('date_debut', '');
+        $filtreDateFin = (string) $request->query->get('date_fin', '');
+        $dateDebutParsee = $this->parseDateDebutDeJournee($filtreDateDebut);
+        $dateFinParsee = $this->parseFinDeJournee($filtreDateFin);
+
+        // Client : identifiant numérique existant, sinon filtre ignoré.
+        $filtreClientBrut = (string) $request->query->get('client', '');
+        $clientFiltre = ctype_digit($filtreClientBrut) ? $clientRepository->find($filtreClientBrut) : null;
+        $filtreIdClient = null !== $clientFiltre ? $filtreClientBrut : '';
+
+        $filtreProduit = trim((string) $request->query->get('produit', ''));
+        $produitFiltre = '' === $filtreProduit ? null : $filtreProduit;
+
+        $nombreTotal = $bonLivraisonRepository->compterVisiblesPar(
+            $perimetre,
+            $dateDebutParsee,
+            $dateFinParsee,
+            client: $clientFiltre,
+            produit: $produitFiltre,
+            sansFacture: true,
+        );
+        $nombrePages = max(1, (int) ceil($nombreTotal / self::TAILLE_PAGE));
+        $page = min($nombrePages, max(1, (int) $request->query->get('page', '1')));
+        $offset = ($page - 1) * self::TAILLE_PAGE;
+
+        $bonsLivraison = $bonLivraisonRepository->listerTousVisiblesPar(
+            $perimetre,
+            $dateDebutParsee,
+            $dateFinParsee,
+            limite: self::TAILLE_PAGE,
+            offset: $offset,
+            client: $clientFiltre,
+            produit: $produitFiltre,
+            sansFacture: true,
+        );
+
+        $facturesAbsentes = [];
+        foreach ($bonsLivraison as $bonLivraison) {
+            $facturesAbsentes[(string) $bonLivraison->getIdBonLivraison()] = !$bonLivraison->aUnNumeroFacture();
+        }
+
+        return $this->render('vente/bons-livraison/sans-facture.html.twig', [
+            'bonsLivraison' => $bonsLivraison,
+            'facturesAbsentes' => $facturesAbsentes,
+            'clients' => $clientRepository->findBy([], ['nom' => 'ASC']),
+            'page' => $page,
+            'nombrePages' => $nombrePages,
+            'filtreDateDebut' => $filtreDateDebut,
+            'filtreDateFin' => $filtreDateFin,
+            'filtreIdClient' => $filtreIdClient,
+            'filtreProduit' => $filtreProduit,
+        ]);
+    }
+
+    /**
      * Même patron que `CommandeController::parseDateDebutDeJournee()`.
      */
     private function parseDateDebutDeJournee(string $valeur): ?\DateTimeImmutable

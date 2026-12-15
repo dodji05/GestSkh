@@ -54,4 +54,17 @@ final class QuantiteInvalideException extends \DomainException
     {
         return new self('La quantité comptée ne peut pas être négative.');
     }
+
+    /**
+     * Régularisation de stock (demande du porteur de projet, 2026-12-15) :
+     * la NOUVELLE quantité saisie est un entier ≥ 0, comme pour le comptage
+     * d'inventaire (RG-INV-05) — zéro est un solde valide, distinct de
+     * `doitEtreStrictementPositive()`/`pourEntreeStock()`/`pourCommande()`,
+     * qui portent sur un DELTA (toujours strictement positif), pas sur un
+     * solde final.
+     */
+    public static function pourRegularisationStock(): self
+    {
+        return new self('La nouvelle quantité en stock ne peut pas être négative.');
+    }
 }

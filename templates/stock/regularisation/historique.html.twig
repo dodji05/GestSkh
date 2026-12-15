@@ -1,0 +1,76 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Historique des régularisations de stock{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+{% endblock %}
+
+{% block javascripts %}
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    {{ parent() }}
+{% endblock %}
+
+{% block body %}
+    <div class="skh-page-header">
+        <h1>Historique des régularisations de stock</h1>
+        <a href="{{ path('stock_regularisation_formulaire') }}" class="skh-btn skh-btn-primary">Nouvelle régularisation</a>
+    </div>
+
+    <form method="get" class="skh-filtre-compact skh-filtre-compact--champs">
+        <div class="skh-filtre-champ">
+            <label for="filtreDateDebut">Du</label>
+            <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        </div>
+        <div class="skh-filtre-champ">
+            <label for="filtreDateFin">Au</label>
+            <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        </div>
+        <div class="skh-filtre-champ skh-filtre-champ--large">
+            <label for="selectProduitFiltre">Produit</label>
+            <select name="id_produit" id="selectProduitFiltre" class="skh-select" data-controller="select2" data-select2-placeholder-value="— Tous —">
+                <option value="">— Tous —</option>
+                {% for produit in produits %}
+                    <option value="{{ produit.idProduit }}" {{ filtreIdProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="skh-filtre-actions">
+            <button type="submit" class="skh-btn skh-btn-primary">Filtrer</button>
+            <a href="{{ path('stock_regularisation_historique') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+        </div>
+    </form>
+
+    <table class="skh-table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Produit</th>
+                <th>Stock avant</th>
+                <th>Stock après</th>
+                <th>Écart</th>
+                <th>Motif</th>
+                <th>Saisi par</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for mouvement in regularisations %}
+                <tr>
+                    <td>{{ mouvement.saisiLe ? mouvement.saisiLe|date('d/m/Y H:i:s') : '—' }}</td>
+                    <td>{{ mouvement.produit ? mouvement.produit.reference ~ ' — ' ~ mouvement.produit.libelle : '—' }}</td>
+                    <td>{{ mouvement.stockAvant }}</td>
+                    <td>{{ mouvement.stockApres }}</td>
+                    <td class="{{ mouvement.sens == 'E' ? 'text-success' : 'text-danger' }}">{{ mouvement.sens == 'E' ? '+' : '-' }}{{ mouvement.quantite }}</td>
+                    <td>{{ mouvement.commentaire }}</td>
+                    <td>{{ mouvement.saisiPar }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="7">Aucune régularisation de stock enregistrée{{ (filtreIdProduit or filtreDateDebut or filtreDateFin) ? ' pour ces filtres' : '' }}.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

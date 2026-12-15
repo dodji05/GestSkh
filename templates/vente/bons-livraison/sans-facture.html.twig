@@ -1,0 +1,105 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}BL sans facture{% endblock %}
+
+{#
+    Écran "BL sans facture" (spec
+    docs/superpowers/specs/2026-12-02-bl-sans-facture-design.md) : liste
+    uniquement les bons de livraison sans NumFacture (null, vide ou blanc ;
+    le NumProforma est ignoré), filtrables par période, client et produit.
+    `facturesAbsentes[idBonLivraison]` (bool) est calculé côté contrôleur,
+    jamais recalculé ici ; le lien "Renseigner le numéro de facture" n'est
+    affiché que si MODIFIER_BL est accordé.
+#}
+
+{% block body %}
+    <div class="skh-page-header">
+        <h1>BL sans facture</h1>
+    </div>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {# Filtre compact (08/09/2026, demande du porteur de projet) : même
+       gabarit `.skh-filtre-compact` que `vente/commandes/liste-par-etat.html.twig`
+       — l'ancien `.skh-form.skh-form--large`/`.skh-row` (pensé pour une
+       saisie principale) prenait trop de place pour 2 champs date. #}
+    <form method="get" class="skh-filtre-compact">
+        <label for="filtreDateDebut">Livré du</label>
+        <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        <label for="filtreDateFin">Au</label>
+        <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        <label for="selectClientFiltre">Client</label>
+        <select name="client" id="selectClientFiltre" class="skh-select">
+            <option value="">— Tous —</option>
+            {% for client in clients %}
+                <option value="{{ client.idClient }}" {{ filtreIdClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
+            {% endfor %}
+        </select>
+        <label for="filtreProduit">Produit</label>
+        <input type="text" name="produit" id="filtreProduit" class="skh-input" placeholder="Produit (référence ou libellé)" value="{{ filtreProduit }}">
+        <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
+        <a href="{{ path('bon_livraison_sans_facture') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+    </form>
+
+    <table class="skh-table">
+        <thead>
+            <tr>
+                <th>Date de livraison</th>
+                <th>N° bon de commande</th>
+                <th>N° bon de livraison</th>
+                <th>N° facture</th>
+                <th>Client</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for bonLivraison in bonsLivraison %}
+                <tr>
+                    <td>{{ bonLivraison.dateLivraison ? bonLivraison.dateLivraison|date('d/m/Y') : '—' }}</td>
+                    <td>{{ bonLivraison.commande.numeroBonCommande ?? '—' }}</td>
+                    <td>{{ bonLivraison.numBonLivraison }}</td>
+                    <td>{{ bonLivraison.numFacture ?: '—' }}</td>
+                    <td>{{ bonLivraison.commande.client ? bonLivraison.commande.client.nom : '—' }}</td>
+                    <td class="skh-table-actions">
+                        <a href="{{ path('bon_livraison_resume', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn" data-tooltip="Voir le bon de livraison" aria-label="Voir le bon de livraison">
+                            <i class="bi bi-eye" aria-hidden="true"></i>
+                        </a>
+
+                        {% if is_granted('MODIFIER_BL', bonLivraison) and facturesAbsentes[bonLivraison.idBonLivraison] %}
+                            <a href="{{ path('bon_livraison_maj_facture', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--edit" data-tooltip="Renseigner le numéro de facture du bon de livraison" aria-label="Renseigner le numéro de facture du bon de livraison">
+                                <i class="bi bi-receipt" aria-hidden="true"></i>
+                            </a>
+                        {% endif %}
+
+                        {% if is_granted('MODIFIER_BL', bonLivraison) %}
+                            <a href="{{ path('bon_livraison_modifier', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--edit" data-tooltip="Modifier le bon de livraison" aria-label="Modifier le bon de livraison">
+                                <i class="bi bi-pencil" aria-hidden="true"></i>
+                            </a>
+                        {% endif %}
+
+                        {% if is_granted('ANNULER_BL', bonLivraison) %}
+                            <a href="{{ path('bon_livraison_annuler', { id: bonLivraison.idBonLivraison }) }}" class="skh-icon-btn skh-icon-btn--danger" data-tooltip="Supprimer le bon de livraison" aria-label="Supprimer le bon de livraison">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">Aucun bon de livraison sans facture{{ (filtreDateDebut or filtreDateFin or filtreIdClient or filtreProduit) ? ' pour ces filtres' : '' }}.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% include '_pagination_numerotee.html.twig' with {
+        nomRoute: 'bon_livraison_sans_facture',
+        parametresRoute: { date_debut: filtreDateDebut, date_fin: filtreDateFin, client: filtreIdClient, produit: filtreProduit },
+        page: page,
+        nombrePages: nombrePages,
+    } %}
+{% endblock %}

@@ -237,6 +237,222 @@ final class BonLivraisonRepositoryListeTest extends KernelTestCase
         self::assertContains($bl->getIdBonLivraison(), $idsMagasin1, 'BL commun visible au magasinier 1 (magasin d\'en-tête).');
     }
 
+    public function testSansFactureExclutLesBlAvecFactureEtInclutNullVideBlancEtProformaSeule(): void
+    {
+        $date = new \DateTimeImmutable('2098-05-05');
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 40);
+        $blAvecFacture = $this->creerBlAlcJetableADate($produit, $date, 5);
+        $blNull = $this->creerBlAlcJetableADate($produit, $date, 5);
+        $blBlanc = $this->creerBlAlcJetableADate($produit, $date, 5);
+        $blProforma = $this->creerBlAlcJetableADate($produit, $date, 5);
+        $blAvecFacture->setNumFacture('F1');
+        $blBlanc->setNumFacture('  ');
+        $blProforma->setNumProforma('PRO-1');
+        $this->entityManager->flush();
+
+        $admin = new PerimetreMagasin(estAdministrateur: true, idsMagasinsVisibles: []);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin, sansFacture: true);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+
+        self::assertNotContains($blAvecFacture->getIdBonLivraison(), $ids);
+        self::assertContains($blNull->getIdBonLivraison(), $ids);
+        self::assertContains($blBlanc->getIdBonLivraison(), $ids);
+        self::assertContains($blProforma->getIdBonLivraison(), $ids);
+        self::assertSame(
+            count($resultat),
+            $this->bonLivraisonRepository->compterVisiblesPar($admin, $debut, $fin, sansFacture: true),
+        );
+    }
+
+    public function testFiltreClientNeRetourneQueLesBlDeCeClient(): void
+    {
+        $date = new \DateTimeImmutable('2098-05-06');
+        $autreClient = new Client();
+        $autreClient->setNom('Autre client test liste BL '.substr(uniqid(), -8));
+        $this->entityManager->persist($autreClient);
+        $this->entityManager->flush();
+
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 20);
+        $blClient = $this->creerBlAlcJetableADate($produit, $date, 5);
+        $blAutre = $this->creerBlAlcJetableADate($produit, $date, 5, $autreClient);
+
+        $admin = new PerimetreMagasin(estAdministrateur: true, idsMagasinsVisibles: []);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin, client: $this->client);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+
+        self::assertContains($blClient->getIdBonLivraison(), $ids);
+        self::assertNotContains($blAutre->getIdBonLivraison(), $ids);
+        self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($admin, $debut, $fin, client: $this->client));
+    }
+
+    public function testFiltreProduitParReferenceEtParLibelleSansDoublonSurPlusieursLignes(): void
+    {
+        $date = new \DateTimeImmutable('2098-05-07');
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit1, 10);
+        $this->approvisionnerJetable($produit2, 10);
+
+        $commande = $this->creerCommandeUseCase->execute(new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: false,
+            dateCommande: $date,
+            numeroBonCommande: sprintf('BC-LBL-2L-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '2'),
+                new LigneCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '2'),
+            ],
+        ), 'testeur.liste-bl')->commande;
+        $bl = $this->validerBonLivraisonUseCase->execute($commande, new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: $date,
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: sprintf('BL-LBL-2L-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '2'),
+                new LigneBonLivraisonCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '2'),
+            ],
+        ), 'testeur.liste-bl')->bonLivraison;
+
+        $admin = new PerimetreMagasin(estAdministrateur: true, idsMagasinsVisibles: []);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+
+        // Libellé commun aux 2 lignes : un seul BL, pas de doublon.
+        $parLibelle = $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin, produit: 'Produit test liste');
+        self::assertCount(1, $parLibelle);
+        self::assertSame($bl->getIdBonLivraison(), $parLibelle[0]->getIdBonLivraison());
+        self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($admin, $debut, $fin, produit: 'Produit test liste'));
+
+        // Référence d'une seule ligne.
+        $parReference = $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin, produit: (string) $produit1->getReference());
+        self::assertCount(1, $parReference);
+        self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($admin, $debut, $fin, produit: (string) $produit1->getReference()));
+    }
+
+    public function testFiltreProduitTraiteLesJokersLikeCommeLitteraux(): void
+    {
+        $date = new \DateTimeImmutable('2098-05-08');
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bl = $this->creerBlAlcJetableADate($produit, $date, 5);
+
+        $admin = new PerimetreMagasin(estAdministrateur: true, idsMagasinsVisibles: []);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+
+        self::assertSame([], $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin, produit: '%'));
+        self::assertSame(0, $this->bonLivraisonRepository->compterVisiblesPar($admin, $debut, $fin, produit: '%'));
+        self::assertSame([], $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin, produit: '_'));
+        self::assertNotNull($bl->getIdBonLivraison());
+    }
+
+    public function testFiltresCombinesAvecCloisonnementMagasin(): void
+    {
+        $date = new \DateTimeImmutable('2098-05-09');
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 10);
+        $this->approvisionnerJetable($produit2, 10);
+        $blMagasin1 = $this->creerBlAlcJetableADate($produit1, $date, 5);
+        $blMagasin2 = $this->creerBlAlcJetableADate($produit2, $date, 5);
+
+        $magasinier1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($magasinier1, $debut, $fin, client: $this->client, sansFacture: true);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+
+        self::assertContains($blMagasin1->getIdBonLivraison(), $ids);
+        self::assertNotContains($blMagasin2->getIdBonLivraison(), $ids);
+        self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($magasinier1, $debut, $fin, client: $this->client, sansFacture: true));
+    }
+
+    public function testFiltreProduitCombineAuCloisonnementCommunVoitLeDocumentEntierMaisPasUnBlNonCommunAutreMagasin(): void
+    {
+        $date = new \DateTimeImmutable('2020-06-15');
+        $produit1 = $this->creerProduitJetable($this->magasin1);
+        $produit2 = $this->creerProduitJetable($this->magasin2);
+        $produit3 = $this->creerProduitJetable($this->magasin2);
+        $this->approvisionnerJetable($produit1, 10);
+        $this->approvisionnerJetable($produit2, 10);
+        $this->approvisionnerJetable($produit3, 10);
+
+        // (a) BL commun : lignes magasin 1 + magasin 2, rattaché au magasin 1.
+        $commande = $this->creerCommandeUseCase->execute(new CreerCommandeCommande(
+            idClient: $this->client->getIdClient(),
+            idMagasin: null,
+            commun: true,
+            dateCommande: $date,
+            numeroBonCommande: sprintf('BC-LBL-FPC-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneCommandeCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '2'),
+                new LigneCommandeCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '2'),
+            ],
+        ), 'testeur.liste-bl')->commande;
+        $blCommun = $this->validerBonLivraisonUseCase->execute($commande, new ValiderBonLivraisonCommande(
+            numFacture: null,
+            numProforma: null,
+            dateLivraison: $date,
+            idCommande: $commande->getIdCommande(),
+            numBonLivraison: sprintf('BL-LBL-FPC-%s%02d', substr(uniqid(), -8), $this->compteur++),
+            lignes: [
+                new LigneBonLivraisonCommande(idProduit: (string) $produit1->getIdProduit(), quantite: '2'),
+                new LigneBonLivraisonCommande(idProduit: (string) $produit2->getIdProduit(), quantite: '2'),
+            ],
+        ), 'testeur.liste-bl')->bonLivraison;
+        self::assertTrue($blCommun->isCommun());
+
+        // (b) BL non commun du magasin 2 dont le produit correspond au filtre.
+        $blAutreMagasin = $this->creerBlAlcJetableADate($produit3, $date, 2);
+        self::assertFalse($blAutreMagasin->isCommun());
+
+        $magasinier1 = new PerimetreMagasin(estAdministrateur: false, idsMagasinsVisibles: [(string) $this->magasin1->getIdMagasin()]);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+
+        // (a) Le filtre vise le produit magasin 2 de la ligne du document commun : visible.
+        $filtreCommun = (string) $produit2->getReference();
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($magasinier1, $debut, $fin, produit: $filtreCommun, sansFacture: true);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+        self::assertContains($blCommun->getIdBonLivraison(), $ids, 'Le BL commun est visible en entier, y compris via la ligne du magasin 2.');
+        self::assertSame(1, $this->bonLivraisonRepository->compterVisiblesPar($magasinier1, $debut, $fin, produit: $filtreCommun, sansFacture: true));
+
+        // (b) Le filtre vise un produit d'un BL non commun du magasin 2 : invisible.
+        $filtreAutre = (string) $produit3->getReference();
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($magasinier1, $debut, $fin, produit: $filtreAutre, sansFacture: true);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+        self::assertNotContains($blAutreMagasin->getIdBonLivraison(), $ids);
+        self::assertSame(0, $this->bonLivraisonRepository->compterVisiblesPar($magasinier1, $debut, $fin, produit: $filtreAutre, sansFacture: true));
+    }
+
+    public function testSansParametresOptionnelsLeComportementActuelEstInchange(): void
+    {
+        $date = new \DateTimeImmutable('2098-05-10');
+        $produit = $this->creerProduitJetable($this->magasin1);
+        $this->approvisionnerJetable($produit, 10);
+        $bl = $this->creerBlAlcJetableADate($produit, $date, 5);
+        $bl->setNumFacture('F-AVEC');
+        $this->entityManager->flush();
+
+        $admin = new PerimetreMagasin(estAdministrateur: true, idsMagasinsVisibles: []);
+        $debut = $date->setTime(0, 0);
+        $fin = $date->setTime(23, 59, 59);
+        $resultat = $this->bonLivraisonRepository->listerTousVisiblesPar($admin, $debut, $fin);
+        $ids = array_map(static fn (BonLivraison $b): ?string => $b->getIdBonLivraison(), $resultat);
+
+        self::assertContains($bl->getIdBonLivraison(), $ids);
+        self::assertSame(count($resultat), $this->bonLivraisonRepository->compterVisiblesPar($admin, $debut, $fin));
+    }
+
     private function creerProduitJetable(Magasin $magasin): Produit
     {
         $commande = new CreerModifierProduitCommande(
@@ -255,10 +471,10 @@ final class BonLivraisonRepositoryListeTest extends KernelTestCase
         return $this->creerBlAlcJetableADate($produit, new \DateTimeImmutable('2020-06-15'), $quantite);
     }
 
-    private function creerBlAlcJetableADate(Produit $produit, \DateTimeImmutable $date, int $quantite): BonLivraison
+    private function creerBlAlcJetableADate(Produit $produit, \DateTimeImmutable $date, int $quantite, ?Client $client = null): BonLivraison
     {
         $commandeCommande = new CreerCommandeCommande(
-            idClient: $this->client->getIdClient(),
+            idClient: ($client ?? $this->client)->getIdClient(),
             idMagasin: null,
             commun: false,
             dateCommande: $date,

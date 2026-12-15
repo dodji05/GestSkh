@@ -118,6 +118,12 @@
                     <p>Bons de livraison</p>
                 </a>
             </li>
+            <li class="nav-item">
+                <a href="{{ path('bon_livraison_sans_facture') }}" class="nav-link">
+                    <i class="nav-icon bi bi-receipt"></i>
+                    <p>BL sans facture</p>
+                </a>
+            </li>
         {% endif %}
 
         {% if is_granted('REGULARISER_COMMANDE') %}
@@ -125,6 +131,15 @@
                 <a href="{{ path('regularisation_liste') }}" class="nav-link">
                     <i class="nav-icon bi bi-clock-history"></i>
                     <p>Régularisation</p>
+                </a>
+            </li>
+        {% endif %}
+
+        {% if is_granted('REGULARISER_STOCK') %}
+            <li class="nav-item">
+                <a href="{{ path('stock_regularisation_formulaire') }}" class="nav-link">
+                    <i class="nav-icon bi bi-sliders"></i>
+                    <p>Régularisation de stock</p>
                 </a>
             </li>
         {% endif %}

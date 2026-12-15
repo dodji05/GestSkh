@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Infrastructure\Repository;
 
 use App\Domain\Entity\BonLivraison;
+use App\Domain\Entity\Client;
 use App\Domain\Entity\Commande;
 use App\Domain\Service\PerimetreMagasin;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 use function array_values;
@@ -51,6 +53,9 @@ class BonLivraisonRepository extends ServiceEntityRepository
         ?\DateTimeImmutable $dateFin,
         ?int $limite = null,
         ?int $offset = null,
+        ?Client $client = null,
+        ?string $produit = null,
+        bool $sansFacture = false,
     ): array {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return [];
@@ -65,6 +70,7 @@ class BonLivraisonRepository extends ServiceEntityRepository
             ->addOrderBy('b.idBonLivraison', 'DESC');
 
         $this->appliquerCloisonnementSql($qb, $perimetre);
+        $this->appliquerFiltresSql($qb, $client, $produit, $sansFacture);
 
         if (null !== $dateDebut) {
             $qb->andWhere('b.dateLivraison >= :dateDebut')
@@ -99,15 +105,20 @@ class BonLivraisonRepository extends ServiceEntityRepository
         PerimetreMagasin $perimetre,
         ?\DateTimeImmutable $dateDebut,
         ?\DateTimeImmutable $dateFin,
+        ?Client $client = null,
+        ?string $produit = null,
+        bool $sansFacture = false,
     ): int {
         if (!$perimetre->estAdministrateur && [] === $perimetre->idsMagasinsVisibles) {
             return 0;
         }
 
         $qb = $this->createQueryBuilder('b')
-            ->select('COUNT(DISTINCT b.idBonLivraison)');
+            ->select('COUNT(DISTINCT b.idBonLivraison)')
+            ->leftJoin('b.commande', 'c');
 
         $this->appliquerCloisonnementSql($qb, $perimetre);
+        $this->appliquerFiltresSql($qb, $client, $produit, $sansFacture);
 
         if (null !== $dateDebut) {
             $qb->andWhere('b.dateLivraison >= :dateDebut')
@@ -120,6 +131,36 @@ class BonLivraisonRepository extends ServiceEntityRepository
         }
 
         return (int) $qb->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * Filtres optionnels de la liste (client, produit, BL sans facture),
+     * partagés par `listerTousVisiblesPar()`/`compterVisiblesPar()`. Suppose
+     * la jointure `c` (commande) déjà posée sur `$qb`. Le filtre produit
+     * passe par un `EXISTS` (pas de jointure sur les lignes : pas de doublon
+     * de BL), les jokers LIKE saisis sont échappés (littéraux).
+     */
+    private function appliquerFiltresSql(QueryBuilder $qb, ?Client $client, ?string $produit, bool $sansFacture): void
+    {
+        if (null !== $client) {
+            $qb->andWhere('c.client = :filtreClient')
+                ->setParameter('filtreClient', $client);
+        }
+
+        $produit = null === $produit ? '' : trim($produit);
+        if ('' !== $produit) {
+            $qb->andWhere(
+                'EXISTS ('
+                    .'SELECT 1 FROM App\Domain\Entity\LigneBL lbf '
+                    .'JOIN lbf.produit pf '
+                    .'WHERE lbf.bonLivraison = b AND (pf.reference LIKE :filtreProduit OR pf.libelle LIKE :filtreProduit)'
+                    .')',
+            )->setParameter('filtreProduit', '%'.addcslashes($produit, '%_\\').'%');
+        }
+
+        if ($sansFacture) {
+            $qb->andWhere("(b.numFacture IS NULL OR TRIM(b.numFacture) = '')");
+        }
     }
 
     /**
