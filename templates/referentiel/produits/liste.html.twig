@@ -93,6 +93,11 @@
                                             <i class="bi bi-pencil" aria-hidden="true"></i>
                                         </a>
                                     {% endif %}
+                                    {% if is_granted('REGULARISER_STOCK') %}
+                                        <a href="{{ path('stock_regularisation_formulaire', { id_produit: produit.idProduit }) }}" class="skh-icon-btn" title="Régulariser le stock" aria-label="Régulariser le stock">
+                                            <i class="bi bi-sliders" aria-hidden="true"></i>
+                                        </a>
+                                    {% endif %}
                                     {% if is_granted('SUPPRIMER_PRODUIT') %}
                                         <form method="post" action="{{ path('produit_supprimer', { id: produit.idProduit }) }}"
                                               data-controller="confirmation" data-confirmation-message-value="Supprimer ce produit ?"
