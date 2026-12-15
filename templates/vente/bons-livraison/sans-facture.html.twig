@@ -1,9 +1,20 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}BL sans facture{% endblock %}
+{% block title %}Bon de livraison sans facture{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+{% endblock %}
+
+{% block javascripts %}
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    {{ parent() }}
+{% endblock %}
 
 {#
-    Écran "BL sans facture" (spec
+    Écran "Bon de livraison sans facture" (spec
     docs/superpowers/specs/2026-12-02-bl-sans-facture-design.md) : liste
     uniquement les bons de livraison sans NumFacture (null, vide ou blanc ;
     le NumProforma est ignoré), filtrables par période, client et produit.
@@ -14,7 +25,7 @@
 
 {% block body %}
     <div class="skh-page-header">
-        <h1>BL sans facture</h1>
+        <h1>Bon de livraison sans facture</h1>
     </div>
 
     {% for type, messages in app.flashes %}
@@ -27,22 +38,32 @@
        gabarit `.skh-filtre-compact` que `vente/commandes/liste-par-etat.html.twig`
        — l'ancien `.skh-form.skh-form--large`/`.skh-row` (pensé pour une
        saisie principale) prenait trop de place pour 2 champs date. #}
-    <form method="get" class="skh-filtre-compact">
-        <label for="filtreDateDebut">Livré du</label>
-        <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
-        <label for="filtreDateFin">Au</label>
-        <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
-        <label for="selectClientFiltre">Client</label>
-        <select name="client" id="selectClientFiltre" class="skh-select">
-            <option value="">— Tous —</option>
-            {% for client in clients %}
-                <option value="{{ client.idClient }}" {{ filtreIdClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
-            {% endfor %}
-        </select>
-        <label for="filtreProduit">Produit</label>
-        <input type="text" name="produit" id="filtreProduit" class="skh-input" placeholder="Produit (référence ou libellé)" value="{{ filtreProduit }}">
-        <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
-        <a href="{{ path('bon_livraison_sans_facture') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+    <form method="get" class="skh-filtre-compact skh-filtre-compact--champs">
+        <div class="skh-filtre-champ">
+            <label for="filtreDateDebut">Livré du</label>
+            <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        </div>
+        <div class="skh-filtre-champ">
+            <label for="filtreDateFin">Au</label>
+            <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        </div>
+        <div class="skh-filtre-champ skh-filtre-champ--large">
+            <label for="selectClientFiltre">Client</label>
+            <select name="client" id="selectClientFiltre" class="skh-select" data-controller="select2" data-select2-placeholder-value="— Tous —">
+                <option value="">— Tous —</option>
+                {% for client in clients %}
+                    <option value="{{ client.idClient }}" {{ filtreIdClient == client.idClient ? 'selected' : '' }}>{{ client.nom }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="skh-filtre-champ skh-filtre-champ--moyen">
+            <label for="filtreProduit">Produit</label>
+            <input type="text" name="produit" id="filtreProduit" class="skh-input" placeholder="Référence ou libellé" value="{{ filtreProduit }}">
+        </div>
+        <div class="skh-filtre-actions">
+            <button type="submit" class="skh-btn skh-btn-primary">Filtrer</button>
+            <a href="{{ path('bon_livraison_sans_facture') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+        </div>
     </form>
 
     <table class="skh-table">

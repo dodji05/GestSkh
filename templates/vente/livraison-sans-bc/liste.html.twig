@@ -19,13 +19,19 @@
     {# Filtre compact — même gabarit que vente/commandes/liste-par-etat.html.twig
        et vente/vente-directe/liste.html.twig (08/09/2026, demande du porteur
        de projet). #}
-    <form method="get" class="skh-filtre-compact">
-        <label for="filtreDateDebut">Du</label>
-        <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
-        <label for="filtreDateFin">Au</label>
-        <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
-        <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
-        <a href="{{ path('livraison_sans_bc_liste') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+    <form method="get" class="skh-filtre-compact skh-filtre-compact--champs">
+        <div class="skh-filtre-champ">
+            <label for="filtreDateDebut">Du</label>
+            <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        </div>
+        <div class="skh-filtre-champ">
+            <label for="filtreDateFin">Au</label>
+            <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        </div>
+        <div class="skh-filtre-actions">
+            <button type="submit" class="skh-btn skh-btn-primary">Filtrer</button>
+            <a href="{{ path('livraison_sans_bc_liste') }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+        </div>
     </form>
 
     <table class="skh-table">
