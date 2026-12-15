@@ -1,0 +1,112 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Régularisation de stock{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+{% endblock %}
+
+{% block javascripts %}
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    {{ parent() }}
+    <script>
+        // Choisir un produit recharge la page (GET) pour afficher sa
+        // quantité actuelle — pas de calcul d'écart côté client (règle
+        // CLAUDE.md : le calcul de l'écart appartient au domaine, jamais à
+        // un formulaire — ce script ne fait que naviguer).
+        document.addEventListener('DOMContentLoaded', function () {
+            var select = document.getElementById('selectProduit');
+            if (select) {
+                select.addEventListener('change', function () {
+                    if (this.value) {
+                        window.location.href = '{{ path('stock_regularisation_formulaire') }}?id_produit=' + encodeURIComponent(this.value);
+                    }
+                });
+            }
+        });
+    </script>
+{% endblock %}
+
+{% block body %}
+    <div class="skh-page-header">
+        <h1>Régularisation de stock</h1>
+        <a href="{{ path('stock_regularisation_historique') }}" class="skh-btn skh-btn-secondary">Historique des régularisations</a>
+    </div>
+
+    {% for type, messages in app.flashes %}
+        {% for message in messages %}
+            <div class="alert alert-{{ type == 'success' ? 'success' : (type == 'danger' ? 'danger' : 'info') }}">{{ message }}</div>
+        {% endfor %}
+    {% endfor %}
+
+    {% if erreurs is defined and erreurs|length > 0 %}
+        <div class="alert alert-danger">
+            <ul class="mb-0">
+                {% for erreur in erreurs %}
+                    <li>{{ erreur }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    <div class="skh-field" style="max-width: 500px;">
+        <label class="skh-label" for="selectProduit">Produit</label>
+        <select name="id_produit" id="selectProduit" class="skh-select" data-controller="select2" data-select2-placeholder-value="— Choisir un produit —">
+            <option value="">— Choisir un produit —</option>
+            {% for produit in produits %}
+                <option value="{{ produit.idProduit }}" {{ idProduitSelectionne == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    {% if produitSelectionne %}
+        <form method="post" action="{{ path('stock_regularisation_formulaire') }}" class="skh-form skh-form--large" style="margin-top: 1.5rem;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token('stock-regularisation') }}">
+            <input type="hidden" name="id_produit" value="{{ produitSelectionne.idProduit }}">
+
+            <table class="table" style="max-width: 600px;">
+                <tbody>
+                    <tr>
+                        <th>Référence</th>
+                        <td>{{ produitSelectionne.reference }}</td>
+                    </tr>
+                    <tr>
+                        <th>Libellé</th>
+                        <td>{{ produitSelectionne.libelle }}</td>
+                    </tr>
+                    <tr>
+                        <th>Quantité actuelle (théorique)</th>
+                        <td><strong>{{ quantiteActuelle }}</strong></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="skh-row">
+                <div class="skh-field">
+                    <label class="skh-label" for="inputNouvelleQuantite">Nouvelle quantité en stock</label>
+                    <input type="number" min="0" step="1" name="nouvelle_quantite" id="inputNouvelleQuantite" class="skh-input" required
+                           data-quantite-actuelle="{{ quantiteActuelle }}"
+                           oninput="document.getElementById('affichageEcart').textContent = (this.value !== '' ? (parseInt(this.value, 10) - {{ quantiteActuelle }}) : '—');">
+                </div>
+                <div class="skh-field">
+                    <label class="skh-label">Écart</label>
+                    {# Affichage indicatif uniquement (recalculé côté serveur à la validation, jamais saisi — CLAUDE.md) #}
+                    <div class="skh-input" id="affichageEcart" style="background: #f8f9fa;">—</div>
+                </div>
+            </div>
+
+            <div class="skh-row">
+                <div class="skh-field skh-field--large">
+                    <label class="skh-label" for="inputMotif">Motif</label>
+                    <textarea name="motif" id="inputMotif" class="skh-input" rows="3" required placeholder="Pourquoi cette régularisation (comptage physique, erreur constatée...)"></textarea>
+                </div>
+            </div>
+
+            <div class="skh-actions">
+                <button type="submit" class="skh-btn skh-btn-primary">Valider la régularisation</button>
+            </div>
+        </form>
+    {% endif %}
+{% endblock %}

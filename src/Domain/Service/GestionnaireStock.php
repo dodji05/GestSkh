@@ -9,6 +9,7 @@ use App\Domain\Entity\Produit;
 use App\Domain\Entity\Stock;
 use App\Domain\Exception\CommentaireObligatoireException;
 use App\Domain\Exception\QuantiteInvalideException;
+use App\Domain\Exception\RegularisationSansEcartException;
 use App\Domain\Exception\StockInsuffisantException;
 use App\Infrastructure\Audit\Action;
 use App\Infrastructure\Audit\AuditTrail;
@@ -250,6 +251,80 @@ final class GestionnaireStock
         $this->journaliser($compensation, Action::AJUSTEMENT, $commentaire);
 
         return $compensation;
+    }
+
+    /**
+     * Régularisation manuelle du stock d'un produit (demande du porteur de
+     * projet, 2026-12-15, réservée à `Permission::REGULARISER_STOCK` —
+     * admin seul) : l'utilisateur saisit la NOUVELLE quantité en stock
+     * (pas un écart), l'écart est calculé ici, jamais saisi. Même patron que
+     * `creerCompensation()` (verrou, motif obligatoire, `Action::REGULARISATION`
+     * en audit avec le motif en `Motif`) — mais sans mouvement d'origine à
+     * contre-passer : c'est une correction directe du solde, pas la
+     * réparation d'un mouvement erroné précis.
+     *
+     * `TypeMouvement='REGULARISATION_STOCK'` : seul moyen de distinguer ces
+     * mouvements des mouvements ordinaires dans `MouvementStock` — c'est sur
+     * cette valeur que l'écran d'historique (réservé au même rôle) filtre.
+     */
+    public function regulariserStock(
+        Produit $produit,
+        string $nouvelleQuantite,
+        string $motif,
+        string $saisiPar,
+        string $application,
+    ): MouvementStock {
+        $this->exigerUneTransactionOuverte();
+
+        if (trim($motif) === '') {
+            throw CommentaireObligatoireException::pourRegularisationStock();
+        }
+
+        // RG-STK-05 : le stock ne peut jamais devenir négatif — vérifié sur
+        // la NOUVELLE quantité directement (pas seulement sur `stockApres`
+        // via `calculerStockApres()`, inutilisé ici puisque la nouvelle
+        // quantité EST déjà le solde final, pas un delta à appliquer).
+        if (!ctype_digit($nouvelleQuantite)) {
+            throw QuantiteInvalideException::pourRegularisationStock();
+        }
+
+        // Un seul produit concerné : pas besoin du tri anti-interblocage de
+        // `verrouillerStocksTriesParProduit()` (réservé aux lots de
+        // plusieurs produits, RG-STK-08) — un verrou direct suffit.
+        $stock = $this->stockRepository->trouverOuCreerEtVerrouillerPourProduit($produit);
+        $stockAvant = $stock->getQuantiteEnStock() ?? '0';
+        $ecart = (int) $nouvelleQuantite - (int) $stockAvant;
+
+        if (0 === $ecart) {
+            throw RegularisationSansEcartException::pour($produit);
+        }
+
+        $sens = $ecart > 0 ? 'E' : 'S';
+        $quantite = (string) abs($ecart);
+
+        $regularisation = new MouvementStock(
+            produit: $produit,
+            idMagasin: $this->idMagasinDuProduit($produit),
+            typeMouvement: 'REGULARISATION_STOCK',
+            sens: $sens,
+            quantite: $quantite,
+            origine: 'MANUEL',
+            application: $application,
+            typeDocumentSource: 'REGULARISATION_STOCK',
+            stockAvant: $stockAvant,
+            stockApres: $nouvelleQuantite,
+            saisiPar: $saisiPar,
+            saisiLe: new \DateTimeImmutable(),
+            commentaire: $motif,
+        );
+
+        $this->entityManager->persist($regularisation);
+        $stock->setQuantiteEnStock($nouvelleQuantite);
+        $this->entityManager->flush();
+
+        $this->journaliser($regularisation, Action::REGULARISATION, $motif);
+
+        return $regularisation;
     }
 
     /**

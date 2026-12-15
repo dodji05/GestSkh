@@ -135,6 +135,15 @@
             </li>
         {% endif %}
 
+        {% if is_granted('REGULARISER_STOCK') %}
+            <li class="nav-item">
+                <a href="{{ path('stock_regularisation_formulaire') }}" class="nav-link">
+                    <i class="nav-icon bi bi-sliders"></i>
+                    <p>Régularisation de stock</p>
+                </a>
+            </li>
+        {% endif %}
+
         {% if is_granted('CREER_SAISIR_INVENTAIRE') %}
             <li class="nav-item">
                 <a href="{{ path('inventaire_liste') }}" class="nav-link">
