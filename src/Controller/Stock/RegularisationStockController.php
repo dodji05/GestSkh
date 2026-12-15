@@ -45,6 +45,8 @@ final class RegularisationStockController extends AbstractController
         RegulariserStockUseCase $useCase,
         ProduitRepository $produitRepository,
         StockRepository $stockRepository,
+        MouvementStockRepository $mouvementStockRepository,
+        MagasinRepository $magasinRepository,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::REGULARISER_STOCK);
 
@@ -88,12 +90,27 @@ final class RegularisationStockController extends AbstractController
         $produitSelectionne = null !== $idProduitSelectionne ? $produitRepository->find($idProduitSelectionne) : null;
         $stockActuel = $produitSelectionne instanceof Produit ? $stockRepository->trouverParProduit($produitSelectionne) : null;
 
+        // Historique affiché directement sous le formulaire (demande du
+        // porteur de projet, 15/12/2026) : les 20 dernières régularisations,
+        // filtrées sur le produit sélectionné s'il y en a un — pas de
+        // pagination ici, l'écran dédié (stock_regularisation_historique)
+        // reste la référence pour une consultation complète filtrée par
+        // période.
+        $regularisationsRecentes = $mouvementStockRepository->rechercherParPeriode(
+            dateDebut: null,
+            dateFin: null,
+            magasinsVisibles: $magasinRepository->findBy([], ['nomMagasin' => 'ASC']),
+            produit: $produitSelectionne,
+            typeMouvement: 'REGULARISATION_STOCK',
+        );
+
         return $this->render('stock/regularisation/formulaire.html.twig', [
             'erreurs' => $erreurs,
             'produits' => $produitRepository->createQueryBuilder('p')->orderBy('p.reference', 'ASC')->getQuery()->getResult(),
             'produitSelectionne' => $produitSelectionne,
             'quantiteActuelle' => $stockActuel?->getQuantiteEnStock() ?? '0',
             'idProduitSelectionne' => $idProduitSelectionne,
+            'regularisationsRecentes' => \array_slice($regularisationsRecentes, 0, 20),
         ]);
     }
 
