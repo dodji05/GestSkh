@@ -34,13 +34,19 @@
         {% endfor %}
     {% endfor %}
 
-    <form method="get" class="skh-filtre-compact">
-        <label for="filtreDateDebut">Du</label>
-        <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
-        <label for="filtreDateFin">Au</label>
-        <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
-        <button type="submit" class="skh-btn skh-btn-secondary">Filtrer</button>
-        <a href="{{ path(nomRoute) }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+    <form method="get" class="skh-filtre-compact skh-filtre-compact--champs">
+        <div class="skh-filtre-champ">
+            <label for="filtreDateDebut">Du</label>
+            <input type="date" name="date_debut" id="filtreDateDebut" class="skh-input" value="{{ filtreDateDebut }}">
+        </div>
+        <div class="skh-filtre-champ">
+            <label for="filtreDateFin">Au</label>
+            <input type="date" name="date_fin" id="filtreDateFin" class="skh-input" value="{{ filtreDateFin }}">
+        </div>
+        <div class="skh-filtre-actions">
+            <button type="submit" class="skh-btn skh-btn-primary">Filtrer</button>
+            <a href="{{ path(nomRoute) }}" class="skh-btn skh-btn-secondary">Réinitialiser</a>
+        </div>
     </form>
 
     <table class="skh-table">

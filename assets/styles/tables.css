@@ -437,3 +437,77 @@
     border-radius: 0 0 9px 9px;
     padding: 1.25rem;
 }
+
+/* --- Filtre multicritère : champs étiquetés au-dessus, alignés en grille --- */
+/* Variante de `.skh-filtre-compact` pour les écrans à plus de 2 critères
+   (ex. BL sans facture) : chaque champ porte son libellé au-dessus, le
+   champ client (Select2) prend la place restante, les boutons restent
+   alignés en bas de ligne. */
+.skh-filtre-compact--champs {
+    align-items: flex-end;
+    gap: 0.75rem 1rem;
+}
+
+.skh-filtre-champ {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.skh-filtre-champ--large {
+    flex: 1 1 260px;
+    min-width: 220px;
+}
+
+.skh-filtre-champ--moyen {
+    flex: 0 1 240px;
+}
+
+.skh-filtre-champ .skh-input,
+.skh-filtre-champ .skh-select {
+    width: 100%;
+}
+
+.skh-filtre-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+/* Select2 aligné sur le gabarit .skh-input (hauteur, bordure, rayon, focus). */
+.skh-filtre-champ .select2-container {
+    width: 100% !important;
+}
+
+.skh-filtre-champ .select2-container--default .select2-selection--single {
+    height: auto;
+    min-height: 2.65rem;
+    display: flex;
+    align-items: center;
+    background: var(--skh-card);
+    border: 1.5px solid var(--skh-line);
+    border-radius: 7px;
+}
+
+.skh-filtre-champ .select2-container--default .select2-selection--single .select2-selection__rendered {
+    color: var(--skh-ink);
+    font-size: 0.95rem;
+    padding-left: 0.75rem;
+    line-height: 1.4;
+}
+
+.skh-filtre-champ .select2-container--default .select2-selection--single .select2-selection__arrow {
+    height: 100%;
+    right: 0.4rem;
+}
+
+.skh-filtre-champ .select2-container--default.select2-container--focus .select2-selection--single,
+.skh-filtre-champ .select2-container--default.select2-container--open .select2-selection--single {
+    border-color: var(--skh-ink);
+    box-shadow: 0 0 0 3px rgba(255, 198, 41, 0.45);
+}
+
+/* Le conteneur Select2 est inline-block par défaut : sans ceci son libellé
+   est décalé de quelques pixels par rapport aux autres champs de la ligne. */
+.skh-filtre-champ .select2-container {
+    display: block;
+}
