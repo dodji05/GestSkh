@@ -25,8 +25,10 @@ use App\Infrastructure\Repository\FournisseurRepository;
 use App\Infrastructure\Repository\LigneEntreStockRepository;
 use App\Infrastructure\Repository\MagasinRepository;
 use App\Infrastructure\Repository\ProduitRepository;
+use App\Infrastructure\Repository\StockRepository;
 use App\Infrastructure\Security\Permission;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -63,21 +65,56 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 final class EntreeStockController extends AbstractController
 {
     /**
-     * Nombre de lignes vierges affichées par défaut. Décision #4 du plan :
-     * pas de mécanisme de préservation de saisie inter-écrans ni d'ajout de
-     * ligne en JavaScript — un formulaire simple avec un nombre fixe de
-     * lignes suffit (des lignes vides sont silencieusement ignorées côté
-     * contrôleur), cohérent avec le refus explicite de complexité
-     * supplémentaire sur cet écran.
-     */
-    private const NOMBRE_LIGNES_FORMULAIRE = 10;
-
-    /**
      * Taille de page de l'écran d'historique — même valeur que
      * `ProduitController::TAILLE_PAGE` (aucune raison métier d'en avoir une
      * différente), nommée séparément pour ne pas coupler les deux écrans.
      */
     private const TAILLE_PAGE_HISTORIQUE = 50;
+
+    /**
+     * Recherche produit du formulaire de saisie/modification d'une entrée
+     * (même autocomplétion que les écrans de vente), TOUJOURS restreinte au
+     * magasin de l'entrée : `id_magasin` est obligatoire et doit être dans le
+     * périmètre de l'utilisateur (sinon 403, jamais de résultat hors magasin).
+     */
+    #[Route('/api/approvisionnement/produits/recherche', name: 'entree_stock_recherche_produits', methods: ['GET'])]
+    public function rechercherProduits(
+        Request $request,
+        ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
+        PerimetreMagasinResolver $perimetreMagasinResolver,
+    ): JsonResponse {
+        if (!$this->isGranted(Permission::SAISIR_ENTREE_STOCK) && !$this->isGranted(Permission::MODIFIER_ANNULER_ENTREE_STOCK)) {
+            throw $this->createAccessDeniedException('Accès refusé.');
+        }
+
+        /** @var User $utilisateur */
+        $utilisateur = $this->getUser();
+        $perimetre = $perimetreMagasinResolver->pour($utilisateur);
+
+        $idMagasin = $this->valeurOuNullQuery($request, 'id_magasin');
+
+        if (null === $idMagasin) {
+            return new JsonResponse([]);
+        }
+
+        if (!$perimetre->peutVoirMagasin($idMagasin)) {
+            throw $this->createAccessDeniedException('Magasin non autorisé.');
+        }
+
+        $produits = $produitRepository->rechercherParReferenceOuLibelle((string) $request->query->get('q', ''), $perimetre, $idMagasin);
+        $quantites = $stockRepository->trouverQuantitesParProduits($produits);
+
+        return new JsonResponse(array_map(
+            static fn ($produit): array => [
+                'idProduit' => $produit->getIdProduit(),
+                'reference' => $produit->getReference(),
+                'libelle' => $produit->getLibelle(),
+                'quantiteStock' => $quantites[(string) $produit->getIdProduit()] ?? '0',
+            ],
+            $produits,
+        ));
+    }
 
     #[Route('/entrees-stock/nouveau', name: 'entree_stock_nouveau', methods: ['GET', 'POST'])]
     public function formulaire(
@@ -87,6 +124,7 @@ final class EntreeStockController extends AbstractController
         MagasinRepository $magasinRepository,
         FournisseurRepository $fournisseurRepository,
         ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::SAISIR_ENTREE_STOCK);
@@ -172,16 +210,17 @@ final class EntreeStockController extends AbstractController
             }
         }
 
-        $magasin = null !== $idMagasinSelectionne ? $magasinRepository->find($idMagasinSelectionne) : null;
+        $lignesReaffichees = $this->lignesPourReaffichage($commande?->lignes ?? [], $produitRepository, $stockRepository);
 
         return $this->render('approvisionnement/entrees/formulaire.html.twig', [
             'commande' => $commande,
             'erreurs' => $erreurs,
             'magasins' => $this->magasinsVisiblesPar($perimetre, $magasinRepository),
             'fournisseurs' => $fournisseurRepository->findBy([], ['nomFournisseur' => 'ASC']),
-            'produits' => $magasin instanceof Magasin ? $produitRepository->trouverParMagasin($magasin) : [],
             'idMagasinSelectionne' => $idMagasinSelectionne,
-            'nombreLignes' => self::NOMBRE_LIGNES_FORMULAIRE,
+            'lignesInitiales' => $lignesReaffichees['lignes'],
+            'produitsInitiauxParId' => $lignesReaffichees['produits'],
+            'stocksInitiauxParId' => $lignesReaffichees['stocks'],
         ]);
     }
 
@@ -338,6 +377,7 @@ final class EntreeStockController extends AbstractController
         LigneEntreStockRepository $ligneEntreStockRepository,
         FournisseurRepository $fournisseurRepository,
         ProduitRepository $produitRepository,
+        StockRepository $stockRepository,
         PerimetreMagasinResolver $perimetreMagasinResolver,
     ): Response {
         $this->denyAccessUnlessGranted(Permission::MODIFIER_ANNULER_ENTREE_STOCK);
@@ -416,16 +456,61 @@ final class EntreeStockController extends AbstractController
             }
         }
 
+        // Lignes réaffichées : celles que l'utilisateur vient de soumettre
+        // (en cas d'erreur), sinon celles de l'entrée existante.
+        $lignesSource = null !== $commande
+            ? $commande->lignes
+            : array_map(
+                static fn ($ligne): LigneEntreeStockCommande => new LigneEntreeStockCommande(
+                    idProduit: (string) $ligne->getProduit()?->getIdProduit(),
+                    quantite: (string) $ligne->getQuantite(),
+                ),
+                array_values(array_filter($lignesExistantes, static fn ($ligne): bool => null !== $ligne->getProduit())),
+            );
+        $lignesReaffichees = $this->lignesPourReaffichage($lignesSource, $produitRepository, $stockRepository);
+
         return $this->render('approvisionnement/entrees/modifier.html.twig', [
             'entreeStock' => $entreeStock,
             'commande' => $commande,
             'erreurs' => $erreurs,
             'magasin' => $magasin,
-            'lignesExistantes' => $lignesExistantes,
             'fournisseurs' => $fournisseurRepository->findBy([], ['nomFournisseur' => 'ASC']),
-            'produits' => $magasin instanceof Magasin ? $produitRepository->trouverParMagasin($magasin) : [],
-            'nombreLignes' => max(self::NOMBRE_LIGNES_FORMULAIRE, count($lignesExistantes)),
+            'lignesInitiales' => $lignesReaffichees['lignes'],
+            'produitsInitiauxParId' => $lignesReaffichees['produits'],
+            'stocksInitiauxParId' => $lignesReaffichees['stocks'],
         ]);
+    }
+
+    /**
+     * Prépare les données du tableau dynamique (partiel
+     * `vente/_tableau_lignes_produits.html.twig`) pour les lignes à
+     * réafficher : référence/libellé par produit et stock courant.
+     *
+     * @param list<LigneEntreeStockCommande> $lignes
+     *
+     * @return array{lignes: list<array{idProduit: string, quantite: string}>, produits: array<string, \App\Domain\Entity\Produit>, stocks: array<string, string>}
+     */
+    private function lignesPourReaffichage(array $lignes, ProduitRepository $produitRepository, StockRepository $stockRepository): array
+    {
+        $resultat = ['lignes' => [], 'produits' => [], 'stocks' => []];
+
+        if ([] === $lignes) {
+            return $resultat;
+        }
+
+        $produits = $produitRepository->findBy(['idProduit' => array_map(static fn (LigneEntreeStockCommande $l): string => $l->idProduit, $lignes)]);
+        $stocks = $stockRepository->trouverQuantitesParProduits($produits);
+
+        foreach ($produits as $produit) {
+            $resultat['produits'][(string) $produit->getIdProduit()] = $produit;
+            $resultat['stocks'][(string) $produit->getIdProduit()] = $stocks[(string) $produit->getIdProduit()] ?? '0';
+        }
+
+        foreach ($lignes as $ligne) {
+            $resultat['lignes'][] = ['idProduit' => $ligne->idProduit, 'quantite' => $ligne->quantite];
+        }
+
+        return $resultat;
     }
 
     /**

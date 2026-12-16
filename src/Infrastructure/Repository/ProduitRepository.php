@@ -269,9 +269,13 @@ class ProduitRepository extends ServiceEntityRepository
      * ci-dessus (défense en profondeur : jamais un produit hors périmètre
      * dans les suggestions d'un non-administrateur).
      *
+     * `$idMagasin` (optionnel) restreint en plus la recherche à un seul
+     * magasin (saisie d'entrée de stock : RG-APP-05, produit et magasin de
+     * l'entrée doivent coïncider) — toujours en intersection avec le périmètre.
+     *
      * @return list<Produit>
      */
-    public function rechercherParReferenceOuLibelle(string $q, PerimetreMagasin $perimetre): array
+    public function rechercherParReferenceOuLibelle(string $q, PerimetreMagasin $perimetre, ?string $idMagasin = null): array
     {
         if (mb_strlen($q) < 3) {
             return [];
@@ -290,6 +294,11 @@ class ProduitRepository extends ServiceEntityRepository
         if (!$perimetre->estAdministrateur) {
             $qb->andWhere('p.magasin IN (:idsMagasinsVisibles)')
                 ->setParameter('idsMagasinsVisibles', $perimetre->idsMagasinsVisibles);
+        }
+
+        if (null !== $idMagasin) {
+            $qb->andWhere('IDENTITY(p.magasin) = :idMagasin')
+                ->setParameter('idMagasin', $idMagasin);
         }
 
         return $qb->getQuery()->getResult();
