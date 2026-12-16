@@ -3,6 +3,8 @@
 
 import { Controller } from '@hotwired/stimulus';
 
+const CLE_FOCUS_RECHERCHE = 'skh-produits-focus-recherche';
+
 /**
  * Écran `ProduitController::liste()` (04/09/2026, demande du porteur de
  * projet) : recherche à partir de 3 caractères + sélection multiple
@@ -47,6 +49,7 @@ export default class extends Controller {
         this.resynchroniserCasesVisibles();
         this.actualiserBoutonImprimer();
         this.actualiserOngletCoches();
+        this.restaurerFocusRecherche();
     }
 
     disconnect() {
@@ -60,9 +63,36 @@ export default class extends Controller {
         this.minuteurRecherche = window.setTimeout(() => {
             const longueur = this.rechercheTarget.value.trim().length;
             if (0 === longueur || longueur >= 3) {
+                // La soumission recharge toute la page : on note que
+                // l'utilisateur était en train de taper, pour lui rendre le
+                // focus au chargement suivant (voir restaurerFocusRecherche).
+                window.sessionStorage.setItem(CLE_FOCUS_RECHERCHE, '1');
                 this.rechercheTarget.form.requestSubmit();
             }
         }, 350);
+    }
+
+    /**
+     * Après le rechargement déclenché par la recherche automatique, remet le
+     * focus dans le champ, curseur en fin de texte, pour que la saisie
+     * continue sans cliquer à nouveau. N'agit que si le rechargement vient
+     * de cette soumission automatique (pas à chaque visite avec `?q=`).
+     */
+    restaurerFocusRecherche() {
+        if ('1' !== window.sessionStorage.getItem(CLE_FOCUS_RECHERCHE)) {
+            return;
+        }
+
+        window.sessionStorage.removeItem(CLE_FOCUS_RECHERCHE);
+
+        if (!this.hasRechercheTarget) {
+            return;
+        }
+
+        const champ = this.rechercheTarget;
+        const fin = champ.value.length;
+        champ.focus({ preventScroll: true });
+        champ.setSelectionRange(fin, fin);
     }
 
     // --- Sélection sur la page "Tous les produits" ---------------------
