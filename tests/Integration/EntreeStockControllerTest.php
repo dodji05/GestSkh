@@ -84,19 +84,22 @@ final class EntreeStockControllerTest extends WebTestCase
      * `null` sur un GET — et la liste de produits restait donc TOUJOURS
      * vide, quel que soit le magasin choisi dans l'URL.
      */
-    public function testLeRechargementGetDuMagasinFiltreLaListeDeProduits(): void
+    public function testLaRechercheProduitEstFiltreeParMagasin(): void
     {
         // docs/00_REVISION_v2.7_Retrait_Approvisionnement_Magasinier.md :
         // SAISIR_ENTREE_STOCK est désormais réservée secrétaire/admin, ce
         // formulaire (`entree_stock_nouveau`) n'est donc plus accessible au
         // magasinier — acteur reporté sur la secrétaire.
         $secretaire = $this->creerUtilisateurJetable('get-filtre', ['ROLE_SECRETAIRE']);
-        $this->client->loginUser($secretaire);
 
         $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
         $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
         self::assertInstanceOf(Magasin::class, $magasin1, 'Précondition : le magasin 1 doit exister.');
         self::assertInstanceOf(Magasin::class, $magasin2, 'Précondition : le magasin 2 doit exister.');
+
+        $secretaire->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
 
         $produitMagasin1 = $this->creerProduitJetable($magasin1);
         $produitMagasin2 = $this->creerProduitJetable($magasin2);
@@ -104,15 +107,22 @@ final class EntreeStockControllerTest extends WebTestCase
         $crawler = $this->client->request('GET', '/entrees-stock/nouveau', ['id_magasin' => $magasin1->getIdMagasin()]);
         self::assertResponseIsSuccessful();
 
+        // Recherche produit (autocomplétion, même mécanisme que les ventes) :
+        // restreinte au magasin choisi — RG-APP-05.
+        $this->client->request('GET', '/api/approvisionnement/produits/recherche', [
+            'q' => substr((string) $produitMagasin1->getReference(), 0, 8),
+            'id_magasin' => $magasin1->getIdMagasin(),
+        ]);
+        self::assertResponseIsSuccessful();
         self::assertStringContainsString(
             (string) $produitMagasin1->getReference(),
-            $crawler->filter('form')->last()->text(),
-            'Le produit du magasin sélectionné (via la query string du GET) doit apparaître dans le sélecteur.',
+            (string) $this->client->getResponse()->getContent(),
+            'Le produit du magasin sélectionné doit être proposé par la recherche.',
         );
         self::assertStringNotContainsString(
             (string) $produitMagasin2->getReference(),
-            $crawler->filter('form')->last()->text(),
-            'RG-APP-05 : un produit d\'un AUTRE magasin ne doit jamais apparaître dans le sélecteur.',
+            (string) $this->client->getResponse()->getContent(),
+            'RG-APP-05 : un produit d\'un AUTRE magasin ne doit jamais être proposé.',
         );
 
         // Le champ caché du formulaire de SOUMISSION (POST) doit porter la
@@ -121,6 +131,32 @@ final class EntreeStockControllerTest extends WebTestCase
         // soumission sur RG-APP-02.
         $champCache = $crawler->filter('form')->last()->filter('input[name="id_magasin"]');
         self::assertSame($magasin1->getIdMagasin(), $champCache->attr('value'));
+    }
+
+    /**
+     * La recherche produit d'une entrée refuse (403) un magasin hors du
+     * périmètre de l'utilisateur — jamais de fuite de produits d'un autre magasin.
+     */
+    public function testLaRechercheProduitRefuseUnMagasinHorsPerimetre(): void
+    {
+        $magasin1 = $this->entityManager->getRepository(Magasin::class)->find('1');
+        $magasin2 = $this->entityManager->getRepository(Magasin::class)->find('2');
+        self::assertInstanceOf(Magasin::class, $magasin1);
+        self::assertInstanceOf(Magasin::class, $magasin2);
+
+        $secretaire = $this->creerUtilisateurJetable('recherche-hors-perimetre', ['ROLE_SECRETAIRE']);
+        $secretaire->setMagasin($magasin1);
+        $this->entityManager->flush();
+        $this->client->loginUser($secretaire);
+
+        $produit = $this->creerProduitJetable($magasin2);
+
+        $this->client->request('GET', '/api/approvisionnement/produits/recherche', [
+            'q' => substr((string) $produit->getReference(), 0, 8),
+            'id_magasin' => $magasin2->getIdMagasin(),
+        ]);
+
+        self::assertResponseStatusCodeSame(403);
     }
 
     /**
@@ -162,14 +198,17 @@ final class EntreeStockControllerTest extends WebTestCase
 
         $refLivraison = 'T2HTTP'.substr(uniqid(), -10);
 
-        $formulaire = $crawler->filter('form')->last()->form([
+        // Les lignes sont ajoutées dynamiquement côté navigateur (Stimulus) :
+        // le crawler ne peut pas les remplir, on poste donc le corps tel que
+        // le navigateur l'enverrait, avec le VRAI jeton CSRF crawlé.
+        $this->client->request('POST', '/entrees-stock/nouveau', [
+            'id_magasin' => $crawler->filter('form')->last()->filter('input[name="id_magasin"]')->attr('value'),
             'id_fournisseur' => $fournisseur->getIdFournisseur(),
             'ref_livraison' => $refLivraison,
             'date_appro' => '2026-01-20',
-            'lignes[0][id_produit]' => $produit->getIdProduit(),
-            'lignes[0][quantite]' => '12',
+            'lignes' => [['id_produit' => $produit->getIdProduit(), 'quantite' => '12']],
+            '_csrf_token' => $crawler->filter('input[name="_csrf_token"]')->attr('value'),
         ]);
-        $this->client->submit($formulaire);
 
         self::assertResponseRedirects('/entrees-stock/nouveau', 302, 'Une saisie réussie doit rediriger sur le même formulaire.');
 
@@ -531,7 +570,7 @@ final class EntreeStockControllerTest extends WebTestCase
      * ce magasin » pointant vers `produit_nouveau` avec le même
      * `id_magasin` — testé ici plutôt que reporté à la Tâche 7, le contrôle
      * est trivial et déjà accessible via le patron GET existant
-     * (`testLeRechargementGetDuMagasinFiltreLaListeDeProduits`).
+     * (`testLaRechercheProduitEstFiltreeParMagasin`).
      */
     public function testUnLienDeCreationDeProduitEstProposeUneFoisLeMagasinChoisi(): void
     {

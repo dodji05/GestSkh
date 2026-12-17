@@ -23,7 +23,8 @@
         <a href="{{ path('entree_stock_afficher', { id: entreeStock.idEntreeStock }) }}">retour au récapitulatif</a>.
     </p>
 
-    <form method="post" class="skh-form skh-form--large">
+    <form method="post" id="formEntreeStock" data-turbo="false" class="skh-form skh-form--large">
+        <input type="hidden" name="id_magasin" value="{{ magasin ? magasin.idMagasin : '' }}">
         <div class="skh-row">
             <div class="skh-field">
                 <label class="skh-label" for="selectFournisseur">Fournisseur</label>
@@ -47,37 +48,16 @@
             </div>
         </div>
 
-        <div class="skh-form-section">
-            <div class="skh-form-section__header">Produits</div>
-            <div class="skh-form-section__body">
-                <table class="table table-striped skh-table-lignes">
-                    <thead>
-                        <tr>
-                            <th>Produit</th>
-                            <th>Quantité</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for i in 0..(nombreLignes - 1) %}
-                            {% set ligneExistante = lignesExistantes[i] is defined ? lignesExistantes[i] : null %}
-                            <tr>
-                                <td>
-                                    <select name="lignes[{{ i }}][id_produit]" class="skh-select">
-                                        <option value="">—</option>
-                                        {% for produit in produits %}
-                                            <option value="{{ produit.idProduit }}" {{ ligneExistante and ligneExistante.produit and ligneExistante.produit.idProduit == produit.idProduit ? 'selected' : '' }}>{{ produit.reference }} — {{ produit.libelle }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </td>
-                                <td>
-                                    <input type="number" min="1" step="1" name="lignes[{{ i }}][quantite]" class="skh-input" value="{{ ligneExistante ? ligneExistante.quantite : '' }}">
-                                </td>
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        {% include 'vente/_tableau_lignes_produits.html.twig' with {
+            nomChampLignes: 'lignes',
+            lignesInitiales: lignesInitiales ?? [],
+            produitsInitiaux: produitsInitiauxParId ?? {},
+            stocksInitiaux: stocksInitiauxParId ?? {},
+            urlRecherche: path('entree_stock_recherche_produits'),
+            filtreMagasinSelecteur: '#formEntreeStock input[name=id_magasin]',
+            libelleQuantite: 'Quantité reçue',
+            avertirStock: false,
+        } %}
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token('entree-stock-modifier-' ~ entreeStock.idEntreeStock) }}">
 

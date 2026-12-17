@@ -16,6 +16,10 @@ export default class extends Controller {
         url: String,
         minLength: { type: Number, default: 2 },
         debounce: { type: Number, default: 300 },
+        // Optionnel : sélecteur CSS d'un champ dont la valeur est ajoutée à
+        // la requête sous le nom `filtreNom` (ex. magasin de l'entrée de stock).
+        filtreSelecteur: String,
+        filtreNom: String,
     };
 
     connect() {
@@ -61,7 +65,13 @@ export default class extends Controller {
         this.inputTarget.classList.add('is-loading');
 
         try {
-            const reponse = await fetch(`${this.urlValue}?q=${encodeURIComponent(q)}`, {
+            let url = `${this.urlValue}?q=${encodeURIComponent(q)}`;
+            if (this.hasFiltreSelecteurValue && this.hasFiltreNomValue) {
+                const champFiltre = document.querySelector(this.filtreSelecteurValue);
+                url += `&${encodeURIComponent(this.filtreNomValue)}=${encodeURIComponent(champFiltre?.value ?? '')}`;
+            }
+
+            const reponse = await fetch(url, {
                 signal: this.controleurAnnulation.signal,
                 headers: { Accept: 'application/json' },
             });
